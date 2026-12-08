@@ -1,0 +1,28 @@
+@layer components {
+  .skeleton {
+    display: block;
+    background: var(--color-surface-raised);
+    border-radius: var(--radius-print);
+    animation: pulse 1600ms var(--ease-in-out) infinite alternate;
+  }
+
+  .skeleton[data-shape='text'] {
+    height: 1em;
+    border-radius: var(--radius-pill);
+  }
+
+  @keyframes pulse {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0.55;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton {
+      animation: none;
+    }
+  }
+}

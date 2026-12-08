@@ -1,0 +1,74 @@
+@layer components {
+  .shell {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    min-height: 100dvh;
+  }
+
+  .skipLink {
+    position: absolute;
+    top: var(--space-2);
+    left: var(--space-2);
+    z-index: calc(var(--z-header) + 1);
+    padding: var(--space-2) var(--space-4);
+    border-radius: var(--radius-control);
+    background: var(--color-surface-overlay);
+    transform: translateY(-200%);
+  }
+
+  .skipLink:focus-visible {
+    transform: none;
+  }
+
+  /* 헤더 자리. 검색·내비게이션·로그인 상태는 해당 API 를 옮길 때 채운다. */
+  .header {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-header);
+    background: rgb(12 11 24 / 0.82);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .headerInner {
+    display: flex;
+    align-items: center;
+    max-width: var(--page-max);
+    min-height: 56px;
+    margin-inline: auto;
+    padding-inline: var(--gutter);
+  }
+
+  .wordmark {
+    padding-block: var(--space-2);
+    border-radius: var(--radius-control);
+    font-size: var(--text-h3);
+    font-weight: 700;
+    line-height: var(--leading-h3);
+    letter-spacing: -0.02em;
+    text-decoration: none;
+  }
+
+  .main {
+    min-width: 0;
+  }
+
+  .main:focus {
+    outline: none;
+  }
+
+  .footer {
+    margin-top: var(--section-gap);
+    padding: var(--space-8) var(--gutter);
+    border-top: 1px solid var(--color-line);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--color-text-tertiary);
+  }
+
+  /* footer 는 바깥 요소가 거터를 가지므로 안쪽은 --content-max 로 맞춘다. */
+  .footerInner {
+    max-width: var(--content-max);
+    margin-inline: auto;
+  }
+}

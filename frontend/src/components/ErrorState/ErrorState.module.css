@@ -1,0 +1,41 @@
+@layer components {
+  /* 에러는 중앙 정렬을 허용하는 몇 안 되는 자리(design-direction 2-6). */
+  .root {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-4);
+    max-width: 32em;
+    margin-inline: auto;
+    padding-block: var(--space-24) var(--space-20);
+    padding-inline: var(--gutter);
+    text-align: center;
+  }
+
+  .status {
+    font-family: var(--font-serif);
+    font-size: var(--text-display);
+    font-weight: 600;
+    line-height: var(--leading-display);
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-tertiary);
+  }
+
+  .title {
+    font-size: var(--text-h2);
+    font-weight: 700;
+    line-height: var(--leading-h2);
+    letter-spacing: var(--tracking-h2);
+  }
+
+  .description {
+    color: var(--color-text-secondary);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+  }
+}
