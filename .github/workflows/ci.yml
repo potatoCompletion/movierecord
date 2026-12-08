@@ -56,3 +56,19 @@ jobs:
       # OpenAPI 스펙은 컨텍스트 밖(api/)에 있어 named context 로 넘긴다(CD 의 build-contexts 와 같은 방식).
       - name: Docker build (no push)
         run: docker build --build-context api=../api -t movierecord:ci .
+
+  # OpenAPI 스펙 린트. build 잡과 독립적으로 돈다(설정: 저장소 루트 redocly.yaml).
+  spec-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Lint api/openapi.yaml
+        env:
+          REDOCLY_TELEMETRY: 'off'
+        run: npx --yes @redocly/cli@2.87.0 lint api/openapi.yaml

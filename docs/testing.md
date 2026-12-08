@@ -39,4 +39,6 @@ master push, PR, 수동 실행 시 GitHub Actions([`.github/workflows/ci.yml`](.
 3. `./gradlew bootJar`
 4. `docker build --build-context api=../api`(push 없음) — `backend/Dockerfile`이 현재 소스와 OpenAPI 스펙으로 빌드되는지 확인
 
+별도 `spec-lint` 잡은 고정 버전 Redocly CLI로 `api/openapi.yaml`을 린트합니다(설정은 루트 `redocly.yaml`, 텔레메트리 끔).
+
 시크릿은 필요 없습니다. master는 브랜치 보호 규칙으로 직접 push가 막혀 있고 `build` job 통과가 머지 조건입니다. CD가 배포용 이미지를 빌드할 때는 테스트가 CI에서 끝났다는 전제로 `-x test`를 씁니다([deploy.md](deploy.md#cd-자동-배포)).
