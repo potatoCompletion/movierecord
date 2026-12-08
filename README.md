@@ -32,6 +32,7 @@
 | [docs/monitoring.md](docs/monitoring.md) | CloudWatch 지표·로그·헬스 체크·알람 |
 | [docs/deploy.md](docs/deploy.md) | CI와 Docker 빌드 역할, CD(자동 배포)와 롤백, Flyway 마이그레이션 |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 운영 중 겪은 문제와 해결 |
+| [docs/spa-migration/README.md](docs/spa-migration/README.md) | React SPA 전환 설계: API 인벤토리, 인증, OpenAPI 도구, 디자인 방향 (구현 전) |
 
 ---
 
