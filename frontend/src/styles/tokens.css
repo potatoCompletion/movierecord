@@ -123,6 +123,7 @@
     --page-max: calc(var(--content-max) + 2 * var(--gutter));
     --measure-sans: 40em;
     --measure-serif: 36em;
+    --portrait-width: clamp(140px, 22vw, 240px); /* 상세 히어로 이미지 폭. 스켈레톤과 공유 */
     /* 브레이크포인트(미디어 쿼리에는 변수를 쓸 수 없어 값을 직접 적는다): sm 600px, md 900px, lg 1200px */
 
     /* ── 2-7 모서리 · 고도 ───────────────────────────────── */
@@ -155,6 +156,12 @@
     --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
     --ease-in: cubic-bezier(0.4, 0, 1, 1);
     --motion-distance: 8px;
+  }
+
+  @media (max-width: 599px) {
+    :root {
+      --portrait-width: 132px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

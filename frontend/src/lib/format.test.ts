@@ -29,8 +29,12 @@ describe('departmentLabel', () => {
 });
 
 describe('safeImageUrl', () => {
-  it('https URL 만 통과시킨다', () => {
+  it('TMDB 이미지 CDN 의 https URL 만 통과시킨다', () => {
     expect(safeImageUrl('https://image.tmdb.org/t/p/w185/a.jpg')).toBe('https://image.tmdb.org/t/p/w185/a.jpg');
+    expect(safeImageUrl('https://example.com/t/p/w185/a.jpg')).toBeNull();
+    expect(safeImageUrl('https://image.tmdb.org.evil.example/a.jpg')).toBeNull();
+    expect(safeImageUrl('https://image.tmdb.org:8443/a.jpg')).toBeNull();
+    expect(safeImageUrl('https://user@image.tmdb.org/a.jpg')).toBeNull();
     expect(safeImageUrl('javascript:alert(1)')).toBeNull();
     expect(safeImageUrl('http://image.tmdb.org/a.jpg')).toBeNull();
     expect(safeImageUrl('not a url')).toBeNull();

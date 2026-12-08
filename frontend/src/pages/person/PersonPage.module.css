@@ -59,7 +59,7 @@
 
   .skeletonInner {
     display: grid;
-    grid-template-columns: clamp(140px, 22vw, 240px) minmax(0, 1fr);
+    grid-template-columns: var(--portrait-width) minmax(0, 1fr);
     gap: clamp(var(--space-6), 4vw, var(--space-12));
     align-items: end;
     max-width: var(--content-max);
@@ -86,7 +86,7 @@
     }
 
     .skeletonPortrait {
-      width: 132px;
+      width: var(--portrait-width);
     }
   }
 }

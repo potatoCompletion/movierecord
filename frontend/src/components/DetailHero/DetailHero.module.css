@@ -1,6 +1,5 @@
 @layer components {
   .hero {
-    --portrait-width: clamp(140px, 22vw, 240px);
     --overhang: var(--space-16);
   }
 
@@ -114,10 +113,6 @@
   }
 
   @media (max-width: 599px) {
-    .hero {
-      --portrait-width: 132px;
-    }
-
     .stage {
       padding-top: var(--space-10);
       padding-bottom: var(--space-6);
