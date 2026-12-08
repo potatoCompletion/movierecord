@@ -34,11 +34,11 @@ CD 워크플로가 master에 들어가는 순간부터 머지마다 배포가 �
 
 | 위치 | 이름 | 값 |
 |------|------|----|
-| GitHub Environment `production` secret | `DEPLOY_HOST` | EC2 Elastic IP 또는 호스트명 |
+| GitHub Environment `production` secret | `DEPLOY_HOST` | EC2 Elastic IP 또는 호스트명. 주소만 넣는다(`ec2-user@`, `https://`, 앞뒤 공백 없이) |
 | | `DEPLOY_USER` | SSH 접속 사용자 |
 | | `DEPLOY_SSH_KEY` | 배포 전용 SSH 개인키(이 용도로만 새로 만든 키) |
-| | `DEPLOY_KNOWN_HOSTS` | 서버 호스트 키(`ssh-keyscan <host>` 결과를 서버에서 `ssh-keygen -lf`로 지문 대조한 뒤 등록) |
-| GitHub Environment `production` variable | `DEPLOY_PATH` | 서버의 저장소 경로 |
+| | `DEPLOY_KNOWN_HOSTS` | 서버 호스트 키. **`DEPLOY_HOST`와 같은 주소로** `ssh-keyscan -t ed25519 <DEPLOY_HOST>`를 실행하고, 서버의 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` 지문과 대조한 뒤 등록. IP로 스캔하고 도메인으로 접속하면 `Host key verification failed`가 난다 |
+| GitHub Environment `production` variable | `DEPLOY_PATH` | 서버의 저장소 절대 경로(서버의 저장소 폴더에서 `pwd` 결과) |
 | | `DEPLOY_HEALTHCHECK_URL` | 스모크 테스트 URL(예: 서비스 홈 `https://<도메인>/`) |
 
 - 서버: 배포 전용 공개키를 `DEPLOY_USER`의 `~/.ssh/authorized_keys`에 추가합니다. 이 사용자는 `docker` 명령을 쓸 수 있어야 합니다.

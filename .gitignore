@@ -55,6 +55,9 @@ plan.md
 .env.*
 !.env.example
 
+### Server-only (운영 서버의 certbot 인증서, nginx 가 마운트)
+docker/certbot/
+
 ### Local planning notes
 plan.txt
 prod-schema.sql
