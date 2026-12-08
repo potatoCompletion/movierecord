@@ -5,12 +5,16 @@ import com.my.movierecord.record.dto.RecentRecordItem;
 import com.my.movierecord.record.dto.TopRatingItem;
 import com.my.movierecord.record.repository.WatchRecordRepository;
 import com.my.movierecord.spotlight.service.SpotlightService;
+import com.my.movierecord.tmdb.dto.NowPlayingItem;
 import com.my.movierecord.tmdb.dto.UpcomingCard;
 import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
 import com.my.movierecord.tmdb.service.TmdbHomeService;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Controller;
@@ -40,9 +44,10 @@ public class HomeController {
         model.addAttribute("boxOffice", kobisService.getDailyBoxOffice());
 
         // ── TMDB: 현재 상영작 / 곧 개봉해요 ───────────────────────────
-        model.addAttribute("nowPlaying", tmdbHomeService.getNowPlaying());
         // D-Day 는 캐시 저장 시점이 아니라 요청 시점 기준으로 계산하고, 개봉일이 지난 항목은 제외한다.
-        model.addAttribute("upcoming",   UpcomingCard.fromAll(tmdbHomeService.getUpcoming(), LocalDate.now()));
+        List<UpcomingCard> upcoming = UpcomingCard.fromAll(tmdbHomeService.getUpcoming(), LocalDate.now());
+        model.addAttribute("nowPlaying", excludeNotYetReleased(tmdbHomeService.getNowPlaying(), upcoming));
+        model.addAttribute("upcoming",   upcoming);
 
         // ── DB: 이번 주 인기 평점 TOP 5 / 최근 감상평 4건 ─────────────────────
         LocalDateTime startDateTime = LocalDateTime.now().minusDays(7);
@@ -54,5 +59,20 @@ public class HomeController {
                 .toList());
 
         return "home";
+    }
+
+    /**
+     * TMDB now_playing 은 개봉 며칠 전 작품까지 돌려주므로, '곧 개봉해요'에서 한국 개봉일이
+     * 아직 오지 않은(D-1 이상) 작품은 현재 상영작에서 뺀다. 개봉 당일(D-DAY)은 상영 중으로 본다.
+     */
+    private static List<NowPlayingItem> excludeNotYetReleased(List<NowPlayingItem> nowPlaying,
+                                                              List<UpcomingCard> upcoming) {
+        Set<Long> notYetReleased = upcoming.stream()
+                .filter(card -> card.ddays() > 0)
+                .map(UpcomingCard::id)
+                .collect(Collectors.toSet());
+        return nowPlaying.stream()
+                .filter(item -> !notYetReleased.contains(item.id()))
+                .toList();
     }
 }
