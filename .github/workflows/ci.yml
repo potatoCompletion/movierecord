@@ -57,6 +57,25 @@ jobs:
       - name: Docker build (no push)
         run: docker build --build-context api=../api -t movierecord:ci .
 
+  # nginx/default.conf 문법·참조 검증. 운영(scripts/deploy.sh)과 같은 이미지로 nginx -t 를 돌린다.
+  # 인증서는 일회용 자체 서명으로 만들고(커밋하지 않음), app 호스트는 --add-host 로 해석되게 한다.
+  nginx-config:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: nginx -t
+        run: |
+          cert_dir="$RUNNER_TEMP/letsencrypt/live/mu-ra-bel.com"
+          mkdir -p "$cert_dir"
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj "/CN=mu-ra-bel.com" \
+            -keyout "$cert_dir/privkey.pem" -out "$cert_dir/fullchain.pem"
+          docker run --rm --add-host app:127.0.0.1 \
+            -v "$GITHUB_WORKSPACE/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$RUNNER_TEMP/letsencrypt:/etc/letsencrypt:ro" \
+            nginx:stable nginx -t
+
   # OpenAPI 스펙 린트. build 잡과 독립적으로 돈다(설정: 저장소 루트 redocly.yaml).
   spec-lint:
     runs-on: ubuntu-latest
