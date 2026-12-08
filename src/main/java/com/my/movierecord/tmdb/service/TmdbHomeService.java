@@ -18,7 +18,8 @@ public class TmdbHomeService {
 
     // 외부 호출 실패 시의 graceful degrade(빈 목록/null)는 TmdbClient의 resilience4j
     // fallbackMethod에서 처리한다. 여기서는 캐싱과 여러 호출의 조합만 담당한다.
-    @Cacheable(value = "nowPlaying", key = "'default'")
+    // 실패 fallback 의 빈 목록을 하루 동안 캐시하면 홈 캐러셀과 상세 페이지 예매 버튼 판단이 하루 내내 틀어진다.
+    @Cacheable(value = "nowPlaying", key = "'default'", unless = "#result.isEmpty()")
     public List<NowPlayingItem> getNowPlaying() {
         return tmdbClient.getNowPlaying();
     }

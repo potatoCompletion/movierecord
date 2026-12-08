@@ -21,17 +21,17 @@ public List<TmdbSearchItem> searchMulti(String query) { ... }
 
 | 방어 | 역할 | 핵심 설정 |
 |------|------|----------|
-| Bulkhead | 외부 API별 동시 호출 수를 제한해 자원을 격리 | tmdbApi 20 / omdbApi 10 / kobisApi 5 |
+| Bulkhead | 외부 API별 동시 호출 수를 제한해 자원을 격리 | tmdbApi 20 / omdbApi 10 / kobisApi 5 / lotteCinemaApi·megaboxApi 각 2 |
 | RateLimiter | API 제공사 쿼터를 넘지 않도록 호출량 제한 | tmdbApi 40 req/s, omdbApi 900 req/day |
-| CircuitBreaker | 최근 20건 중 실패율 50% 초과 시 OPEN, 10초 후 Half-Open으로 자동 복구 | slow-call 4s 초과도 실패로 집계 |
-| Retry | 일시적 오류를 지수 백오프로 재시도 | 최대 3회, 300ms → 2배 증가 |
+| CircuitBreaker | 최근 20건 중 실패율 50% 초과 시 OPEN, 10초 후 Half-Open으로 자동 복구 | slow-call 4s 초과도 실패로 집계. 영화관 목록은 최근 5건(최소 3건), OPEN 10분 |
+| Retry | 일시적 오류를 지수 백오프로 재시도 | 최대 3회(영화관 목록은 2회), 300ms → 2배 증가 |
 
 ## 중요도별 장애 대응 정책
 
 장애 시 어떻게 대응할지를 화면 중요도에 따라 두 갈래로 나눴습니다.
 
 - **핵심 콘텐츠**(검색 결과, 영화/TV/인물 상세): fallback 없이 예외를 전파해 상위에서 503 에러 페이지로 표면화 — 잘못된 정보를 보여주느니 실패를 명확히 드러냄
-- **부가 영역**(자동완성, 홈 캐러셀, 박스오피스 포스터 보강, 작품별 한국 개봉일 조회): `fallbackMethod`로 빈 결과·null을 반환 — 부가 기능 하나가 죽어도 홈은 정상 렌더링
+- **부가 영역**(자동완성, 홈 캐러셀, 박스오피스 포스터 보강, 작품별 한국 개봉일 조회, 영화관 예매 가능 목록): `fallbackMethod`로 빈 결과·null을 반환 — 부가 기능 하나가 죽어도 홈은 정상 렌더링
 
 같은 클래스 안에서 다른 메서드를 직접 호출하면 AOP 프록시를 거치지 않아 데코레이터가 적용되지 않습니다. 예를 들어 "곧 개봉해요"의 작품별 개봉일 조회는 `TmdbClient` 내부가 아니라 `TmdbHomeService`가 호출하도록 두어 각 호출이 독립적으로 보호됩니다.
 
@@ -44,6 +44,27 @@ public List<TmdbSearchItem> searchMulti(String query) { ... }
 | `ExternalApiTransientException` | 5xx·타임아웃 등 일시 장애 | **재시도 O / 실패로 집계** |
 | `ExternalApiClientException` | 4xx 등 재시도가 무의미한 오류 | **재시도 X / 무시** |
 
+영화관 목록(`lotteCinemaApi`, `megaboxApi`)은 예외입니다. 인자 없는 목록 조회 엔드포인트라 4xx나 응답 파싱·구조 오류는 잘못된 입력이 아니라 차단이나 API 변경을 뜻합니다. 그래서 두 서킷브레이커 인스턴스는 `base-config=default`를 그대로 상속하고 다음만 재정의합니다.
+
+| 설정 | 값 | 이유 |
+|------|-----|------|
+| `record-exceptions` | 기본 일시 장애 2종 + `ExternalApiClientException`, `IllegalStateException`(응답 구조 오류), `tools.jackson.core.JacksonException`(롯데 파싱 오류), `RestClientException`(RestClient가 감싼 메가박스 본문 변환 오류) | 차단·API 변경도 장애로 집계 |
+| `ignore-exceptions` | 비움 | 기본의 4xx 무시를 상속하지 않음 |
+| `sliding-window-size` / `minimum-number-of-calls` | 5 / 3 | 캐시 미스 때만 호출되므로 몇 번의 실패로 열리게 함 |
+| `wait-duration-in-open-state` | 10m | 장애 중 상세 페이지마다 외부 호출·재시도가 반복되지 않게 함 |
+
+서킷이 열린 동안은 `CallNotPermittedException`이 기존 fallback을 타서 경고 한 줄을 남기고 빈 목록을 돌려줍니다. 빈 목록은 캐시하지 않으므로 서킷이 닫히면 다음 요청이 바로 다시 읽습니다. 재시도는 기본과 같이 일시 장애만 대상으로 하고(4xx·파싱 오류는 재시도하지 않음), 상세 페이지 지연을 줄이려 `max-attempts=2`로 한 번만 다시 시도합니다.
+
+## 영화관 목록 — 병렬 조회·대기 상한
+
+영화관 목록은 상세 페이지 요청 중에 캐시 미스가 나면 호출되므로, 장애가 페이지 지연으로 번지지 않도록 몇 겹을 더 둡니다.
+
+| 장치 | 위치 | 동작 |
+|------|------|------|
+| 병렬 조회 + 대기 상한 | `BookingLinkService`, `CinemaFetchExecutor` | 두 체인을 스레드 4개·대기열 16의 전용 풀에서 동시에 읽고 최대 6초만 기다림. 넘기면 그 체인은 이번 요청에서 빈 목록. 풀이 꽉 차도 빈 목록 |
+| Bulkhead 대기 | `application.properties` | 동시 호출 2개, `max-wait-duration=3s`. 동시에 캐시 미스가 난 요청은 바로 빈 목록을 받지 않고 자리를 기다림 |
+| 상세 페이지 보호 | `ContentDetailController` | 예매 링크 생성이 예외를 던지면(Redis 장애 등) 경고 후 버튼 없이 렌더 |
+
 ## 전송 타임아웃 설정
 
 Resilience4j 이전에, RestClient 자체에 connect/read 타임아웃을 걸어 무한 대기를 원천 차단했습니다.
@@ -52,6 +73,7 @@ Resilience4j 이전에, RestClient 자체에 connect/read 타임아웃을 걸어
 |-----------|---------|------|------|
 | TMDB API | 3s | 5s | `config/TmdbConfig` |
 | OMDb | 3s | 5s | `omdb/config/OmdbConfig` |
+| 롯데시네마·메가박스 | 3s | 5s | `booking/config/CinemaClientConfig` |
 | KOBIS | — | — | 공식 SDK라 전송 타임아웃 제어 불가 → **Bulkhead로 자원 격리**로 대체 방어 |
 
 ## Redis 캐시 서킷브레이커
@@ -62,3 +84,5 @@ Resilience4j 이전에, RestClient 자체에 connect/read 타임아웃을 걸어
 
 - `ExternalClientResilienceTest`: RestClient 빈을 항상 전송 오류를 내는 스텁으로 바꿔, 부가 호출은 재시도 소진 후 빈 결과를 반환하고 핵심 호출은 예외를 전파하는지 검증합니다.
 - `KobisClientResilienceTest`: 벤더 SDK를 목으로 대체해 재시도 횟수와 최종 fallback을 확인합니다. 프록시 설정이 빠지면 바로 실패합니다.
+- `CinemaClientResilienceTest`: 영화관 클라이언트에 `MockRestServiceServer`를 붙여, 응답 구조 오류와 4xx는 재시도 없이 빈 목록으로 degrade하면서 서킷에 실패로 집계되고, 5xx는 한 번만 다시 시도하는지, 403이나 파싱할 수 없는 본문이 최소 호출 수만큼 반복되면 서킷이 열려 이후 호출이 외부로 나가지 않고(요청 수를 셈) 빈 목록을 받는지 검증합니다.
+- `BookingLinkServiceTest`: 두 체인 병렬 조회, 대기 시간 초과·예외 시 그 체인만 빈 목록으로 보는지 검증합니다.

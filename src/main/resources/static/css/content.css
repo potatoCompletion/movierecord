@@ -519,8 +519,161 @@
     margin: 0;
 }
 
+/* ── 예매하기 드롭다운 ───────────────────────────────── */
+.booking-menu {
+    position: relative;
+    align-self: flex-start;
+    margin-top: 0.9rem;
+    z-index: 5;
+}
+
+.booking-trigger {
+    padding-inline: 1.4rem;
+    letter-spacing: 0.01em;
+}
+
+.booking-caret {
+    font-size: 0.7rem;
+    transition: transform var(--dur-base) var(--ease-snap);
+}
+
+/* 트리거와 목록 사이 여백(padding-top)도 패널에 포함시켜, 마우스가 내려가는 도중 닫히지 않게 한다. */
+.booking-panel {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    padding-top: 0.5rem;
+    min-width: 16.5rem;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-4px);
+    transition: opacity var(--dur-base) var(--ease),
+                transform var(--dur-base) var(--ease),
+                visibility 0s linear var(--dur-base);
+}
+
+.booking-menu[data-open] .booking-panel {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition-delay: 0s;
+}
+
+.booking-menu[data-open] .booking-caret {
+    transform: rotate(180deg);
+}
+
+/* JS 가 없을 때만 쓰는 호버 열기. JS 가 붙으면(data-enhanced) 호버도 data-open 으로 다뤄 aria-expanded 와 맞춘다. */
+@media (hover: hover) {
+    .booking-menu:not([data-enhanced]):hover .booking-panel {
+        opacity: 1;
+        visibility: visible;
+        transform: none;
+        transition-delay: 0s;
+    }
+
+    .booking-menu:not([data-enhanced]):hover .booking-caret {
+        transform: rotate(180deg);
+    }
+}
+
+.booking-list {
+    list-style: none;
+    margin: 0;
+    padding: 0.35rem;
+    background: var(--grad-panel);
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-card);
+}
+
+.booking-item {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+        "cinema external"
+        "hint   external";
+    align-items: center;
+    column-gap: 1rem;
+    padding: 0.6rem 0.8rem;
+    border-radius: var(--r-sm);
+    color: var(--fg);
+    text-decoration: none;
+    text-align: left;
+    transition: background var(--dur-quick) var(--ease-snap);
+}
+
+.booking-item:hover,
+.booking-item:focus-visible {
+    background: var(--accent-bg-strong);
+    outline: none;
+}
+
+.booking-item:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--border-gold-mid);
+}
+
+.booking-cinema {
+    grid-area: cinema;
+    font-size: var(--fs-sm);
+    font-weight: 700;
+}
+
+.booking-hint {
+    grid-area: hint;
+    font-size: var(--fs-meta);
+    color: var(--fg-dim);
+}
+
+/* 이 영화가 미리 선택되는 링크: 금색 점과 문구로 구분한다. */
+.booking-item--direct .booking-hint {
+    color: var(--accent);
+}
+
+.booking-item--direct .booking-hint::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 0.4rem;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 6px var(--accent-glow);
+    vertical-align: middle;
+}
+
+.booking-external {
+    grid-area: external;
+    font-size: var(--fs-caption);
+    color: var(--fg-faint);
+    transition: color var(--dur-quick) var(--ease-snap), transform var(--dur-quick) var(--ease-snap);
+}
+
+.booking-item:hover .booking-external,
+.booking-item:focus-visible .booking-external {
+    color: var(--accent);
+    transform: translate(2px, -2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .booking-panel,
+    .booking-caret,
+    .booking-external {
+        transition: none;
+    }
+}
+
 /* ── Responsive ─────────────────────────────────────── */
 @media (max-width: 720px) {
+    .booking-menu {
+        align-self: center;
+    }
+
+    /* 가운데 정렬은 개별 translate 속성으로 둬서, 열고 닫을 때의 transform 애니메이션과 겹치지 않게 한다. */
+    .booking-panel {
+        left: 50%;
+        translate: -50% 0;
+    }
+
     .detail-hero-inner {
         flex-direction: column;
         align-items: center;

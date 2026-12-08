@@ -1,5 +1,6 @@
 package com.my.movierecord.config;
 
+import com.my.movierecord.booking.dto.CinemaMovie;
 import com.my.movierecord.tmdb.dto.NowPlayingItem;
 import com.my.movierecord.tmdb.dto.UpcomingItem;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,7 +39,8 @@ class CacheConfigTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"dailyBoxOffice", "nowPlaying", "upcomingMovies", "todaySpotlight"})
+    @ValueSource(strings = {"dailyBoxOffice", "nowPlaying", "upcomingMovies", "todaySpotlight",
+            "lotteBookableMovies", "megaboxBookableMovies"})
     void 개별_설정된_캐시는_버전_접두사가_붙은_키를_쓴다(String cacheName) {
         Map<String, RedisCacheConfiguration> configs = cacheManager.getCacheConfigurations();
 
@@ -85,6 +87,20 @@ class CacheConfigTest {
 
         assertThat((List<?>) restored).singleElement().isInstanceOf(NowPlayingItem.class)
                 .extracting(item -> ((NowPlayingItem) item).id()).isEqualTo(1L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"lotteBookableMovies", "megaboxBookableMovies"})
+    void 영화관_예매목록은_CinemaMovie_인스턴스로_복원되고_TTL은_6시간이다(String cacheName) {
+        // BookingLinkService 가 값을 CinemaMovie 로 읽는다. Map 으로 복원되면 상세 페이지가 500 이 된다.
+        RedisCacheConfiguration config = cacheManager.getCacheConfigurations().get(cacheName);
+        SerializationPair<Object> values = config.getValueSerializationPair();
+        List<CinemaMovie> original = List.of(new CinemaMovie("25121", "폭설"));
+
+        Object restored = values.read(values.write(original));
+
+        assertThat((List<?>) restored).singleElement().isInstanceOf(CinemaMovie.class).isEqualTo(original.get(0));
+        assertThat(config.getTtlFunction().getTimeToLive(cacheName, original)).isEqualTo(java.time.Duration.ofHours(6));
     }
 
     @Test
