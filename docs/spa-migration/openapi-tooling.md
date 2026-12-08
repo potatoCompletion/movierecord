@@ -186,6 +186,8 @@ tasks.named('compileJava') { dependsOn tasks.named('openApiGenerate') }
 
 ## 5. Spring REST Docs 처리
 
+> **적용 결과(PR #19, `feat/openapi-foundation`)**: 아래 1~3을 적용했습니다. `openapi-request-validator-mockmvc` 3.0.0은 Boot 4 MockMvc에서 그대로 동작했습니다(`PersonApiContractTest`). 스펙을 일부러 깨뜨리면 응답 검증이 실패하는 것도 확인했습니다. 4(문서 서빙)는 아직 적용하지 않았습니다.
+
 현재 저장소 상태:
 - `document(...)`는 `RecordControllerTest` 한 곳(Thymeleaf 폼과 리다이렉트 엔드포인트 6건)에서만 사용됩니다.
 - `backend/src/docs/asciidoc` 디렉터리가 없어 `asciidoctor` 태스크가 실질적인 문서를 만들지 않습니다.
