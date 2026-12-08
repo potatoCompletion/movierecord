@@ -2,7 +2,7 @@
 
 > [← README](../README.md)
 
-테스트 클래스 40개, 테스트 203개. `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다.
+테스트 클래스 40개, 테스트 203개. `backend/`에서 `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다.
 
 ## 계층별 구성
 
@@ -13,7 +13,7 @@
 | 리포지토리 | `@DataJpaTest` | 감상 기록 조회 쿼리, JPA Auditing |
 | 통합 | `@SpringBootTest` | Resilience4j 데코레이터, 리프레시 토큰 캐시, 동시 회전, 운영 데이터 시딩, 컨텍스트 로딩 |
 
-테스트 프로파일(`src/test/resources/application-test.properties`)은 더미 API 키와 JWT 시크릿을 제공하고, 컨텍스트마다 다른 이름의 인메모리 H2(`MODE=MySQL`)를 씁니다. `@DataJpaTest`가 MODE 없는 임베디드 DB로 바꾸지 않도록 `spring.test.database.replace=none`을 둡니다.
+테스트 프로파일(`backend/src/test/resources/application-test.properties`)은 더미 API 키와 JWT 시크릿을 제공하고, 컨텍스트마다 다른 이름의 인메모리 H2(`MODE=MySQL`)를 씁니다. `@DataJpaTest`가 MODE 없는 임베디드 DB로 바꾸지 않도록 `spring.test.database.replace=none`을 둡니다.
 
 ## 설계 결정을 검증하는 테스트
 
@@ -31,11 +31,11 @@
 
 ## CI
 
-master push, PR, 수동 실행 시 GitHub Actions([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))가 다음을 실행합니다.
+master push, PR, 수동 실행 시 GitHub Actions([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))가 다음을 실행합니다. Gradle·Docker 단계는 `backend/`에서 돕니다.
 
 1. temurin 21 + Gradle 캐시 준비
-2. `./gradlew test` — 실패해도 `build/reports/tests`, `build/test-results`를 아티팩트로 업로드
+2. `./gradlew test` — 실패해도 `backend/build/reports/tests`, `backend/build/test-results`를 아티팩트로 업로드
 3. `./gradlew bootJar`
-4. `docker build`(push 없음) — Dockerfile이 현재 소스로 빌드되는지 확인
+4. `docker build`(push 없음) — `backend/Dockerfile`이 현재 소스로 빌드되는지 확인
 
 시크릿은 필요 없습니다. master는 브랜치 보호 규칙으로 직접 push가 막혀 있고 `build` job 통과가 머지 조건입니다. CD가 배포용 이미지를 빌드할 때는 테스트가 CI에서 끝났다는 전제로 `-x test`를 씁니다([deploy.md](deploy.md#cd-자동-배포)).

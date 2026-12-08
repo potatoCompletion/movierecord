@@ -18,6 +18,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Gradle 프로젝트는 backend/ 에 있다. run 단계에만 적용되므로 업로드 경로에는 backend/ 를 붙인다.
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v7
 
@@ -26,7 +30,7 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # wrapper 검증(기본 활성)과 의존성·wrapper 캐시. PR 브랜치는 master 캐시를 읽기만 한다.
+      # wrapper 검증(기본 활성, 저장소 전체에서 gradle-wrapper.jar 를 찾는다)과 의존성·wrapper 캐시. PR 브랜치는 master 캐시를 읽기만 한다.
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/master' }}
@@ -41,13 +45,13 @@ jobs:
         with:
           name: test-reports
           path: |
-            build/reports/tests/test
-            build/test-results/test
+            backend/build/reports/tests/test
+            backend/build/test-results/test
           if-no-files-found: ignore
 
       - name: Build bootJar
         run: ./gradlew bootJar
 
-      # Dockerfile이 현재 소스로 빌드되는지만 확인한다. 테스트는 위 단계에서 끝났으므로 -x test 유지, push 없음.
+      # backend/Dockerfile이 현재 소스로 빌드되는지만 확인한다. 테스트는 위 단계에서 끝났으므로 -x test 유지, push 없음.
       - name: Docker build (no push)
         run: docker build -t movierecord:ci .

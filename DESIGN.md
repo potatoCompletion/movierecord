@@ -1,6 +1,6 @@
 # DESIGN.md — Murabel UI 디자인 현황과 시스템 제안
 
-`src/main/resources/templates` 와 `src/main/resources/static` 을 2026-10-02 기준으로 정적 분석한 문서다.
+`backend/src/main/resources/templates` 와 `backend/src/main/resources/static` 을 2026-10-02 기준으로 정적 분석한 문서다.
 수치(빈도)는 `static/css/*.css` 의 선언을 집계한 값이며, 토큰 정의 파일 `colors_and_type.css` 자체는 빈도에서 제외했다.
 
 ---

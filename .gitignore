@@ -37,7 +37,7 @@ out/
 .vscode/
 
 ### Runtime data (do not commit) ###
-/data/
+/backend/data/
 *.mv.db
 *.trace.db
 *.lock.db
