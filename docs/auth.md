@@ -22,11 +22,13 @@
 
 **폼 로그인 경로**
 
-`UserService`가 `UserDetailsService`를 구현합니다. `loadUserByUsername()`에서 계정 상태에 따라 Spring Security 표준 예외를 던집니다.
+`UserService`가 `UserDetailsService`를 구현합니다. `loadUserByUsername()`은 계정 상태를 예외로 던지지 않고 `UserDetails`의 `enabled`/`accountNonLocked` 플래그로만 넘깁니다. 상태 검사는 `FormLoginAuthenticationConfig`의 `DaoAuthenticationProvider`가 비밀번호 검증 이후(post-authentication checks, `AccountStatusUserDetailsChecker`)에 수행합니다.
 
-- `PENDING` → `DisabledException` → 로그인 실패 핸들러가 `/auth/login?disabled`로 리다이렉트
-- `WITHDRAWN` → `LockedException` → `/auth/login?withdrawn`으로 리다이렉트
-- OAuth2 전용 계정(`provider != null`) → `UsernameNotFoundException`으로 폼 로그인 자체를 차단. 비밀번호 필드에는 `{noop}OAUTH_ACCOUNT_NO_PASSWORD` 센티넬 값을 저장해 실수로 인증이 통과되지 않도록 이중 방어
+- 비밀번호가 맞은 `PENDING` → `DisabledException` → 로그인 실패 핸들러가 `/auth/login?disabled`로 리다이렉트
+- 비밀번호가 맞은 `WITHDRAWN` → `LockedException` → `/auth/login?withdrawn`으로 리다이렉트
+- 없는 아이디, 틀린 비밀번호(계정 상태 무관), OAuth2 전용 계정 → 모두 `/auth/login?error`
+- OAuth2 전용 계정(`provider != null`) → `UsernameNotFoundException`으로 폼 로그인 자체를 차단(없는 아이디와 같은 경로로 처리). 비밀번호 필드에는 `{noop}OAUTH_ACCOUNT_NO_PASSWORD` 센티넬 값을 저장해 실수로 인증이 통과되지 않도록 이중 방어
+- 없는 아이디에 대한 더미 비밀번호 비교와 `hideUserNotFoundExceptions`는 `DaoAuthenticationProvider` 기본 동작을 그대로 사용
 
 **OAuth2 경로**
 
@@ -56,7 +58,7 @@ url = switch (oae.getError().getErrorCode()) {
 
 **결과**
 
-폼 로그인·소셜 로그인 어느 경로로 시도해도 PENDING·WITHDRAWN 계정은 동일한 안내 메시지 화면으로 리다이렉트됩니다.
+폼 로그인·소셜 로그인 어느 경로로 시도해도 PENDING·WITHDRAWN 계정은 동일한 안내 메시지 화면으로 리다이렉트됩니다. 폼 로그인에서는 비밀번호가 맞은 경우에만 이 안내가 나오고, 그 밖의 실패는 모두 같은 응답입니다.
 
 **데모 계정**
 

@@ -7,8 +7,6 @@ import com.my.movierecord.auth.exception.UserAlreadyExistsException;
 import com.my.movierecord.auth.oauth.CustomUserPrincipal;
 import com.my.movierecord.auth.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.authentication.DisabledException;
-import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -34,13 +32,12 @@ public class UserService implements UserDetailsService {
             // OAuth-only accounts must use social login, not form login
             throw new UsernameNotFoundException("Use social login for this account");
         }
-        if (user.getStatus() == UserStatus.PENDING) {
-            throw new DisabledException("Account is awaiting approval");
-        }
-        if (user.getStatus() == UserStatus.WITHDRAWN) {
-            throw new LockedException("Account has been withdrawn");
-        }
-        return new CustomUserPrincipal(user.getUsername(), user.getPassword(), user.getDisplayNickname(), user.getRole());
+        // 계정 상태는 여기서 예외로 던지지 않는다. 비밀번호 검증 전에 상태를 드러내지 않도록
+        // 플래그로만 넘기고, FormLoginAuthenticationConfig 의 post-authentication 검사에서 판정한다.
+        // PENDING → enabled=false(DisabledException), WITHDRAWN → accountNonLocked=false(LockedException)
+        return new CustomUserPrincipal(user.getUsername(), user.getPassword(), user.getDisplayNickname(), user.getRole(),
+                user.getStatus() != UserStatus.PENDING,
+                user.getStatus() != UserStatus.WITHDRAWN);
     }
 
     @Transactional

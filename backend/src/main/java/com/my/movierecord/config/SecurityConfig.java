@@ -125,6 +125,8 @@ public class SecurityConfig {
                         .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy()))
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // 폼 로그인 인증은 FormLoginAuthenticationConfig 의 DaoAuthenticationProvider(전역 매니저)가 맡는다.
+                // 계정 상태 검사는 비밀번호 검증 이후로 옮겨 두었다.
                 .formLogin(form -> form
                         .loginPage("/auth/login")
                         .loginProcessingUrl("/login")
