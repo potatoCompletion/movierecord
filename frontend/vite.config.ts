@@ -13,6 +13,8 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
+    // Spring 정적 경로나 흔한 /assets/ 와 겹치지 않는 이름. 운영 nginx 가 이 접두사만 SPA 이미지로 보낸다.
+    assetsDir: 'spa-assets',
   },
   test: {
     environment: 'jsdom',
