@@ -102,6 +102,7 @@ class UserServiceTest {
         UserDetails result = userService.loadUserByUsername("withdrawn");
 
         assertThat(result.isAccountNonLocked()).isFalse();
+        assertThat(result.isEnabled()).isTrue();
     }
 
     @Test
