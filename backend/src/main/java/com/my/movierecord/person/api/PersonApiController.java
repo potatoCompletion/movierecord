@@ -4,13 +4,13 @@ import com.my.movierecord.api.generated.api.PersonApi;
 import com.my.movierecord.api.generated.model.ContentMediaType;
 import com.my.movierecord.api.generated.model.FilmographyItem;
 import com.my.movierecord.api.generated.model.PersonDetail;
+import com.my.movierecord.common.api.ApiController;
 import com.my.movierecord.common.api.ContentNotFoundException;
 import com.my.movierecord.tmdb.client.TmdbClient;
 import com.my.movierecord.tmdb.dto.TmdbPersonDetail;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.RestController;
 
 /**
  * {@code GET /api/people/{personId}}. 계약은 {@code api/openapi.yaml}이고, 매핑은 생성된 {@link PersonApi}가 갖는다.
@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>인물 상세는 핵심 콘텐츠라 TMDB 장애는 예외로 전파돼 {@code ApiExceptionHandler}가 503으로 바꾼다.
  */
 @RequiredArgsConstructor
-@RestController
+@ApiController
 public class PersonApiController implements PersonApi {
 
     private final TmdbClient tmdbClient;
