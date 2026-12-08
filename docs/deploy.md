@@ -10,21 +10,59 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 
 - 테스트는 GitHub Actions([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))에서 실행합니다. master push, PR, 수동 실행 시 temurin 21에서 `./gradlew test` → 테스트 리포트 업로드(실패 시에도) → `./gradlew bootJar` → `docker build`(push 없음) 순으로 돌며, 시크릿 없이 H2와 목만으로 완주합니다.
 - master는 브랜치 보호 규칙으로 직접 push가 막혀 있고, PR은 CI의 `build` job이 통과해야 머지할 수 있습니다.
-- Dockerfile은 `./gradlew clean bootJar -x test`로 이미지를 만듭니다. 테스트는 CI에서 이미 끝났다는 전제이므로 서버에서 이미지를 빌드할 때 반복하지 않습니다.
+- Dockerfile은 `./gradlew clean bootJar -x test`로 이미지를 만듭니다. 테스트는 CI에서 이미 끝났다는 전제이므로 CD가 이미지를 빌드할 때 반복하지 않습니다.
 
-## 배포 절차
+## CD (자동 배포)
+
+[`.github/workflows/cd.yml`](../.github/workflows/cd.yml)이 master의 CI가 통과하면 배포합니다. PR에서 돈 CI와 실패한 CI로는 배포하지 않습니다. 해당 커밋이 이미 master HEAD가 아니면(그사이 새 커밋이 머지됐거나 예전 CI를 다시 실행한 경우) 빌드와 배포를 건너뜁니다. 새 커밋은 자기 CD가 배포합니다.
+
+1. **build-push**: GitHub의 ARM64 러너(`ubuntu-24.04-arm`)에서 이미지를 빌드해 `ghcr.io/potatocompletion/movierecord:<커밋 SHA>`와 `:latest`로 올립니다. 운영 서버와 같은 아키텍처에서 네이티브로 빌드하므로 에뮬레이션이 없고, 메모리 2GB인 운영 서버에서 Gradle 빌드를 돌리지 않습니다.
+2. **deploy**: SSH로 서버에 접속해 [`scripts/deploy.sh`](../scripts/deploy.sh)를 실행합니다. 스크립트는 먼저 해당 SHA 이미지를 받고, 이미지가 없으면 서버를 건드리지 않고 멈춥니다. 이어서 저장소를 배포 커밋으로 checkout(detached)해 compose·nginx 설정을 이미지와 같은 버전으로 맞추고, `docker compose up -d --no-build`로 정의가 바뀐 서비스만 다시 만듭니다. 보통은 app 하나이지만, 같은 커밋에서 다른 서비스의 compose 정의를 바꿨다면 그 서비스(예: MySQL)도 재시작됩니다. 마지막으로 nginx 설정을 검증한 뒤 다시 읽히고(nginx는 app의 IP를 기동 시 고정해 둡니다), 7일 넘은 미사용 이미지를 지웁니다.
+3. **smoke test**: `DEPLOY_HEALTHCHECK_URL`이 3분 안에 2xx를 돌려주는지 확인합니다. 실패하면 job이 실패로 끝나며, 자동 롤백은 하지 않습니다.
+
+배포는 `cd-production` 동시성 그룹으로 한 번에 하나씩만 돕니다. 진행 중인 배포는 취소하지 않고, 대기 중인 배포는 더 새 배포가 들어오면 GitHub가 취소합니다.
+
+**롤백**: Actions → CD → Run workflow(브랜치는 master)에 이전 커밋의 40자 SHA를 넣으면 그 이미지를 다시 배포합니다. GHCR에 이미지가 남아 있어 다시 빌드하지 않습니다. master가 아닌 브랜치에서 실행하면 배포 job이 건너뜁니다. CD 도입 이전 커밋은 GHCR에 이미지가 없어 서버를 건드리기 전에 멈춥니다.
+
+롤백한 뒤 서버에서 `IMAGE_TAG` 없이 `docker compose pull`을 실행하면 GHCR의 `:latest`(master 최신)를 받아 롤백이 풀립니다. `docker compose up -d`만 실행하는 것은 안전합니다. 배포 스크립트가 로컬 `:latest`를 배포한 이미지로 맞춰 두기 때문입니다.
+
+**DB 마이그레이션이 포함된 배포**는 CD가 백업을 하지 않으므로, 머지하기 전에 아래 [수동 배포](#수동-배포)의 백업 단계를 먼저 실행합니다.
+
+### 최초 1회 설정
+
+CD 워크플로가 master에 들어가는 순간부터 머지마다 배포가 실행되므로, 아래 설정은 CD를 머지하기 전에 끝내 둡니다.
+
+| 위치 | 이름 | 값 |
+|------|------|----|
+| GitHub Environment `production` secret | `DEPLOY_HOST` | EC2 Elastic IP 또는 호스트명 |
+| | `DEPLOY_USER` | SSH 접속 사용자 |
+| | `DEPLOY_SSH_KEY` | 배포 전용 SSH 개인키(이 용도로만 새로 만든 키) |
+| | `DEPLOY_KNOWN_HOSTS` | 서버 호스트 키(`ssh-keyscan <host>` 결과를 서버에서 `ssh-keygen -lf`로 지문 대조한 뒤 등록) |
+| GitHub Environment `production` variable | `DEPLOY_PATH` | 서버의 저장소 경로 |
+| | `DEPLOY_HEALTHCHECK_URL` | 스모크 테스트 URL(예: 서비스 홈 `https://<도메인>/`) |
+
+- 서버: 배포 전용 공개키를 `DEPLOY_USER`의 `~/.ssh/authorized_keys`에 추가합니다. 이 사용자는 `docker` 명령을 쓸 수 있어야 합니다.
+- 보안 그룹: GitHub 호스티드 러너는 IP가 고정되지 않아 22번 포트를 러너에 열어야 합니다. 키 인증만 허용하고(`PasswordAuthentication no`) 배포 키는 이 용도로만 씁니다.
+- GHCR: 처음 올린 패키지는 비공개입니다. 패키지 설정에서 Public으로 바꾸거나, 서버에서 `read:packages` 권한 토큰으로 `docker login ghcr.io`를 한 번 실행합니다.
+- 서버 저장소에서 직접 고친 추적 파일이 배포 커밋 사이에 바뀌었다면 checkout이 실패해 배포가 멈춥니다. 서버 전용 값은 `.env`처럼 추적하지 않는 파일에 둡니다.
+- 서버 저장소는 배포할 때마다 해당 커밋으로 detached checkout됩니다. 서버에서 `git pull`로 배포하던 방식은 더 쓰지 않습니다.
+
+## 수동 배포
 
 `.env` 파일에 환경 변수를 작성한 뒤 실행합니다. Nginx가 80 포트를 받아 443으로 리다이렉트하고 앱 서버로 프록시합니다. `DEMO_PASSWORD`를 `.env`에 넣으면 기동 시 체험용 `demo` 계정(ROLE_USER, ACTIVE)이 생성되고, 없으면 건너뜁니다.
 
+CD를 거치지 않고 서버에서 직접 배포할 때도 CD와 같은 스크립트를 씁니다. GHCR에 올라간 이미지를 받으므로 서버에서 빌드하지 않습니다.
+
 ```bash
-git pull
-docker compose up -d --build
+bash scripts/deploy.sh <40자 커밋 SHA> "$(pwd)"
 ```
+
+GHCR을 쓸 수 없을 때는 서버에서 직접 빌드할 수 있습니다(`docker compose up -d --build`). 빌드 중 운영 앱과 메모리를 나눠 쓰므로 swap이 늘 수 있습니다.
 
 마이그레이션이 포함된 배포는 다음 순서로 진행합니다.
 
 1. 배포 전 전체 백업: `docker compose exec mysql sh -c 'mysqldump --single-transaction -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' > backup.sql`
-2. `docker compose up -d --build` 로 기동. Flyway가 새 버전을 적용한 뒤 Hibernate가 검증합니다.
+2. CD 또는 `scripts/deploy.sh`로 기동. Flyway가 새 버전을 적용한 뒤 Hibernate가 검증합니다.
 3. 적용 결과 확인: `docker compose exec mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "SELECT version, description, type, success FROM flyway_schema_history"'`
 4. 홈, 로그인, 감상 기록 페이지 스모크 테스트
 

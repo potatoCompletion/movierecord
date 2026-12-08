@@ -37,4 +37,4 @@ master push, PR, 수동 실행 시 GitHub Actions([`.github/workflows/ci.yml`](.
 3. `./gradlew bootJar`
 4. `docker build`(push 없음) — Dockerfile이 현재 소스로 빌드되는지 확인
 
-시크릿은 필요 없습니다. master는 브랜치 보호 규칙으로 직접 push가 막혀 있고 `build` job 통과가 머지 조건입니다. 서버에서 Docker 이미지를 빌드할 때는 테스트가 CI에서 끝났다는 전제로 `-x test`를 씁니다([deploy.md](deploy.md#ci와-docker-빌드의-역할-분담)).
+시크릿은 필요 없습니다. master는 브랜치 보호 규칙으로 직접 push가 막혀 있고 `build` job 통과가 머지 조건입니다. CD가 배포용 이미지를 빌드할 때는 테스트가 CI에서 끝났다는 전제로 `-x test`를 씁니다([deploy.md](deploy.md#cd-자동-배포)).
