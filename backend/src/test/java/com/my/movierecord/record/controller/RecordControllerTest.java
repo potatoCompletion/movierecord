@@ -19,7 +19,6 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.restdocs.test.autoconfigure.AutoConfigureRestDocs;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
@@ -35,7 +34,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
-import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.document;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -48,7 +46,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(RecordController.class)
 @Import({SecurityConfig.class, SecurityTestConfig.class, TmdbImageUrlProvider.class})
-@AutoConfigureRestDocs(outputDir = "build/generated-snippets")
 @ActiveProfiles("test")
 class RecordControllerTest {
 
@@ -109,8 +106,7 @@ class RecordControllerTest {
                     int modalForm = html.indexOf("id=\"modalDeleteForm\"");
                     assertThat(modalForm).isPositive();
                     assertThat(html.substring(modalForm)).contains("name=\"_csrf\"");
-                })
-                .andDo(document("records/list"));
+                });
     }
 
     @Test
@@ -143,8 +139,7 @@ class RecordControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("records/form"))
                 .andExpect(model().attribute("mode", "create"))
-                .andExpect(model().attributeExists("movieForm", "immersionOptions", "storyOptions", "emotionOptions", "tasteOptions"))
-                .andDo(document("records/new-form"));
+                .andExpect(model().attributeExists("movieForm", "immersionOptions", "storyOptions", "emotionOptions", "tasteOptions"));
     }
 
     @Test
@@ -166,8 +161,7 @@ class RecordControllerTest {
                 .andExpect(view().name("records/form"))
                 .andExpect(model().attribute("mode", "edit"))
                 .andExpect(model().attribute("movieId", 1L))
-                .andExpect(model().attribute("existingThumbnailUrl", "https://image.tmdb.org/t/p/w342/abc.jpg"))
-                .andDo(document("records/edit-form"));
+                .andExpect(model().attribute("existingThumbnailUrl", "https://image.tmdb.org/t/p/w342/abc.jpg"));
     }
 
     @Test
@@ -200,8 +194,7 @@ class RecordControllerTest {
                 .params(validFormParams()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/records"))
-                .andExpect(flash().attribute("success", "감상평이 등록되었습니다."))
-                .andDo(document("records/create"));
+                .andExpect(flash().attribute("success", "감상평이 등록되었습니다."));
     }
 
     @Test
@@ -255,8 +248,7 @@ class RecordControllerTest {
                 .params(validFormParams()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/records"))
-                .andExpect(flash().attribute("success", "감상평이 수정되었습니다."))
-                .andDo(document("records/update"));
+                .andExpect(flash().attribute("success", "감상평이 수정되었습니다."));
     }
 
     @Test
@@ -304,8 +296,7 @@ class RecordControllerTest {
                 .andExpect(flash().attribute("success", "감상평이 삭제되었습니다."))
                 // flash 는 세션이 아니라 쿠키(FLASH)로 전달돼야 한다 — JSESSIONID 발급 방지.
                 .andExpect(result -> assertThat(result.getResponse().getHeaders("Set-Cookie"))
-                        .anyMatch(h -> h.startsWith("FLASH=")))
-                .andDo(document("records/delete"));
+                        .anyMatch(h -> h.startsWith("FLASH=")));
     }
 
     @Test
