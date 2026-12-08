@@ -72,7 +72,7 @@ location / {
 | DB | H2 (로컬·테스트) / MySQL 8.4 (운영), Flyway | 로컬에서 DB 설치 없이 개발, 운영은 MySQL. 로컬 H2는 MySQL 호환 모드로 같은 마이그레이션을 실행 |
 | Cache | Redis (운영) / Spring Cache | TTL 기반 캐싱으로 응답 속도 개선 및 반복 연산 비용 절감 |
 | Infra | AWS EC2 (t4g.small / ARM64) + Docker + Nginx | 컨테이너 단위 배포, 리버스 프록시로 SSL 종단과 앱 서버 분리 |
-| CI | GitHub Actions | push·PR마다 테스트, bootJar, Docker 빌드 실행. master 머지 조건 |
+| CI/CD | GitHub Actions + GHCR | push·PR마다 테스트, bootJar, Docker 빌드 실행. master 머지 조건. 머지 후 ARM64 이미지를 GHCR에 올리고 SSH로 배포 |
 | Resilience | Resilience4j | 외부 API 3종 장애가 전체 서비스로 전파되지 않도록 격리·차단 |
 | Observability | AWS CloudWatch + Actuator | 관측 데이터를 인스턴스 외부에 적재해 서버가 죽어도 마지막 상태가 남도록 구성 |
 
