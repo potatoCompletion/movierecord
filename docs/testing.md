@@ -2,7 +2,7 @@
 
 > [← README](../README.md)
 
-테스트 클래스 40개, 테스트 203개. `backend/`에서 `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다.
+테스트 클래스 41개, 테스트 209개. `backend/`에서 `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다.
 
 ## 계층별 구성
 
@@ -27,6 +27,7 @@
 - **서명 쿠키 위변조** — `CookieOAuth2AuthorizationRequestRepositoryTest`: 서명이 변조되거나 다른 키로 서명된 OAuth2 인가 요청 쿠키를 무시하는지 검증합니다.
 - **음수 D-Day 회귀** — `HomeControllerRenderTest`, `HomeControllerTest`, `UpcomingCardTest`: 재개봉작이 "재개봉" 뱃지와 한국 개봉일 기준 D-Day로 렌더되고 `D--` 문자열이 나오지 않는지(`HomeControllerRenderTest`), 요청 시각 기준으로 ddays가 계산되고 개봉일이 지난 항목이 제외되는지(`HomeControllerTest`, `UpcomingCardTest`) 검증합니다.
 - **영화관 예매 링크** — `CinemaClientParsingTest`, `BookingLinkServiceTest`, `MovieDetailBookingRenderTest`: 롯데 응답이 charset 없는 `text/html`이어도 한글 제목이 깨지지 않는지, 응답 구조가 바뀌면 예외를 던지는지, 예매 가능 목록과 TMDB 현재 상영작 중 어디에도 없으면 버튼을 숨기는지, 영화 번호를 찾은 체인만 영화가 선택된 링크를 주는지, 두 체인을 병렬로 읽고 대기 시간을 넘긴 체인은 빈 목록으로 보는지, 링크 생성이 실패해도 상세 페이지가 버튼 없이 렌더되는지 검증합니다. 체인 API 장애 시 빈 목록 degrade는 `ExternalClientResilienceTest`, 4xx·구조 오류의 서킷 집계, 재시도 횟수, 반복 실패 시 서킷이 열려 호출이 멈추는지는 `CinemaClientResilienceTest`, `nowPlaying`이 빈 목록을 캐시하지 않는지는 `TmdbHomeServiceCacheTest`가 다룹니다.
+- **API 계약** — `PersonApiContractTest`: `/api/**` JSON 응답(200, 404, 503)의 상태 코드, 헤더, 본문이 [`api/openapi.yaml`](../api/openapi.yaml)과 맞는지 `openapi-request-validator-mockmvc`로 검증하고, 오류 본문의 `code`와 `Retry-After`를 따로 확인합니다. 컨트롤러는 스펙에서 생성한 인터페이스(`build/generated/openapi`, 커밋하지 않음)를 구현하므로 경로와 시그니처 불일치는 컴파일 단계에서 잡힙니다.
 - **운영 데이터 시딩** — `ProdDataInitializerTest`: `DEMO_PASSWORD`가 있을 때만 `demo` 계정이 ACTIVE/ROLE_USER로 생성되고, 없으면 예외 없이 건너뛰며, 이미 있으면 중복 생성하지 않는지, 반대로 `ADMIN_PASSWORD`가 없으면 기동 자체를 실패시키는지 검증합니다.
 
 ## CI
@@ -36,6 +37,6 @@ master push, PR, 수동 실행 시 GitHub Actions([`.github/workflows/ci.yml`](.
 1. temurin 21 + Gradle 캐시 준비
 2. `./gradlew test` — 실패해도 `backend/build/reports/tests`, `backend/build/test-results`를 아티팩트로 업로드
 3. `./gradlew bootJar`
-4. `docker build`(push 없음) — `backend/Dockerfile`이 현재 소스로 빌드되는지 확인
+4. `docker build --build-context api=../api`(push 없음) — `backend/Dockerfile`이 현재 소스와 OpenAPI 스펙으로 빌드되는지 확인
 
 시크릿은 필요 없습니다. master는 브랜치 보호 규칙으로 직접 push가 막혀 있고 `build` job 통과가 머지 조건입니다. CD가 배포용 이미지를 빌드할 때는 테스트가 CI에서 끝났다는 전제로 `-x test`를 씁니다([deploy.md](deploy.md#cd-자동-배포)).

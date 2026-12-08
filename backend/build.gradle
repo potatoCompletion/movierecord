@@ -53,6 +53,8 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-thymeleaf-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    // 계약 테스트: MockMvc 응답을 api/openapi.yaml 로 검증 (Apache-2.0)
+    testImplementation 'com.atlassian.oai:openapi-request-validator-mockmvc:3.0.0'
     runtimeOnly 'com.mysql:mysql-connector-j'
     testCompileOnly 'org.projectlombok:lombok'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -62,6 +64,9 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // 계약 테스트가 읽는 스펙 위치. 스펙이 바뀌면 테스트도 다시 돈다.
+    inputs.file(openApiSpec)
+    systemProperty 'openapi.spec', openApiSpec.absolutePath
 }
 
 // ===== OpenAPI spec-first =====
