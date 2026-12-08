@@ -1,5 +1,6 @@
 package com.my.movierecord.config;
 
+import com.my.movierecord.tmdb.dto.NowPlayingItem;
 import com.my.movierecord.tmdb.dto.UpcomingItem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -9,6 +10,7 @@ import org.springframework.data.redis.cache.RedisCache;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
+import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext.SerializationPair;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -59,9 +61,36 @@ class CacheConfigTest {
     }
 
     @Test
-    void 다른_캐시는_타입_정보_없는_JSON으로_저장돼_Map으로_복원된다() {
+    void nowPlaying_값은_타입_고정_직렬화로_NowPlayingItem_인스턴스로_복원된다() {
+        // HomeController 가 값을 NowPlayingItem 으로 읽는다. Map 으로 복원되면 ClassCastException 으로 홈이 500 이 된다.
         SerializationPair<Object> values = cacheManager.getCacheConfigurations()
                 .get("nowPlaying").getValueSerializationPair();
+        List<NowPlayingItem> original = List.of(
+                new NowPlayingItem(1L, "제목", "Title", "/p.jpg", "https://img/p.jpg"));
+
+        Object restored = values.read(values.write(original));
+
+        assertThat((List<?>) restored).singleElement().isInstanceOf(NowPlayingItem.class).isEqualTo(original.get(0));
+    }
+
+    @Test
+    void nowPlaying_은_기존_범용_직렬화기로_저장된_값도_NowPlayingItem_으로_읽는다() {
+        // 배포 시점에 Redis 에 남아 있는 v4 캐시 값(타입 정보 없는 JSON)을 버전 변경 없이 그대로 읽을 수 있어야 한다.
+        byte[] legacy = GenericJacksonJsonRedisSerializer.builder().build().serialize(List.of(
+                new NowPlayingItem(1L, "제목", "Title", "/p.jpg", "https://img/p.jpg")));
+        SerializationPair<Object> values = cacheManager.getCacheConfigurations()
+                .get("nowPlaying").getValueSerializationPair();
+
+        Object restored = values.read(java.nio.ByteBuffer.wrap(legacy));
+
+        assertThat((List<?>) restored).singleElement().isInstanceOf(NowPlayingItem.class)
+                .extracting(item -> ((NowPlayingItem) item).id()).isEqualTo(1L);
+    }
+
+    @Test
+    void 다른_캐시는_타입_정보_없는_JSON으로_저장돼_Map으로_복원된다() {
+        SerializationPair<Object> values = cacheManager.getCacheConfigurations()
+                .get("dailyBoxOffice").getValueSerializationPair();
         List<UpcomingItem> original = List.of(
                 new UpcomingItem(1L, "제목", "Title", "/p.jpg", "https://img/p.jpg", "2026-10-01", true));
 
