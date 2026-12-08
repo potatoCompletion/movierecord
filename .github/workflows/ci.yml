@@ -53,5 +53,6 @@ jobs:
         run: ./gradlew bootJar
 
       # backend/Dockerfile이 현재 소스로 빌드되는지만 확인한다. 테스트는 위 단계에서 끝났으므로 -x test 유지, push 없음.
+      # OpenAPI 스펙은 컨텍스트 밖(api/)에 있어 named context 로 넘긴다(CD 의 build-contexts 와 같은 방식).
       - name: Docker build (no push)
-        run: docker build -t movierecord:ci .
+        run: docker build --build-context api=../api -t movierecord:ci .

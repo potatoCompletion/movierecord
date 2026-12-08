@@ -57,7 +57,7 @@ CD를 거치지 않고 서버에서 직접 배포할 때도 CD와 같은 스크�
 bash scripts/deploy.sh <40자 커밋 SHA> "$(pwd)"
 ```
 
-GHCR을 쓸 수 없을 때는 서버에서 직접 빌드할 수 있습니다(저장소 루트에서 `docker compose up -d --build`, compose가 `backend/`를 빌드 컨텍스트로 씁니다). 빌드 중 운영 앱과 메모리를 나눠 쓰므로 swap이 늘 수 있습니다.
+GHCR을 쓸 수 없을 때는 서버에서 직접 빌드할 수 있습니다(저장소 루트에서 `docker compose up -d --build`, compose가 `backend/`를 빌드 컨텍스트로, `api/`를 named context `api`로 씁니다. `additional_contexts`를 지원하는 Compose v2.17.0 이상이 필요합니다(확인 필요)). 빌드 중 운영 앱과 메모리를 나눠 쓰므로 swap이 늘 수 있습니다.
 
 마이그레이션이 포함된 배포는 다음 순서로 진행합니다.
 

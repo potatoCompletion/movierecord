@@ -1,0 +1,179 @@
+openapi: 3.0.3
+info:
+  title: Murabel API
+  version: 0.1.0
+  description: |
+    movierecord(Murabel) SPA용 JSON API. 이 파일이 계약의 단일 원본이다(spec-first).
+    백엔드는 openapi-generator로 만든 인터페이스를 구현하고, 계약 테스트가 응답을 이 스펙으로 검증한다.
+
+    오류 응답은 모두 `application/problem+json`(RFC 9457) 형식에 기계 판독용 `code`를 더한 `Problem`이다.
+servers:
+  - url: /api
+    description: 같은 오리진의 API 기본 경로
+tags:
+  - name: person
+    description: 인물(배우, 감독 등) 정보
+paths:
+  /people/{personId}:
+    get:
+      tags: [person]
+      operationId: getPerson
+      summary: 인물 상세
+      description: |
+        TMDB 인물 정보와 필모그래피를 반환한다. 인증 없이 호출할 수 있다.
+        핵심 콘텐츠라 외부 API 장애 시 빈 값으로 대체하지 않고 503을 반환한다.
+      security: []
+      parameters:
+        - name: personId
+          in: path
+          required: true
+          description: TMDB 인물 ID
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: 인물 상세
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  responses:
+    BadRequest:
+      description: 요청 값이 잘못됨 (`code`=`INVALID_PARAMETER`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: 대상을 찾을 수 없음 (`code`=`CONTENT_NOT_FOUND`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: 서버 오류 (`code`=`INTERNAL_ERROR`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: 외부 API 일시 장애 (`code`=`EXTERNAL_UNAVAILABLE`). 서킷브레이커 대기 시간만큼 기다린 뒤 다시 시도한다.
+      headers:
+        Retry-After:
+          description: 다시 시도하기까지 기다릴 초
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    PersonDetail:
+      type: object
+      required: [id, name, filmography]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: TMDB 인물 ID
+        name:
+          type: string
+        profileUrl:
+          type: string
+          nullable: true
+          description: 프로필 이미지 완성 URL(w342). 이미지가 없으면 null
+        knownForDepartment:
+          type: string
+          nullable: true
+          example: Acting
+        birthday:
+          type: string
+          nullable: true
+          description: TMDB가 주는 생년월일 문자열(보통 yyyy-MM-dd)
+          example: '1974-11-11'
+        biography:
+          type: string
+          nullable: true
+        filmography:
+          type: array
+          description: 출연·참여 작품. 연도 내림차순, 연도 없는 작품은 뒤로
+          items:
+            $ref: '#/components/schemas/FilmographyItem'
+    FilmographyItem:
+      type: object
+      required: [tmdbId, mediaType]
+      properties:
+        tmdbId:
+          type: integer
+          format: int64
+        mediaType:
+          $ref: '#/components/schemas/ContentMediaType'
+        title:
+          type: string
+          nullable: true
+        year:
+          type: string
+          nullable: true
+          description: 개봉·첫 방영 연도(yyyy)
+          example: '2010'
+        posterUrl:
+          type: string
+          nullable: true
+          description: 포스터 완성 URL(w185). 이미지가 없으면 null
+    ContentMediaType:
+      type: string
+      enum: [movie, tv]
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details에 기계 판독용 `code`를 더한 오류 본문
+      required: [status, title, code]
+      properties:
+        type:
+          type: string
+          description: 문제 유형 URI. 따로 정하지 않으면 about:blank
+          example: about:blank
+        title:
+          type: string
+          example: Not Found
+        status:
+          type: integer
+          example: 404
+        detail:
+          type: string
+          description: 사용자에게 보여줄 한국어 메시지. 내부 예외 메시지는 담지 않는다
+        instance:
+          type: string
+          description: 요청 경로
+          example: /api/people/1
+        code:
+          type: string
+          description: 기계 판독용 오류 코드
+          example: CONTENT_NOT_FOUND
+        errors:
+          type: array
+          description: 필드 검증 오류 목록(VALIDATION_FAILED일 때만)
+          items:
+            $ref: '#/components/schemas/FieldError'
+    FieldError:
+      type: object
+      required: [field, code, message]
+      properties:
+        field:
+          type: string
+          example: rating
+        code:
+          type: string
+          example: NotBlank
+        message:
+          type: string

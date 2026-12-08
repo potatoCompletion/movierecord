@@ -8,7 +8,12 @@ services:
   app:
     # CD 는 GHCR 에서 커밋 SHA 태그 이미지를 받아 쓴다(scripts/deploy.sh). build 는 수동 빌드용으로 남긴다.
     image: ghcr.io/potatocompletion/movierecord:${IMAGE_TAG:-latest}
-    build: ./backend
+    build:
+      context: ./backend
+      # OpenAPI 스펙(api/)을 named context 로 넘긴다(backend/Dockerfile 의 COPY --from=api).
+      # additional_contexts 는 Docker Compose v2.17.0 이상 필요(확인 필요).
+      additional_contexts:
+        api: ./api
     container_name: movierecord-app
     restart: always
     logging:

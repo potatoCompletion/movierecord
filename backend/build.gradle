@@ -2,6 +2,7 @@ plugins {
     id 'java'
     id 'org.springframework.boot' version '4.0.5'
     id 'io.spring.dependency-management' version '1.1.7'
+    id 'org.openapi.generator' version '7.28.0'
 }
 
 group = 'com.my'
@@ -16,6 +17,10 @@ java {
 
 repositories {
     mavenCentral()
+}
+
+ext {
+    openApiSpec = file('../api/openapi.yaml')
 }
 
 dependencies {
@@ -58,3 +63,39 @@ dependencies {
 tasks.named('test') {
     useJUnitPlatform()
 }
+
+// ===== OpenAPI spec-first =====
+// api/openapi.yaml 에서 Spring 인터페이스와 모델을 build/generated/openapi 에 생성한다. 생성물은 커밋하지 않는다.
+// Docker 빌드는 BuildKit named context(api=../api)로 스펙을 /api 에 넣으므로 같은 상대 경로가 맞는다.
+def openApiOutDir = layout.buildDirectory.dir('generated/openapi')
+
+openApiGenerate {
+    generatorName = 'spring'
+    library = 'spring-boot'
+    inputSpec = openApiSpec.absolutePath
+    outputDir = openApiOutDir.get().asFile.absolutePath
+    apiPackage = 'com.my.movierecord.api.generated.api'
+    modelPackage = 'com.my.movierecord.api.generated.model'
+    cleanupOutput = true
+    generateApiTests = false
+    generateModelTests = false
+    generateApiDocumentation = false
+    generateModelDocumentation = false
+    configOptions = [
+        useSpringBoot4        : 'true',
+        useJackson3           : 'true',
+        interfaceOnly         : 'true',
+        useTags               : 'true',
+        skipDefaultInterface  : 'true',
+        openApiNullable       : 'false',
+        documentationProvider : 'none',
+        annotationLibrary     : 'none',
+        requestMappingMode    : 'api_interface',
+        hideGenerationTimestamp: 'true',
+        sourceFolder          : 'src/main/java',
+        configPackage         : 'com.my.movierecord.api.generated.configuration',
+    ]
+}
+
+sourceSets.main.java.srcDir(openApiOutDir.map { it.dir('src/main/java') })
+tasks.named('compileJava') { dependsOn tasks.named('openApiGenerate') }
