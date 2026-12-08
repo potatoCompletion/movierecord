@@ -149,7 +149,8 @@ interface PersonErrorProps {
 function PersonError({ error, retrying, onRetry }: PersonErrorProps) {
   const apiError = isApiError(error) ? error : undefined;
 
-  if (apiError?.status === 404 || apiError?.problem?.code === 'CONTENT_NOT_FOUND') return <PersonNotFound />;
+  // 상태 코드만으로 판단하지 않는다. Problem 본문 없는 404(프록시 라우팅 실수 등)는 아래 일반 오류로 보낸다.
+  if (apiError?.problem?.code === 'CONTENT_NOT_FOUND') return <PersonNotFound />;
 
   const retryButton = (
     <Button variant="primary" loading={retrying} onClick={onRetry}>

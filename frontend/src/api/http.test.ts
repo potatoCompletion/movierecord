@@ -29,6 +29,21 @@ describe('customFetch', () => {
     expect(apiError.retryAfterSeconds).toBe(7);
   });
 
+  it('2xx 인데 JSON 이 아니면 SyntaxError 대신 ApiError 를 던진다', async () => {
+    stubResponse(new Response('<!doctype html><title>무라벨</title>', { status: 200, headers: { 'content-type': 'text/html' } }));
+    const error: unknown = await customFetch('/api/x').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).problem).toBeUndefined();
+  });
+
+  it('JSON 으로 표시됐지만 본문이 깨졌으면 ApiError 를 던진다', async () => {
+    stubResponse(new Response('{"broken"', { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' } }));
+    const error: unknown = await customFetch('/api/x').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).cause).toBeInstanceOf(SyntaxError);
+  });
+
   it('Problem 이 아닌 오류 본문은 버린다', async () => {
     stubResponse(new Response('<html>bad gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } }));
     const error = (await customFetch('/api/x').catch((e: unknown) => e)) as ApiError;

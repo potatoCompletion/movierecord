@@ -34,12 +34,30 @@ describe('PersonPage', () => {
   });
 
   it('404: CONTENT_NOT_FOUND 면 찾을 수 없다고 안내하고 재시도 버튼을 두지 않는다', async () => {
-    mockFetch({ status: 404, body: notFoundProblem });
+    const fetchMock = mockFetch({ status: 404, body: notFoundProblem });
     renderRoute(PATH);
 
     expect(await screen.findByRole('heading', { level: 1, name: '인물을 찾을 수 없어요' })).toBeTruthy();
+    expect(screen.getByRole('alert')).toBeTruthy();
     expect(screen.getByRole('link', { name: '홈으로 가기' }).getAttribute('href')).toBe('/');
     expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('Problem 본문 없는 404(프록시 라우팅 실수 등)는 일반 오류로 보여 준다', async () => {
+    mockFetch({ status: 404, rawBody: '<html><body>404 Not Found</body></html>', contentType: 'text/html' });
+    renderRoute(PATH);
+
+    expect(await screen.findByRole('heading', { level: 1, name: '인물 정보를 불러오지 못했어요' })).toBeTruthy();
+    expect(screen.queryByText('인물을 찾을 수 없어요')).toBeNull();
+    expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
+  });
+
+  it('200 인데 JSON 이 아니면(잘못된 SPA fallback 등) 일반 오류로 보여 준다', async () => {
+    mockFetch({ status: 200, rawBody: '<!doctype html><title>무라벨</title>', contentType: 'text/html' });
+    renderRoute(PATH);
+
+    expect(await screen.findByRole('heading', { level: 1, name: '인물 정보를 불러오지 못했어요' })).toBeTruthy();
   });
 
   it('503: Retry-After 를 안내하고, 다시 시도하면 정상 응답을 보여 준다', async () => {
@@ -51,6 +69,8 @@ describe('PersonPage', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: '인물 정보를 잠시 불러올 수 없어요' })).toBeTruthy();
     expect(screen.getByText(/10초 뒤에 다시 시도해 주세요/)).toBeTruthy();
+    // 503 은 자동으로 다시 보내지 않는다.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
 
@@ -58,20 +78,31 @@ describe('PersonPage', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('그 밖의 오류: 서버가 준 안내 문구와 재시도 버튼을 보여 준다', async () => {
-    mockFetch({ status: 500, body: internalProblem });
+  it('503: Retry-After 가 없으면 기다릴 시간 없이 안내한다', async () => {
+    const fetchMock = mockFetch({ status: 503, body: unavailableProblem });
+    renderRoute(PATH);
+
+    expect(await screen.findByText(/TMDB\)가 응답하지 않고 있어요\. 잠시 뒤에 다시 시도해 주세요\./)).toBeTruthy();
+    expect(screen.queryByText(/초 뒤에/)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('그 밖의 오류: 한 번 자동으로 다시 시도한 뒤 서버가 준 안내 문구와 재시도 버튼을 보여 준다', async () => {
+    const fetchMock = mockFetch({ status: 500, body: internalProblem });
     renderRoute(PATH);
 
     expect(await screen.findByRole('heading', { level: 1, name: '인물 정보를 불러오지 못했어요' })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(screen.getByText(internalProblem.detail ?? '')).toBeTruthy();
     expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
   });
 
   it('네트워크 오류: 연결 확인을 안내한다', async () => {
-    mockFetch({ networkError: true });
+    const fetchMock = mockFetch({ networkError: true });
     renderRoute(PATH);
 
     expect(await screen.findByText(/네트워크에 연결되어 있는지 확인/)).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('숫자가 아닌 ID 는 요청하지 않고 404 로 보여 준다', () => {

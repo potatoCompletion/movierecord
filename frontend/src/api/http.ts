@@ -37,9 +37,13 @@ function isProblem(value: unknown): value is Problem {
   return typeof candidate.status === 'number' && typeof candidate.code === 'string';
 }
 
+function isJsonContentType(contentType: string | null): boolean {
+  // application/json, application/problem+json 등
+  return contentType !== null && /^application\/([\w.+-]+\+)?json\b/i.test(contentType.trim());
+}
+
 async function readProblem(response: Response): Promise<Problem | undefined> {
-  const contentType = response.headers.get('content-type') ?? '';
-  if (!contentType.includes('json')) return undefined;
+  if (!isJsonContentType(response.headers.get('content-type'))) return undefined;
   try {
     const body: unknown = await response.json();
     return isProblem(body) ? body : undefined;
@@ -64,5 +68,14 @@ export async function customFetch<T>(url: string, options?: RequestInit): Promis
   }
 
   if (response.status === 204 || response.status === 205) return undefined as T;
-  return (await response.json()) as T;
+
+  // 잘못 라우팅된 SPA fallback 이 index.html 을 200 으로 돌려주는 경우 등. SyntaxError 를 그대로 흘리지 않는다.
+  if (!isJsonContentType(response.headers.get('content-type'))) {
+    throw new ApiError(response.status, undefined);
+  }
+  try {
+    return (await response.json()) as T;
+  } catch (cause) {
+    throw new ApiError(response.status, undefined, undefined, { cause });
+  }
 }
