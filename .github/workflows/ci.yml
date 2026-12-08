@@ -76,6 +76,21 @@ jobs:
             -v "$RUNNER_TEMP/letsencrypt:/etc/letsencrypt:ro" \
             nginx:stable nginx -t
 
+  # compose 파일 검증. 기본 파일(CD 가 쓰는 것)과 수동 빌드 override(docker-compose.build.yml)를 함께 해석해 본다.
+  # env_file(.env)은 운영 시크릿이라 저장소에 없으므로 빈 파일로 대신한다.
+  compose-config:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: docker compose config
+        run: |
+          docker compose version
+          touch .env
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.build.yml config --quiet
+
   # OpenAPI 스펙 린트. build 잡과 독립적으로 돈다(설정: 저장소 루트 redocly.yaml).
   spec-lint:
     runs-on: ubuntu-latest
