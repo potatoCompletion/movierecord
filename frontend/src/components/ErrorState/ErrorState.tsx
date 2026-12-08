@@ -9,10 +9,13 @@ interface ErrorStateProps {
   actions?: ReactNode;
 }
 
-/** 페이지 단위 오류. 무엇이 실패했고 무엇을 하면 되는지 문장으로 말한다. */
+/**
+ * 페이지 단위 오류. 무엇이 실패했고 무엇을 하면 되는지 문장으로 말한다.
+ * 화면 내용이 통째로 오류로 바뀌므로 role="alert" 로 스크린리더에 바로 알린다.
+ */
 export function ErrorState({ status, title, description, actions }: ErrorStateProps) {
   return (
-    <section className={styles.root} aria-labelledby="error-title">
+    <section className={styles.root} role="alert" aria-labelledby="error-title">
       {status !== undefined && (
         <p className={styles.status} aria-hidden="true">
           {status}

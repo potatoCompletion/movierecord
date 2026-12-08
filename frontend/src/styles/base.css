@@ -57,8 +57,10 @@
   }
 
   /* 키보드 포커스는 항상 보이게. 마우스 클릭에는 링을 그리지 않는다. */
+  /* 투명 outline 은 평소엔 보이지 않고, forced-colors(고대비) 모드에서 box-shadow 가 사라질 때 실제 테두리로 그려진다. */
   :focus-visible {
-    outline: none;
+    outline: 2px solid transparent;
+    outline-offset: 2px;
     box-shadow: var(--focus-ring);
   }
 
