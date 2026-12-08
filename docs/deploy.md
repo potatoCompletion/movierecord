@@ -57,7 +57,13 @@ CD를 거치지 않고 서버에서 직접 배포할 때도 CD와 같은 스크�
 bash scripts/deploy.sh <40자 커밋 SHA> "$(pwd)"
 ```
 
-GHCR을 쓸 수 없을 때는 서버에서 직접 빌드할 수 있습니다(저장소 루트에서 `docker compose up -d --build`, compose가 `backend/`를 빌드 컨텍스트로 씁니다). 빌드 중 운영 앱과 메모리를 나눠 쓰므로 swap이 늘 수 있습니다.
+GHCR을 쓸 수 없을 때는 서버에서 직접 빌드할 수 있습니다. 빌드 설정은 수동 빌드 전용 override인 `docker-compose.build.yml`에 있으므로 저장소 루트에서 두 파일을 함께 지정합니다.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+```
+
+compose가 `backend/`를 빌드 컨텍스트로, `api/`를 named context `api`로 씁니다(`additional_contexts`). 이 기능은 Docker Compose v2.17.0 이상에서 동작합니다([v2.17.0 릴리스 노트](https://github.com/docker/compose/releases/tag/v2.17.0), [docker/compose#10369](https://github.com/docker/compose/pull/10369)). 기본 `docker-compose.yml`에는 `image:`만 있어 CD(`scripts/deploy.sh`의 `docker compose up -d --no-build`)는 서버의 Compose 버전과 관계없이 그대로 동작합니다. 빌드 중 운영 앱과 메모리를 나눠 쓰므로 swap이 늘 수 있습니다.
 
 마이그레이션이 포함된 배포는 다음 순서로 진행합니다.
 

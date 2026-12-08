@@ -6,9 +6,8 @@ x-awslogs-opts: &awslogs-opts
 
 services:
   app:
-    # CD 는 GHCR 에서 커밋 SHA 태그 이미지를 받아 쓴다(scripts/deploy.sh). build 는 수동 빌드용으로 남긴다.
+    # CD 는 GHCR 에서 커밋 SHA 태그 이미지를 받아 쓴다(scripts/deploy.sh). 수동 빌드 설정은 docker-compose.build.yml 에 있다.
     image: ghcr.io/potatocompletion/movierecord:${IMAGE_TAG:-latest}
-    build: ./backend
     container_name: movierecord-app
     restart: always
     logging:

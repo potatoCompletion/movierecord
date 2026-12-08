@@ -1,0 +1,9 @@
+# Redocly CLI 설정. CI의 spec-lint 잡이 `redocly lint api/openapi.yaml`로 사용한다.
+extends:
+  - recommended
+
+rules:
+  # 저장소에 라이선스가 정해져 있지 않아 스펙에 임의의 license를 적지 않는다.
+  info-license: off
+
+telemetry: off

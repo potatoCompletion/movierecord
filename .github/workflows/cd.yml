@@ -77,6 +77,9 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: backend
+          # OpenAPI 스펙(api/)은 컨텍스트 밖에 있어 named context 로 넘긴다. backend/Dockerfile 의 COPY --from=api 참고.
+          build-contexts: |
+            api=api
           platforms: linux/arm64
           push: true
           tags: |

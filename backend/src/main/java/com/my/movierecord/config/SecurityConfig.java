@@ -105,6 +105,8 @@ public class SecurityConfig {
                                 "/api/tmdb/search/unified"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/token/refresh", "/auth/logout").permitAll()
+                        // JSON API 중 공개 조회. 페이지 /person/** 와 같은 접근 수준이다.
+                        .requestMatchers(HttpMethod.GET, "/api/people/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/records/new").authenticated()
                         .requestMatchers(HttpMethod.GET, "/records", "/records/*").permitAll()
                         .requestMatchers("/admin/**").hasRole("ADMIN")

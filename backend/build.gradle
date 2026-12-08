@@ -2,7 +2,7 @@ plugins {
     id 'java'
     id 'org.springframework.boot' version '4.0.5'
     id 'io.spring.dependency-management' version '1.1.7'
-    id 'org.asciidoctor.jvm.convert' version '4.0.5'
+    id 'org.openapi.generator' version '7.28.0'
 }
 
 group = 'com.my'
@@ -20,7 +20,7 @@ repositories {
 }
 
 ext {
-    set('snippetsDir', file("build/generated-snippets"))
+    openApiSpec = file('../api/openapi.yaml')
 }
 
 dependencies {
@@ -51,10 +51,10 @@ dependencies {
     runtimeOnly 'com.h2database:h2'
     annotationProcessor 'org.projectlombok:lombok'
     testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
-    testImplementation 'org.springframework.boot:spring-boot-starter-restdocs'
     testImplementation 'org.springframework.boot:spring-boot-starter-thymeleaf-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
-    testImplementation 'org.springframework.restdocs:spring-restdocs-mockmvc'
+    // 계약 테스트: MockMvc 응답을 api/openapi.yaml 로 검증 (Apache-2.0)
+    testImplementation 'com.atlassian.oai:openapi-request-validator-mockmvc:3.0.0'
     runtimeOnly 'com.mysql:mysql-connector-j'
     testCompileOnly 'org.projectlombok:lombok'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -63,11 +63,44 @@ dependencies {
 }
 
 tasks.named('test') {
-    outputs.dir snippetsDir
     useJUnitPlatform()
+    // 계약 테스트가 읽는 스펙 위치. 스펙이 바뀌면 테스트도 다시 돈다.
+    inputs.file(openApiSpec)
+    systemProperty 'openapi.spec', openApiSpec.absolutePath
 }
 
-tasks.named('asciidoctor') {
-    inputs.dir snippetsDir
-    dependsOn test
+// ===== OpenAPI spec-first =====
+// api/openapi.yaml 에서 Spring 인터페이스와 모델을 build/generated/openapi 에 생성한다. 생성물은 커밋하지 않는다.
+// Docker 빌드는 BuildKit named context(api=../api)로 스펙을 /api 에 넣으므로 같은 상대 경로가 맞는다.
+def openApiOutDir = layout.buildDirectory.dir('generated/openapi')
+
+openApiGenerate {
+    generatorName = 'spring'
+    library = 'spring-boot'
+    inputSpec = openApiSpec.absolutePath
+    outputDir = openApiOutDir.get().asFile.absolutePath
+    apiPackage = 'com.my.movierecord.api.generated.api'
+    modelPackage = 'com.my.movierecord.api.generated.model'
+    cleanupOutput = true
+    generateApiTests = false
+    generateModelTests = false
+    generateApiDocumentation = false
+    generateModelDocumentation = false
+    configOptions = [
+        useSpringBoot4        : 'true',
+        useJackson3           : 'true',
+        interfaceOnly         : 'true',
+        useTags               : 'true',
+        skipDefaultInterface  : 'true',
+        openApiNullable       : 'false',
+        documentationProvider : 'none',
+        annotationLibrary     : 'none',
+        requestMappingMode    : 'api_interface',
+        hideGenerationTimestamp: 'true',
+        sourceFolder          : 'src/main/java',
+        configPackage         : 'com.my.movierecord.api.generated.configuration',
+    ]
 }
+
+// builtBy 로 생성 태스크를 소스 디렉터리에 묶어 둔다. compileJava, sourcesJar, IDE 동기화가 모두 이 의존을 따라간다.
+sourceSets.main.java.srcDir(files(openApiOutDir.map { it.dir('src/main/java') }).builtBy(tasks.named('openApiGenerate')))

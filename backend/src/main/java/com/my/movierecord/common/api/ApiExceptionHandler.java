@@ -1,0 +1,117 @@
+package com.my.movierecord.common.api;
+
+import com.my.movierecord.common.exception.ExternalApiClientException;
+import com.my.movierecord.common.exception.ExternalApiTransientException;
+import io.github.resilience4j.bulkhead.BulkheadFullException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import io.github.resilience4j.ratelimiter.RequestNotPermitted;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
+import java.util.Optional;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+
+/**
+ * {@code /api/**} JSON 컨트롤러 전용 오류 응답. 본문은 RFC 9457 {@link ProblemDetail}에 기계 판독용 {@code code}를
+ * 더한 형태로, {@code api/openapi.yaml}의 {@code Problem} 스키마와 같다.
+ *
+ * <p>범위는 {@link ApiController}가 붙은 컨트롤러로 한정하고, 우선순위를 높여 같은 예외를 다루는
+ * {@code GlobalExceptionHandler}보다 먼저 고르게 한다. Thymeleaf 페이지 컨트롤러({@code @Controller})와 기존
+ * {@code /api/tmdb/*}({@code @RestController})는 대상이 아니므로 기존 오류 처리 동작은 그대로다.
+ *
+ * <p>{@code detail}에는 고정 문구만 넣고 예외 메시지는 로그에만 남긴다.
+ */
+@Slf4j
+@Order(Ordered.HIGHEST_PRECEDENCE)
+@RestControllerAdvice(annotations = ApiController.class)
+public class ApiExceptionHandler {
+
+    /** 레이트리밋·벌크헤드 포화는 금방 풀리므로 짧게 안내한다. */
+    static final long SHORT_RETRY_AFTER_SECONDS = 1;
+
+    private static final String DETAIL_UNAVAILABLE = "일시적으로 외부 서비스를 이용할 수 없습니다. 잠시 후 다시 시도해주세요.";
+
+    /** 웹 슬라이스 테스트처럼 resilience4j 자동 구성이 없는 컨텍스트에서도 뜨도록 선택 의존성으로 받는다. */
+    private final ObjectProvider<CircuitBreakerRegistry> circuitBreakerRegistry;
+
+    public ApiExceptionHandler(ObjectProvider<CircuitBreakerRegistry> circuitBreakerRegistry) {
+        this.circuitBreakerRegistry = circuitBreakerRegistry;
+    }
+
+    @ExceptionHandler({ContentNotFoundException.class, ExternalApiClientException.class})
+    public ResponseEntity<ProblemDetail> handleNotFound(Exception ex, HttpServletRequest request) {
+        log.warn("404 Not Found at {}: {}", request.getRequestURI(), ex.toString());
+        return problem(HttpStatus.NOT_FOUND, ApiErrorCode.CONTENT_NOT_FOUND, "요청한 정보를 찾을 수 없습니다.", null);
+    }
+
+    @ExceptionHandler({MethodArgumentTypeMismatchException.class, HandlerMethodValidationException.class,
+            ConstraintViolationException.class})
+    public ResponseEntity<ProblemDetail> handleInvalidParameter(Exception ex, HttpServletRequest request) {
+        log.warn("400 Bad Request at {}: {}", request.getRequestURI(), ex.toString());
+        return problem(HttpStatus.BAD_REQUEST, ApiErrorCode.INVALID_PARAMETER, "요청 값이 올바르지 않습니다.", null);
+    }
+
+    /** 서킷 오픈 → 503. Retry-After 는 해당 서킷브레이커의 open 대기 시간 설정에서 읽는다. */
+    @ExceptionHandler(CallNotPermittedException.class)
+    public ResponseEntity<ProblemDetail> handleCircuitOpen(CallNotPermittedException ex, HttpServletRequest request) {
+        log.error("503 Service Unavailable (circuit open) at {}: {}", request.getRequestURI(), ex.toString());
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, ApiErrorCode.EXTERNAL_UNAVAILABLE, DETAIL_UNAVAILABLE,
+                openStateWaitSeconds(ex.getCausingCircuitBreakerName()).orElse(null));
+    }
+
+    /** 레이트리밋·벌크헤드 포화 → 503, 짧은 Retry-After. */
+    @ExceptionHandler({RequestNotPermitted.class, BulkheadFullException.class})
+    public ResponseEntity<ProblemDetail> handleThrottled(Exception ex, HttpServletRequest request) {
+        log.error("503 Service Unavailable (throttled) at {}: {}", request.getRequestURI(), ex.toString());
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, ApiErrorCode.EXTERNAL_UNAVAILABLE, DETAIL_UNAVAILABLE,
+                SHORT_RETRY_AFTER_SECONDS);
+    }
+
+    /** 외부 API 일시 장애(재시도 소진)·전송 오류(타임아웃) → 503. 언제 회복될지 모르므로 Retry-After 는 생략한다. */
+    @ExceptionHandler({ExternalApiTransientException.class, ResourceAccessException.class})
+    public ResponseEntity<ProblemDetail> handleServiceUnavailable(Exception ex, HttpServletRequest request) {
+        log.error("503 Service Unavailable at {}: {}", request.getRequestURI(), ex.toString());
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, ApiErrorCode.EXTERNAL_UNAVAILABLE, DETAIL_UNAVAILABLE, null);
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ProblemDetail> handleUnexpected(Exception ex, HttpServletRequest request) {
+        log.error("500 Internal Server Error at {}", request.getRequestURI(), ex);
+        return problem(HttpStatus.INTERNAL_SERVER_ERROR, ApiErrorCode.INTERNAL_ERROR, "서버 오류가 발생했습니다.", null);
+    }
+
+    private Optional<Long> openStateWaitSeconds(String circuitBreakerName) {
+        CircuitBreakerRegistry registry = circuitBreakerRegistry.getIfAvailable();
+        if (registry == null || circuitBreakerName == null) {
+            return Optional.empty();
+        }
+        return registry.find(circuitBreakerName)
+                .map(CircuitBreaker::getCircuitBreakerConfig)
+                .map(config -> config.getWaitIntervalFunctionInOpenState().apply(1))
+                .map(millis -> Math.max(1, (millis + 999) / 1000));
+    }
+
+    private static ResponseEntity<ProblemDetail> problem(HttpStatus status, ApiErrorCode code, String detail,
+                                                         Long retryAfterSeconds) {
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(status, detail);
+        body.setProperty("code", code.name());
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(status);
+        if (retryAfterSeconds != null) {
+            builder.header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds));
+        }
+        return builder.body(body);
+    }
+}

@@ -53,8 +53,9 @@ jobs:
         run: ./gradlew bootJar
 
       # backend/Dockerfile이 현재 소스로 빌드되는지만 확인한다. 테스트는 위 단계에서 끝났으므로 -x test 유지, push 없음.
+      # OpenAPI 스펙은 컨텍스트 밖(api/)에 있어 named context 로 넘긴다(CD 의 build-contexts 와 같은 방식).
       - name: Docker build (no push)
-        run: docker build -t movierecord:ci .
+        run: docker build --build-context api=../api -t movierecord:ci .
 
   # nginx/default.conf 문법·참조 검증. 운영(scripts/deploy.sh)과 같은 이미지로 nginx -t 를 돌린다.
   # 인증서는 일회용 자체 서명으로 만들고(커밋하지 않음), app 호스트는 --add-host 로 해석되게 한다.
@@ -74,3 +75,34 @@ jobs:
             -v "$GITHUB_WORKSPACE/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
             -v "$RUNNER_TEMP/letsencrypt:/etc/letsencrypt:ro" \
             nginx:stable nginx -t
+
+  # compose 파일 검증. 기본 파일(CD 가 쓰는 것)과 수동 빌드 override(docker-compose.build.yml)를 함께 해석해 본다.
+  # env_file(.env)은 운영 시크릿이라 저장소에 없으므로 빈 파일로 대신한다.
+  compose-config:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: docker compose config
+        run: |
+          docker compose version
+          touch .env
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.build.yml config --quiet
+
+  # OpenAPI 스펙 린트. build 잡과 독립적으로 돈다(설정: 저장소 루트 redocly.yaml).
+  spec-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Lint api/openapi.yaml
+        env:
+          REDOCLY_TELEMETRY: 'off'
+        run: npx --yes @redocly/cli@2.87.0 lint api/openapi.yaml
