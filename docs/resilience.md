@@ -21,7 +21,7 @@ public List<TmdbSearchItem> searchMulti(String query) { ... }
 
 | 방어 | 역할 | 핵심 설정 |
 |------|------|----------|
-| Bulkhead | 외부 API별 동시 호출 수를 제한해 자원을 격리 | tmdbApi 20 / omdbApi 10 / kobisApi 5 |
+| Bulkhead | 외부 API별 동시 호출 수를 제한해 자원을 격리 | tmdbApi 20 / omdbApi 10 / kobisApi 5 / lotteCinemaApi·megaboxApi 각 2 |
 | RateLimiter | API 제공사 쿼터를 넘지 않도록 호출량 제한 | tmdbApi 40 req/s, omdbApi 900 req/day |
 | CircuitBreaker | 최근 20건 중 실패율 50% 초과 시 OPEN, 10초 후 Half-Open으로 자동 복구 | slow-call 4s 초과도 실패로 집계 |
 | Retry | 일시적 오류를 지수 백오프로 재시도 | 최대 3회, 300ms → 2배 증가 |
@@ -31,7 +31,7 @@ public List<TmdbSearchItem> searchMulti(String query) { ... }
 장애 시 어떻게 대응할지를 화면 중요도에 따라 두 갈래로 나눴습니다.
 
 - **핵심 콘텐츠**(검색 결과, 영화/TV/인물 상세): fallback 없이 예외를 전파해 상위에서 503 에러 페이지로 표면화 — 잘못된 정보를 보여주느니 실패를 명확히 드러냄
-- **부가 영역**(자동완성, 홈 캐러셀, 박스오피스 포스터 보강, 작품별 한국 개봉일 조회): `fallbackMethod`로 빈 결과·null을 반환 — 부가 기능 하나가 죽어도 홈은 정상 렌더링
+- **부가 영역**(자동완성, 홈 캐러셀, 박스오피스 포스터 보강, 작품별 한국 개봉일 조회, 영화관 예매 가능 목록): `fallbackMethod`로 빈 결과·null을 반환 — 부가 기능 하나가 죽어도 홈은 정상 렌더링
 
 같은 클래스 안에서 다른 메서드를 직접 호출하면 AOP 프록시를 거치지 않아 데코레이터가 적용되지 않습니다. 예를 들어 "곧 개봉해요"의 작품별 개봉일 조회는 `TmdbClient` 내부가 아니라 `TmdbHomeService`가 호출하도록 두어 각 호출이 독립적으로 보호됩니다.
 
@@ -52,6 +52,7 @@ Resilience4j 이전에, RestClient 자체에 connect/read 타임아웃을 걸어
 |-----------|---------|------|------|
 | TMDB API | 3s | 5s | `config/TmdbConfig` |
 | OMDb | 3s | 5s | `omdb/config/OmdbConfig` |
+| 롯데시네마·메가박스 | 3s | 5s | `booking/config/CinemaClientConfig` |
 | KOBIS | — | — | 공식 SDK라 전송 타임아웃 제어 불가 → **Bulkhead로 자원 격리**로 대체 방어 |
 
 ## Redis 캐시 서킷브레이커

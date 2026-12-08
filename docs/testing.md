@@ -2,7 +2,7 @@
 
 > [← README](../README.md)
 
-테스트 클래스 34개, 테스트 164개. `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다.
+테스트 클래스 38개, 테스트 190개. `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다.
 
 ## 계층별 구성
 
@@ -26,6 +26,7 @@
 - **CSRF 쿠키 회귀** — `SecurityConfigCsrfCookieTest`: JWT 인증 요청이 기존 `XSRF-TOKEN` 쿠키를 삭제하지 않는지 검증합니다.
 - **서명 쿠키 위변조** — `CookieOAuth2AuthorizationRequestRepositoryTest`: 서명이 변조되거나 다른 키로 서명된 OAuth2 인가 요청 쿠키를 무시하는지 검증합니다.
 - **음수 D-Day 회귀** — `HomeControllerRenderTest`, `HomeControllerTest`, `UpcomingCardTest`: 재개봉작이 "재개봉" 뱃지와 한국 개봉일 기준 D-Day로 렌더되고 `D--` 문자열이 나오지 않는지(`HomeControllerRenderTest`), 요청 시각 기준으로 ddays가 계산되고 개봉일이 지난 항목이 제외되는지(`HomeControllerTest`, `UpcomingCardTest`) 검증합니다.
+- **영화관 예매 링크** — `CinemaClientParsingTest`, `BookingLinkServiceTest`, `MovieDetailBookingRenderTest`: 롯데 응답이 charset 없는 `text/html`이어도 한글 제목이 깨지지 않는지, 예매 가능 목록과 TMDB 현재 상영작 중 어디에도 없으면 버튼을 숨기는지, 영화 번호를 찾은 체인만 영화가 선택된 링크를 주는지 검증합니다. 체인 API 장애 시 빈 목록 degrade는 `ExternalClientResilienceTest`가 다룹니다.
 - **운영 데이터 시딩** — `ProdDataInitializerTest`: `DEMO_PASSWORD`가 있을 때만 `demo` 계정이 ACTIVE/ROLE_USER로 생성되고, 없으면 예외 없이 건너뛰며, 이미 있으면 중복 생성하지 않는지, 반대로 `ADMIN_PASSWORD`가 없으면 기동 자체를 실패시키는지 검증합니다.
 
 ## CI

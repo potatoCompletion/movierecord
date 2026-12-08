@@ -3,6 +3,7 @@
 <head th:replace="~{fragments/layout :: head(${detail.title + ' — Murabel'}, ~{::#extra-head})}">
     <th:block id="extra-head">
         <link rel="stylesheet" th:href="@{/css/content.css}">
+        <script th:src="@{/js/booking-menu.js}" defer></script>
     </th:block>
 </head>
 <body class="page-detail">
@@ -53,6 +54,25 @@
                         <span class="rating-max" th:if="${r.maxScore != null}" th:text="${r.maxScore}"></span>
                         <span class="rating-count" th:if="${r.count != null}" th:text="${r.count}"></span>
                         <span class="rating-emoji" th:if="${r.emoji != null}" th:text="${r.emoji}"></span>
+                    </div>
+                </div>
+                <div class="booking-menu" data-booking-menu th:if="${!#lists.isEmpty(bookingLinks)}">
+                    <button type="button" class="btn btn-primary booking-trigger"
+                            aria-haspopup="true" aria-expanded="false" aria-controls="booking-list">
+                        예매하기
+                        <span class="booking-caret" aria-hidden="true">▾</span>
+                    </button>
+                    <div class="booking-panel">
+                        <ul class="booking-list" id="booking-list" aria-label="예매할 영화관">
+                            <li th:each="link : ${bookingLinks}">
+                                <a class="booking-item" th:classappend="${link.direct()} ? 'booking-item--direct' : ''"
+                                   th:href="${link.url()}" target="_blank" rel="noopener noreferrer">
+                                    <span class="booking-cinema" th:text="${link.cinema()}">CGV</span>
+                                    <span class="booking-hint" th:text="${link.kind().hint()}">예매 페이지에서 선택</span>
+                                    <span class="booking-external" aria-hidden="true">↗</span>
+                                </a>
+                            </li>
+                        </ul>
                     </div>
                 </div>
             </div>

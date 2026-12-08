@@ -1,5 +1,7 @@
 package com.my.movierecord.common.client;
 
+import com.my.movierecord.booking.client.LotteCinemaClient;
+import com.my.movierecord.booking.client.MegaboxClient;
 import com.my.movierecord.omdb.client.OmdbClient;
 import com.my.movierecord.tmdb.client.TmdbClient;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
@@ -46,6 +48,16 @@ class ExternalClientResilienceTest {
             return alwaysFailingClient("omdb");
         }
 
+        @Bean
+        RestClient lotteCinemaRestClient() {
+            return alwaysFailingClient("lotteCinema");
+        }
+
+        @Bean
+        RestClient megaboxRestClient() {
+            return alwaysFailingClient("megabox");
+        }
+
         private RestClient alwaysFailingClient(String api) {
             ClientHttpRequestFactory failingFactory = (uri, httpMethod) -> {
                 throw new IOException("simulated " + api + " transport failure");
@@ -65,12 +77,20 @@ class ExternalClientResilienceTest {
     OmdbClient omdbClient;
 
     @Autowired
+    LotteCinemaClient lotteCinemaClient;
+
+    @Autowired
+    MegaboxClient megaboxClient;
+
+    @Autowired
     CircuitBreakerRegistry circuitBreakerRegistry;
 
     @BeforeEach
     void resetCircuitBreakers() {
         circuitBreakerRegistry.circuitBreaker("tmdbApi").reset();
         circuitBreakerRegistry.circuitBreaker("omdbApi").reset();
+        circuitBreakerRegistry.circuitBreaker("lotteCinemaApi").reset();
+        circuitBreakerRegistry.circuitBreaker("megaboxApi").reset();
     }
 
     @Test
@@ -90,5 +110,12 @@ class ExternalClientResilienceTest {
     @Test
     void OMDB_평점_호출은_실패시_빈결과로_degrade() {
         assertThat(omdbClient.getRatings("tt1375666")).isEmpty();
+    }
+
+    @Test
+    void 영화관_예매목록_호출은_실패시_빈결과로_degrade() {
+        // 상세 페이지는 빈 목록을 받으면 영화관 예매 메인 링크로 대신한다.
+        assertThat(lotteCinemaClient.getBookableMovies()).isEmpty();
+        assertThat(megaboxClient.getBookableMovies()).isEmpty();
     }
 }

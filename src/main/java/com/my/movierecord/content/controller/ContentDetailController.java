@@ -1,5 +1,6 @@
 package com.my.movierecord.content.controller;
 
+import com.my.movierecord.booking.service.BookingLinkService;
 import com.my.movierecord.omdb.client.OmdbClient;
 import com.my.movierecord.omdb.dto.OmdbRating;
 import com.my.movierecord.record.domain.WatchRecord;
@@ -22,6 +23,7 @@ public class ContentDetailController {
     private final TmdbClient tmdbClient;
     private final WatchRecordRepository watchRecordRepository;
     private final OmdbClient omdbClient;
+    private final BookingLinkService bookingLinkService;
 
     @GetMapping("/movie/{id}")
     public String movieDetail(@PathVariable Long id, Model model) {
@@ -43,6 +45,8 @@ public class ContentDetailController {
         model.addAttribute("records", records);
         model.addAttribute("ratings", ratings);
         model.addAttribute("murabelAvg", murabelAvg);
+        model.addAttribute("bookingLinks",
+                bookingLinkService.linksFor(detail.id(), detail.title(), detail.originalTitle()));
         return "content/movie-detail";
     }
 

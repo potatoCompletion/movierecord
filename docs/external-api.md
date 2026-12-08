@@ -2,7 +2,7 @@
 
 > [← README](../README.md)
 
-TMDB(작품·인물 정보, 포스터), KOBIS(박스오피스), OMDb(다중 평점) 세 API를 사용합니다. 장애 격리 정책은 [resilience.md](resilience.md), 응답 캐싱은 [cache.md](cache.md)에 있습니다.
+TMDB(작품·인물 정보, 포스터), KOBIS(박스오피스), OMDb(다중 평점) 세 API를 사용하고, 영화 상세의 예매 링크를 위해 롯데시네마·메가박스 웹사이트의 예매 가능 영화 목록을 읽습니다. 장애 격리 정책은 [resilience.md](resilience.md), 응답 캐싱은 [cache.md](cache.md)에 있습니다.
 
 ## 1. OMDb — 다중 평점 배지
 
@@ -108,3 +108,33 @@ private String build(String path, PosterSize size) {
 ```
 
 결과적으로 파일 저장 서비스, 이미지 다운로드 클라이언트, 정적 리소스 핸들러, Nginx의 `/uploads/` location, 볼륨 마운트가 모두 제거됐습니다. 브라우저는 서버를 거치지 않고 TMDB CDN에서 직접 이미지를 받습니다.
+
+## 5. 영화관 예매 링크 — 롯데시네마·메가박스 내부 목록 매칭
+
+**설계 목표**
+
+영화 상세 페이지에서 상영 중이거나 사전 예매 중인 영화에 "예매하기" 드롭다운을 붙이고, 가능하면 이 영화가 이미 선택된 예매 화면으로 보냅니다.
+
+**제약**
+
+3사 모두 공개 API가 없고, 영화관마다 자기 영화 번호를 씁니다(TMDB·KOBIS 번호와 연결되지 않음). 2026-12 기준으로 확인한 내용은 다음과 같습니다.
+
+| 영화관 | 영화가 선택된 예매 링크 | 영화 번호를 얻는 곳 |
+|--------|------------------------|---------------------|
+| 롯데시네마 | `/NLCHS/Ticketing?link_movieCd={RepresentationMovieCode}` | `POST /LCWS/Movie/MovieData.aspx` (`GetMoviesToBe`, 상영작 `moviePlayYN=Y` + 개봉 예정작 `N`, `BookingYN=Y`만). robots.txt 전체 허용 |
+| 메가박스 | `/booking?rpstMovieNo={rpstMovieNo}` | `POST /on/oh/oha/Movie/selectMovieList.do` (`onairYn=Y`, `bokdAbleYn=Y`만). **robots.txt 전체 Disallow** |
+| CGV | 없음 → 예매 메인 `cgv.co.kr/cnm/movieBook/movie` | 사이트와 `api.cgv.co.kr` 모두 Cloudflare가 서버 접근을 403으로 막음. 우회하지 않음 |
+
+**구현**
+
+- `booking/client/LotteCinemaClient`, `MegaboxClient`가 목록을 읽고, `CinemaMovieCatalog`가 체인별로 6시간 캐시합니다. 메가박스 robots 정책을 고려해 호출은 캐시 미스 때 한 페이지(100편)만 합니다. 실패하면 빈 목록으로 degrade하고, 빈 목록은 캐시하지 않습니다.
+- `BookingLinkService`가 TMDB 제목·원제를 정규화(NFKC, 소문자, 글자·숫자만)해 체인 목록과 비교합니다. "듄: 파트 3"과 "듄 파트3"은 같은 영화로, "듄: 파트2"와는 다른 영화로 봅니다. 체인 목록의 개봉일은 재개봉일이라 비교에 쓰지 않습니다.
+- 버튼은 체인 목록에서 찾았거나(사전 예매 포함) TMDB 현재 상영작(`nowPlaying` 캐시)에 있을 때만 보입니다. 찾은 체인은 영화가 선택된 링크, 못 찾은 체인과 CGV는 예매 메인, 마지막 줄은 네이버 통합 예매 검색입니다.
+- 외부 응답의 영화 번호는 숫자만 허용해 URL에 넣습니다. 링크는 `target="_blank" rel="noopener noreferrer"`로 엽니다.
+- 롯데 응답은 JSON인데 `Content-Type: text/html`로 옵니다. 문자열로 받으면 charset이 빠졌을 때 한글이 깨지므로 바이트로 받아 Jackson이 UTF-8로 읽게 했습니다.
+
+**남은 트레이드오프**
+
+- 내부 엔드포인트라 예고 없이 바뀔 수 있습니다. 바뀌면 해당 체인은 예매 메인 링크로 떨어질 뿐 페이지는 정상입니다. 로그의 `Lotte Cinema movie list fetch failed` / `Megabox movie list fetch failed` 경고로 알아챌 수 있습니다.
+- 제목만으로 맞추므로, 같은 제목의 옛 작품 상세 페이지(예: 리메이크의 원작)에도 현재 상영작의 예매 링크가 붙을 수 있습니다.
+- 메가박스 목록 수집은 robots.txt 정책과 어긋납니다. 문제가 되면 `MegaboxClient`를 빼도 메가박스는 예매 메인 링크로 남습니다.

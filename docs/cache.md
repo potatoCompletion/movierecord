@@ -15,6 +15,7 @@ Spring Cache 추상화 위에 Redis를 백엔드로 사용합니다. `@Cacheable
 | `todaySpotlight` | 홈 스포트라이트 3편 | 날짜(`LocalDate`) | 1일 (전날 23:00 스케줄러가 사전 워밍) |
 | `dailyBoxOffice` | KOBIS 일별 박스오피스 TOP 10 | `LocalDate.now().minusDays(1)` | 1일 |
 | `nowPlaying`, `upcomingMovies` | TMDB 현재 상영·개봉 예정 | 고정 키 | 1일 |
+| `lotteBookableMovies`, `megaboxBookableMovies` | 영화관 체인별 예매 가능 영화 목록 | 고정 키 | 6시간 (빈 목록은 캐시하지 않음) |
 | 기본 | 개별 TTL을 지정하지 않은 캐시 | 메서드별 | 1시간 |
 
 리프레시 토큰 조회 캐시는 Spring Cache가 아니라 `StringRedisTemplate`으로 직접 다루며, 키마다 리프레시 토큰 만료 시각과 같은 TTL을 둡니다. 장애 시 DB 원장으로 폴백하는 구조는 [auth.md](auth.md)에 있습니다.
@@ -45,7 +46,7 @@ RedisCacheConfiguration.defaultCacheConfig()
 | v3 | 포스터 URL을 `/uploads/` 경로에서 TMDB CDN URL로 전환. 필드 구조는 같지만 값의 의미가 바뀜 |
 | v4 | "곧 개봉해요" 캐시 항목에서 사전 계산 D-Day를 제거하고 한국 개봉일·재개봉 플래그를 저장하도록 구조 변경 |
 
-`nowPlaying`과 `upcomingMovies` 캐시는 예외적으로 타입을 고정한 `JacksonJsonRedisSerializer<List<NowPlayingItem>>`, `JacksonJsonRedisSerializer<List<UpcomingItem>>`를 씁니다. 컨트롤러가 이 값을 Java 타입으로 읽기 때문에(`UpcomingItem`은 D-Day 계산, `NowPlayingItem`은 개봉 전 작품 제외) `LinkedHashMap`으로 복원되면 `ClassCastException`이 납니다. 템플릿에서만 읽는 캐시는 Map이어도 동작하지만, Java 코드에서 필드를 읽기 시작하면 같은 처리가 필요합니다. 저장 형식은 범용 직렬화기와 같은 평범한 JSON이라, 직렬화기를 바꿔도 이미 저장된 값을 그대로 읽으므로 캐시 버전을 올리지 않아도 됩니다.
+`nowPlaying`과 `upcomingMovies` 캐시는(영화관 예매 목록 캐시도 같은 이유로 `CinemaMovie` 타입 고정) 예외적으로 타입을 고정한 `JacksonJsonRedisSerializer<List<NowPlayingItem>>`, `JacksonJsonRedisSerializer<List<UpcomingItem>>`를 씁니다. 컨트롤러가 이 값을 Java 타입으로 읽기 때문에(`UpcomingItem`은 D-Day 계산, `NowPlayingItem`은 개봉 전 작품 제외) `LinkedHashMap`으로 복원되면 `ClassCastException`이 납니다. 템플릿에서만 읽는 캐시는 Map이어도 동작하지만, Java 코드에서 필드를 읽기 시작하면 같은 처리가 필요합니다. 저장 형식은 범용 직렬화기와 같은 평범한 JSON이라, 직렬화기를 바꿔도 이미 저장된 값을 그대로 읽으므로 캐시 버전을 올리지 않아도 됩니다.
 
 ## 로컬 환경
 
