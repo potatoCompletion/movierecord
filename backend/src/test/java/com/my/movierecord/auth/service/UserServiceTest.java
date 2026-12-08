@@ -85,6 +85,47 @@ class UserServiceTest {
     }
 
     @Test
+    void loadUserByUsername_PENDING_사용자는_예외없이_비활성으로_반환() {
+        given(userRepository.findByUsername("pending")).willReturn(Optional.of(formUser("pending", UserStatus.PENDING)));
+
+        UserDetails result = userService.loadUserByUsername("pending");
+
+        // 상태 검사는 비밀번호 검증 이후(post-authentication) 단계에서 한다.
+        assertThat(result.isEnabled()).isFalse();
+        assertThat(result.isAccountNonLocked()).isTrue();
+    }
+
+    @Test
+    void loadUserByUsername_WITHDRAWN_사용자는_예외없이_잠금으로_반환() {
+        given(userRepository.findByUsername("withdrawn")).willReturn(Optional.of(formUser("withdrawn", UserStatus.WITHDRAWN)));
+
+        UserDetails result = userService.loadUserByUsername("withdrawn");
+
+        assertThat(result.isAccountNonLocked()).isFalse();
+        assertThat(result.isEnabled()).isTrue();
+    }
+
+    @Test
+    void loadUserByUsername_ACTIVE_사용자는_활성_잠금해제로_반환() {
+        given(userRepository.findByUsername("active")).willReturn(Optional.of(formUser("active", UserStatus.ACTIVE)));
+
+        UserDetails result = userService.loadUserByUsername("active");
+
+        assertThat(result.isEnabled()).isTrue();
+        assertThat(result.isAccountNonLocked()).isTrue();
+    }
+
+    private User formUser(String username, UserStatus status) {
+        return User.builder()
+                .username(username)
+                .password("encoded_pw")
+                .name("테스터")
+                .status(status)
+                .role("ROLE_USER")
+                .build();
+    }
+
+    @Test
     void loadUserByUsername_없는_사용자_예외() {
         given(userRepository.findByUsername("unknown")).willReturn(Optional.empty());
 
