@@ -4,6 +4,7 @@ import com.my.movierecord.common.controller.HomeController;
 import com.my.movierecord.kobis.service.KobisService;
 import com.my.movierecord.record.repository.WatchRecordRepository;
 import com.my.movierecord.spotlight.service.SpotlightService;
+import com.my.movierecord.tmdb.dto.NowPlayingItem;
 import com.my.movierecord.tmdb.dto.UpcomingCard;
 import com.my.movierecord.tmdb.dto.UpcomingItem;
 import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
@@ -104,6 +105,37 @@ class HomeControllerTest {
                     assertThat(upcoming).extracting(UpcomingCard::ddays).containsExactly(0L, 3L);
                     assertThat(upcoming).extracting(UpcomingCard::reRelease).containsExactly(false, true);
                 });
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void 현재_상영작에서_아직_개봉_전인_곧_개봉해요_작품은_제외한다() throws Exception {
+        // TMDB now_playing 은 개봉 며칠 전 작품도 돌려주므로, 한국 개봉일이 미래로 확인된 작품은 빼야 한다.
+        LocalDate today = LocalDate.now();
+        given(spotlightService.getSpotlights(any(LocalDate.class))).willReturn(List.of());
+        given(kobisService.getDailyBoxOffice()).willReturn(List.of());
+        given(tmdbHomeService.getNowPlaying()).willReturn(List.of(
+                nowPlayingItem(10L),    // 이미 상영 중
+                nowPlayingItem(20L),    // 내일 개봉 (D-1)
+                nowPlayingItem(30L)));  // 오늘 개봉 (D-DAY) → 상영 중으로 본다
+        given(tmdbHomeService.getUpcoming()).willReturn(List.of(
+                upcomingItem(20L, today.plusDays(1), false),
+                upcomingItem(30L, today, false)));
+        given(watchRecordRepository.findTopRated(any(LocalDateTime.class), any(Pageable.class)))
+                .willReturn(List.of());
+        given(watchRecordRepository.findTop4ByOrderByCreatedAtDesc()).willReturn(List.of());
+
+        mockMvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andExpect(result -> {
+                    List<NowPlayingItem> nowPlaying =
+                            (List<NowPlayingItem>) result.getModelAndView().getModel().get("nowPlaying");
+                    assertThat(nowPlaying).extracting(NowPlayingItem::id).containsExactly(10L, 30L);
+                });
+    }
+
+    private static NowPlayingItem nowPlayingItem(long id) {
+        return new NowPlayingItem(id, "제목" + id, "Title" + id, "/p.jpg", "https://img/p.jpg");
     }
 
     private static UpcomingItem upcomingItem(long id, LocalDate releaseDate, boolean reRelease) {
