@@ -94,4 +94,17 @@ class MovieDetailBookingRenderTest {
 
         assertThat(html).doesNotContain("data-booking-menu", "예매하기");
     }
+
+    @Test
+    void 예매_링크_생성이_실패해도_상세_페이지는_버튼_없이_렌더된다() throws Exception {
+        // 예: Redis 장애로 nowPlaying·영화관 목록 캐시 조회가 예외를 던지는 경우
+        given(bookingLinkService.linksFor(1L, "폭설", "Snowstorm"))
+                .willThrow(new IllegalStateException("simulated redis failure"));
+
+        String html = mockMvc.perform(get("/movie/1"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("폭설").doesNotContain("data-booking-menu", "예매하기");
+    }
 }

@@ -1,5 +1,6 @@
 package com.my.movierecord.content.controller;
 
+import com.my.movierecord.booking.dto.BookingLink;
 import com.my.movierecord.booking.service.BookingLinkService;
 import com.my.movierecord.omdb.client.OmdbClient;
 import com.my.movierecord.omdb.dto.OmdbRating;
@@ -11,6 +12,7 @@ import com.my.movierecord.tmdb.dto.TmdbTvDetail;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 @RequiredArgsConstructor
 @Controller
+@Slf4j
 public class ContentDetailController {
 
     private final TmdbClient tmdbClient;
@@ -45,9 +48,18 @@ public class ContentDetailController {
         model.addAttribute("records", records);
         model.addAttribute("ratings", ratings);
         model.addAttribute("murabelAvg", murabelAvg);
-        model.addAttribute("bookingLinks",
-                bookingLinkService.linksFor(detail.id(), detail.title(), detail.originalTitle()));
+        model.addAttribute("bookingLinks", bookingLinks(detail));
         return "content/movie-detail";
+    }
+
+    /** 예매 링크는 부가 기능이라, 캐시(Redis) 장애 등으로 실패해도 버튼만 숨기고 상세 페이지는 그린다. */
+    private List<BookingLink> bookingLinks(TmdbMovieDetail detail) {
+        try {
+            return bookingLinkService.linksFor(detail.id(), detail.title(), detail.originalTitle());
+        } catch (RuntimeException e) {
+            log.warn("Booking links failed for movie {}: {}", detail.id(), e.toString());
+            return List.of();
+        }
     }
 
     @GetMapping("/tv/{id}")

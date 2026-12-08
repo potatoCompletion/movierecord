@@ -15,6 +15,9 @@ public class CinemaClientConfig {
 
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
+    // 체인 2곳 × 동시 캐시 미스 2건. 캐시 미스 때만 쓰이므로 작게 둔다.
+    private static final int FETCH_THREADS = 4;
+    private static final int FETCH_QUEUE_CAPACITY = 16;
 
     @Bean
     public RestClient lotteCinemaRestClient(CinemaProperties props) {
@@ -24,6 +27,11 @@ public class CinemaClientConfig {
     @Bean
     public RestClient megaboxRestClient(CinemaProperties props) {
         return build(props.megaboxBaseUrl(), "megabox");
+    }
+
+    @Bean
+    public CinemaFetchExecutor cinemaFetchExecutor() {
+        return new CinemaFetchExecutor(FETCH_THREADS, FETCH_QUEUE_CAPACITY);
     }
 
     private static RestClient build(String baseUrl, String apiName) {

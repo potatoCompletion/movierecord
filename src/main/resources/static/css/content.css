@@ -552,8 +552,7 @@
                 visibility 0s linear var(--dur-base);
 }
 
-.booking-menu[data-open] .booking-panel,
-.booking-panel:focus-within {
+.booking-menu[data-open] .booking-panel {
     opacity: 1;
     visibility: visible;
     transform: none;
@@ -564,15 +563,16 @@
     transform: rotate(180deg);
 }
 
+/* JS 가 없을 때만 쓰는 호버 열기. JS 가 붙으면(data-enhanced) 호버도 data-open 으로 다뤄 aria-expanded 와 맞춘다. */
 @media (hover: hover) {
-    .booking-menu:hover .booking-panel {
+    .booking-menu:not([data-enhanced]):hover .booking-panel {
         opacity: 1;
         visibility: visible;
         transform: none;
         transition-delay: 0s;
     }
 
-    .booking-menu:hover .booking-caret {
+    .booking-menu:not([data-enhanced]):hover .booking-caret {
         transform: rotate(180deg);
     }
 }

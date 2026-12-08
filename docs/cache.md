@@ -14,9 +14,14 @@ Spring Cache 추상화 위에 Redis를 백엔드로 사용합니다. `@Cacheable
 |----------|------|-----|-----|
 | `todaySpotlight` | 홈 스포트라이트 3편 | 날짜(`LocalDate`) | 1일 (전날 23:00 스케줄러가 사전 워밍) |
 | `dailyBoxOffice` | KOBIS 일별 박스오피스 TOP 10 | `LocalDate.now().minusDays(1)` | 1일 |
-| `nowPlaying`, `upcomingMovies` | TMDB 현재 상영·개봉 예정 | 고정 키 | 1일 |
+| `nowPlaying` | TMDB 현재 상영 | 고정 키 | 1일 (빈 목록은 캐시하지 않음) |
+| `upcomingMovies` | TMDB 개봉 예정 | 고정 키 | 1일 |
 | `lotteBookableMovies`, `megaboxBookableMovies` | 영화관 체인별 예매 가능 영화 목록 | 고정 키 | 6시간 (빈 목록은 캐시하지 않음) |
 | 기본 | 개별 TTL을 지정하지 않은 캐시 | 메서드별 | 1시간 |
+
+빈 목록은 대개 외부 호출 실패 fallback의 결과라서 캐시하지 않습니다(`unless = "#result.isEmpty()"`). `nowPlaying`의 빈 목록을 하루 동안 캐시하면 홈 캐러셀이 비고 영화 상세의 예매 버튼 판단도 하루 내내 틀어집니다. 영화관 목록은 빈 목록을 캐시하지 않는 대신, 장애 중 매 요청마다 외부 호출이 반복되지 않도록 체인별 서킷브레이커가 몇 번의 실패 뒤 10분 동안 호출을 막습니다([resilience.md](resilience.md#예외-분류로-재시도차단-대상-제어)).
+
+캐시 조회 자체의 장애(Redis 다운)는 전역 `CacheErrorHandler`로 삼키지 않습니다. 영화 상세의 예매 링크처럼 부가 기능은 호출하는 쪽(`ContentDetailController`)에서 예외를 잡아 기능만 숨깁니다.
 
 리프레시 토큰 조회 캐시는 Spring Cache가 아니라 `StringRedisTemplate`으로 직접 다루며, 키마다 리프레시 토큰 만료 시각과 같은 TTL을 둡니다. 장애 시 DB 원장으로 폴백하는 구조는 [auth.md](auth.md)에 있습니다.
 

@@ -10,6 +10,7 @@ import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -72,12 +73,47 @@ class CinemaClientParsingTest {
     }
 
     @Test
-    void 예상과_다른_구조의_응답은_빈_목록이다() {
+    void 메가박스_movieList가_없거나_본문이_비면_구조_오류로_예외를_던진다() {
         RestClient.Builder builder = RestClient.builder().baseUrl("http://megabox.test");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo("http://megabox.test/on/oh/oha/Movie/selectMovieList.do"))
                 .andRespond(withSuccess("{\"msg\":\"점검 중\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://megabox.test/on/oh/oha/Movie/selectMovieList.do"))
+                .andRespond(withSuccess());
+        MegaboxClient client = new MegaboxClient(builder.build());
+
+        assertThatThrownBy(client::getBookableMovies)
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("unexpected Megabox response shape");
+        assertThatThrownBy(client::getBookableMovies)
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("unexpected Megabox response shape");
+        server.verify();
+    }
+
+    @Test
+    void 롯데_Movies_Items가_없거나_본문이_비면_구조_오류로_예외를_던진다() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://lotte.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("http://lotte.test/LCWS/Movie/MovieData.aspx"))
+                .andRespond(withSuccess("{\"Movies\":{}}", MediaType.TEXT_HTML));
+        server.expect(requestTo("http://lotte.test/LCWS/Movie/MovieData.aspx"))
+                .andRespond(withSuccess());
+        LotteCinemaClient client = new LotteCinemaClient(builder.build(), JsonMapper.builder().build());
+
+        assertThatThrownBy(client::getBookableMovies)
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("unexpected Lotte Cinema response shape");
+        assertThatThrownBy(client::getBookableMovies)
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("unexpected Lotte Cinema response shape");
+        server.verify();
+    }
+
+    @Test
+    void 목록이_비어_있는_정상_응답은_오류가_아니다() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://megabox.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("http://megabox.test/on/oh/oha/Movie/selectMovieList.do"))
+                .andRespond(withSuccess("{\"totCnt\":0,\"movieList\":[]}", MediaType.APPLICATION_JSON));
 
         assertThat(new MegaboxClient(builder.build()).getBookableMovies()).isEmpty();
+        server.verify();
     }
 }

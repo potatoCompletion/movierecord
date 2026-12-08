@@ -128,13 +128,18 @@ private String build(String path, PosterSize size) {
 **구현**
 
 - `booking/client/LotteCinemaClient`, `MegaboxClient`가 목록을 읽고, `CinemaMovieCatalog`가 체인별로 6시간 캐시합니다. 메가박스 robots 정책을 고려해 호출은 캐시 미스 때 한 페이지(100편)만 합니다. 실패하면 빈 목록으로 degrade하고, 빈 목록은 캐시하지 않습니다.
+- 장애 중에 상세 페이지를 열 때마다 외부 호출과 재시도가 반복되지 않도록, 체인별 서킷브레이커(`lotteCinemaApi`, `megaboxApi`)를 작은 창(최근 5건, 최소 3건)으로 두고 열리면 10분 동안 호출을 막습니다. 인자 없는 목록 조회라 4xx와 응답 파싱·구조 오류는 차단이나 API 변경을 뜻하므로 일시 장애와 함께 실패로 집계합니다. 열린 동안에는 `CallNotPermittedException`이 기존 fallback을 타서 경고 한 줄과 함께 빈 목록이 됩니다. 재시도는 일시 장애(5xx·429·전송 오류)만 한 번 더 합니다(`max-attempts=2`).
+- 응답 본문이 비었거나 `Movies.Items`(롯데) / `movieList`(메가박스)가 없으면 구조가 바뀐 것으로 보고 `IllegalStateException`("unexpected ... response shape")을 던집니다. fallback이 경고 로그를 남기고 서킷브레이커가 실패로 집계합니다. 목록이 비어 있는 정상 응답은 오류가 아닙니다.
+- 두 체인 목록은 전용 풀(`CinemaFetchExecutor`, 스레드 4개·대기열 16)에서 병렬로 읽고 합쳐서 최대 6초만 기다립니다. 시간 안에 오지 않거나 예외가 난 체인은 이번 요청에서 빈 목록으로 보고, 뒤에서 끝난 호출은 캐시를 채웁니다. 연결 3초·읽기 5초 타임아웃은 그대로입니다.
+- 예매 링크 생성이 예외를 던지면(예: Redis 장애로 캐시 조회 실패) `ContentDetailController`가 경고를 남기고 버튼 없이 상세 페이지를 그립니다.
 - `BookingLinkService`가 TMDB 제목·원제를 정규화(NFKC, 소문자, 글자·숫자만)해 체인 목록과 비교합니다. "듄: 파트 3"과 "듄 파트3"은 같은 영화로, "듄: 파트2"와는 다른 영화로 봅니다. 체인 목록의 개봉일은 재개봉일이라 비교에 쓰지 않습니다.
-- 버튼은 체인 목록에서 찾았거나(사전 예매 포함) TMDB 현재 상영작(`nowPlaying` 캐시)에 있을 때만 보입니다. 찾은 체인은 영화가 선택된 링크, 못 찾은 체인과 CGV는 예매 메인, 마지막 줄은 네이버 통합 예매 검색입니다.
+- 버튼은 체인 목록에서 찾았거나(사전 예매 포함) TMDB 현재 상영작(`nowPlaying` 캐시)에 있을 때만 보입니다. `nowPlaying`은 빈 목록을 캐시하지 않으므로, TMDB 호출 한 번이 실패해도 버튼 판단이 하루 동안 틀어지지 않습니다. 찾은 체인은 영화가 선택된 링크, 못 찾은 체인과 CGV는 예매 메인, 마지막 줄은 네이버 통합 예매 검색입니다.
 - 외부 응답의 영화 번호는 숫자만 허용해 URL에 넣습니다. 링크는 `target="_blank" rel="noopener noreferrer"`로 엽니다.
 - 롯데 응답은 JSON인데 `Content-Type: text/html`로 옵니다. 문자열로 받으면 charset이 빠졌을 때 한글이 깨지므로 바이트로 받아 Jackson이 UTF-8로 읽게 했습니다.
 
 **남은 트레이드오프**
 
-- 내부 엔드포인트라 예고 없이 바뀔 수 있습니다. 바뀌면 해당 체인은 예매 메인 링크로 떨어질 뿐 페이지는 정상입니다. 로그의 `Lotte Cinema movie list fetch failed` / `Megabox movie list fetch failed` 경고로 알아챌 수 있습니다.
+- 내부 엔드포인트라 예고 없이 바뀔 수 있습니다. 바뀌면 해당 체인은 예매 메인 링크로 떨어질 뿐 페이지는 정상입니다. 로그의 `Lotte Cinema movie list fetch failed` / `Megabox movie list fetch failed` 경고(구조가 바뀌었으면 메시지에 `unexpected ... response shape`)로 알아챌 수 있습니다.
+- 서킷이 열리면 체인이 복구돼도 최대 10분(이후 Half-Open 시험 호출 성공까지)은 예매 메인 링크로 남습니다.
 - 제목만으로 맞추므로, 같은 제목의 옛 작품 상세 페이지(예: 리메이크의 원작)에도 현재 상영작의 예매 링크가 붙을 수 있습니다.
 - 메가박스 목록 수집은 robots.txt 정책과 어긋납니다. 문제가 되면 `MegaboxClient`를 빼도 메가박스는 예매 메인 링크로 남습니다.

@@ -1,11 +1,15 @@
 package com.my.movierecord.booking.service;
 
+import com.my.movierecord.booking.config.CinemaFetchExecutor;
 import com.my.movierecord.booking.dto.BookingLink;
 import com.my.movierecord.booking.dto.BookingLink.Kind;
 import com.my.movierecord.booking.dto.CinemaMovie;
 import com.my.movierecord.tmdb.dto.NowPlayingItem;
 import com.my.movierecord.tmdb.service.TmdbHomeService;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,7 +32,8 @@ class BookingLinkServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new BookingLinkService(catalog, tmdbHomeService);
+        // 기본은 호출 스레드에서 바로 실행해 매칭 규칙만 본다. 병렬·시간 초과는 아래에서 실제 풀로 검증한다.
+        service = new BookingLinkService(catalog, tmdbHomeService, Runnable::run, Duration.ofSeconds(1));
     }
 
     private static NowPlayingItem nowPlaying(long id) {
@@ -92,5 +97,63 @@ class BookingLinkServiceTest {
 
         assertThat(links.get(3).url())
                 .isEqualTo("https://search.naver.com/search.naver?query=A%26B%20%EC%98%81%ED%99%94%20%EC%98%88%EB%A7%A4");
+    }
+
+    @Test
+    void 두_체인_목록을_병렬로_읽는다() {
+        // 롯데 조회는 메가박스 조회가 시작될 때까지 기다린다. 순서대로 읽으면 롯데가 끝나지 않아 시간 초과가 난다.
+        CountDownLatch megaboxStarted = new CountDownLatch(1);
+        given(catalog.lotte()).willAnswer(inv -> {
+            if (!megaboxStarted.await(2, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("megabox fetch did not start in parallel");
+            }
+            return List.of(new CinemaMovie("25121", "폭설"));
+        });
+        given(catalog.megabox()).willAnswer(inv -> {
+            megaboxStarted.countDown();
+            return List.of(new CinemaMovie("26078700", "폭설"));
+        });
+
+        try (CinemaFetchExecutor pool = new CinemaFetchExecutor(2, 4)) {
+            BookingLinkService parallel =
+                    new BookingLinkService(catalog, tmdbHomeService, pool.executor(), Duration.ofSeconds(3));
+
+            assertThat(parallel.linksFor(10L, "폭설", null)).extracting(BookingLink::kind)
+                    .containsExactly(Kind.MAIN, Kind.DIRECT, Kind.DIRECT, Kind.SEARCH);
+        }
+    }
+
+    @Test
+    void 대기_시간을_넘긴_체인은_이번_요청에서_빈_목록으로_본다() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        given(catalog.lotte()).willAnswer(inv -> {
+            release.await(5, TimeUnit.SECONDS);
+            return List.of(new CinemaMovie("25121", "폭설"));
+        });
+        given(catalog.megabox()).willReturn(List.of(new CinemaMovie("26078700", "폭설")));
+
+        try (CinemaFetchExecutor pool = new CinemaFetchExecutor(2, 4)) {
+            BookingLinkService bounded =
+                    new BookingLinkService(catalog, tmdbHomeService, pool.executor(), Duration.ofMillis(200));
+
+            long start = System.nanoTime();
+            List<BookingLink> links = bounded.linksFor(10L, "폭설", null);
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+
+            assertThat(elapsedMs).isLessThan(2_000);
+            assertThat(links).extracting(BookingLink::kind)
+                    .containsExactly(Kind.MAIN, Kind.MAIN, Kind.DIRECT, Kind.SEARCH);
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void 체인_목록_조회가_예외를_던지면_그_체인만_빈_목록으로_본다() {
+        given(catalog.lotte()).willThrow(new IllegalStateException("redis down"));
+        given(catalog.megabox()).willReturn(List.of(new CinemaMovie("26078700", "폭설")));
+
+        assertThat(service.linksFor(10L, "폭설", null)).extracting(BookingLink::kind)
+                .containsExactly(Kind.MAIN, Kind.MAIN, Kind.DIRECT, Kind.SEARCH);
     }
 }
