@@ -69,4 +69,14 @@ src/
 docker build --build-context api=api -t movierecord-frontend frontend
 ```
 
-Node 단계에서 `dist/`를 만들고 `nginx:stable` 이미지의 `/usr/share/nginx/html`에 넣습니다. 이미지 안의 [nginx.conf](nginx.conf)는 단독 확인용 최소 설정(SPA fallback)이고, 운영 nginx 전환은 별도 PR에서 합니다.
+Node 단계에서 `dist/`를 만들고 `nginx:stable` 이미지의 `/usr/share/nginx/html`에 넣습니다. 빌드 자산은 `dist/spa-assets/`에 들어갑니다(`vite.config.ts`의 `build.assetsDir`). 이미지 안의 [nginx.conf](nginx.conf)는 단독 확인용 최소 설정(SPA fallback)이고, 운영 nginx 전환은 별도 PR에서 합니다.
+
+## nginx 전환 시 체크리스트
+
+운영 nginx(`nginx/default.conf`)를 이 이미지로 바꾸고 화면을 SPA로 보낼 때 확인할 것입니다. 지금 운영 설정에는 적용하지 않았습니다.
+
+- **`add_header` 상속**: `location`에 `add_header`가 하나라도 있으면 바깥(server) 블록의 `add_header`를 물려받지 않습니다. 보안 헤더를 include 파일로 빼고 `add_header`를 쓰는 모든 `location`에서 include합니다.
+- **보안 헤더**: 지금은 HTML을 Spring이 내려서 Spring Security의 보안 헤더(`X-Frame-Options`, `X-Content-Type-Options` 등)가 붙습니다. SPA HTML은 nginx가 직접 주므로 같은 헤더를 nginx에서 붙여야 합니다.
+- **SPA fallback 범위**: `location /`에 `try_files ... /index.html`을 두지 않습니다. 옮긴 접두사에만 둡니다(예: `location ^~ /person/`). 나머지는 계속 Spring으로 보냅니다.
+- **자산 경로**: `location ^~ /spa-assets/`를 이미지의 정적 파일로 보내고, 해시 파일명이므로 오래 캐시합니다. Spring 정적 경로(`/css/`, `/js/`, `/images/`)와 겹치지 않습니다.
+- **CSP**: `img-src`에 `https://image.tmdb.org`를 넣습니다. 클라이언트도 이 출처의 이미지만 그립니다(`src/lib/imageUrl.ts`).
