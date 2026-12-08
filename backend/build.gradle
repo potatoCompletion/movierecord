@@ -102,5 +102,5 @@ openApiGenerate {
     ]
 }
 
-sourceSets.main.java.srcDir(openApiOutDir.map { it.dir('src/main/java') })
-tasks.named('compileJava') { dependsOn tasks.named('openApiGenerate') }
+// builtBy 로 생성 태스크를 소스 디렉터리에 묶어 둔다. compileJava, sourcesJar, IDE 동기화가 모두 이 의존을 따라간다.
+sourceSets.main.java.srcDir(files(openApiOutDir.map { it.dir('src/main/java') }).builtBy(tasks.named('openApiGenerate')))
