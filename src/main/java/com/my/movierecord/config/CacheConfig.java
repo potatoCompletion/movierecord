@@ -1,5 +1,6 @@
 package com.my.movierecord.config;
 
+import com.my.movierecord.tmdb.dto.NowPlayingItem;
 import com.my.movierecord.tmdb.dto.UpcomingItem;
 import java.time.Duration;
 import java.util.List;
@@ -26,7 +27,8 @@ public class CacheConfig {
      * 캐시된 값의 구조 또는 의미가 바뀌면 이 값을 올려 옛 캐시를 무효화한다.
      * 필드 구성이 그대로여도 값의 형식이나 출처가 바뀌면 대상이다 (예: 포스터 URL 이 /uploads/ 경로에서 TMDB CDN URL 로 변경).
      * 올리지 않으면 TTL 만료 전까지 옛 값이 그대로 서빙된다.
-     * 예외로 upcomingMovies 는 Java 코드가 값을 UpcomingItem 타입으로 읽으므로 전용 타입 직렬화기를 쓴다.
+     * 예외로 Java 코드가 값을 타입으로 읽는 캐시(nowPlaying, upcomingMovies)는 타입 고정 직렬화기를 쓴다.
+     * 템플릿에서만 읽는 캐시는 Map 이어도 동작하지만, Java 코드에서 필드를 읽기 시작하면 여기에 추가해야 한다.
      */
     private static final String CACHE_VERSION = "v4";
 
@@ -44,18 +46,24 @@ public class CacheConfig {
 
         RedisCacheConfiguration oneDayConfig = config.entryTtl(Duration.ofDays(1));
 
-        // 타입 정보 없는 JSON 은 LinkedHashMap 으로 복원되므로, 컨트롤러가 필드를 읽는 이 캐시만 타입을 고정한다.
-        JacksonJsonRedisSerializer<List<UpcomingItem>> upcomingSerializer = new JacksonJsonRedisSerializer<>(
-                objectMapper, objectMapper.getTypeFactory().constructCollectionType(List.class, UpcomingItem.class));
-        RedisCacheConfiguration upcomingConfig = oneDayConfig
-                .serializeValuesWith(SerializationPair.fromSerializer(upcomingSerializer));
+        // 타입 정보 없는 JSON 은 LinkedHashMap 으로 복원되므로, 컨트롤러가 필드를 읽는 캐시는 타입을 고정한다.
+        // 저장 형식은 범용 직렬화기와 같은 평범한 JSON 이라 이미 저장된 값도 그대로 읽힌다.
+        RedisCacheConfiguration nowPlayingConfig = typedList(oneDayConfig, objectMapper, NowPlayingItem.class);
+        RedisCacheConfiguration upcomingConfig = typedList(oneDayConfig, objectMapper, UpcomingItem.class);
 
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(config)
                 .withCacheConfiguration("dailyBoxOffice", oneDayConfig)
-                .withCacheConfiguration("nowPlaying", oneDayConfig)
+                .withCacheConfiguration("nowPlaying", nowPlayingConfig)
                 .withCacheConfiguration("upcomingMovies", upcomingConfig)
                 .withCacheConfiguration("todaySpotlight", oneDayConfig)
                 .build();
+    }
+
+    private static RedisCacheConfiguration typedList(RedisCacheConfiguration base, ObjectMapper objectMapper,
+                                                     Class<?> elementType) {
+        JacksonJsonRedisSerializer<List<?>> serializer = new JacksonJsonRedisSerializer<>(
+                objectMapper, objectMapper.getTypeFactory().constructCollectionType(List.class, elementType));
+        return base.serializeValuesWith(SerializationPair.fromSerializer(serializer));
     }
 }

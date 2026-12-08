@@ -45,7 +45,7 @@ RedisCacheConfiguration.defaultCacheConfig()
 | v3 | 포스터 URL을 `/uploads/` 경로에서 TMDB CDN URL로 전환. 필드 구조는 같지만 값의 의미가 바뀜 |
 | v4 | "곧 개봉해요" 캐시 항목에서 사전 계산 D-Day를 제거하고 한국 개봉일·재개봉 플래그를 저장하도록 구조 변경 |
 
-`upcomingMovies` 캐시만은 예외적으로 타입을 고정한 `JacksonJsonRedisSerializer<List<UpcomingItem>>`를 씁니다. 컨트롤러가 이 값을 `UpcomingItem`으로 읽어 D-Day를 계산하므로 `LinkedHashMap`으로 복원되면 안 되기 때문입니다.
+`nowPlaying`과 `upcomingMovies` 캐시는 예외적으로 타입을 고정한 `JacksonJsonRedisSerializer<List<NowPlayingItem>>`, `JacksonJsonRedisSerializer<List<UpcomingItem>>`를 씁니다. 컨트롤러가 이 값을 Java 타입으로 읽기 때문에(`UpcomingItem`은 D-Day 계산, `NowPlayingItem`은 개봉 전 작품 제외) `LinkedHashMap`으로 복원되면 `ClassCastException`이 납니다. 템플릿에서만 읽는 캐시는 Map이어도 동작하지만, Java 코드에서 필드를 읽기 시작하면 같은 처리가 필요합니다. 저장 형식은 범용 직렬화기와 같은 평범한 JSON이라, 직렬화기를 바꿔도 이미 저장된 값을 그대로 읽으므로 캐시 버전을 올리지 않아도 됩니다.
 
 ## 로컬 환경
 
