@@ -8,9 +8,9 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 
 ## CI와 Docker 빌드의 역할 분담
 
-- 테스트는 GitHub Actions([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))에서 실행합니다. master push, PR, 수동 실행 시 temurin 21에서 `./gradlew test` → 테스트 리포트 업로드(실패 시에도) → `./gradlew bootJar` → `docker build`(push 없음) 순으로 돌며, 시크릿 없이 H2와 목만으로 완주합니다.
+- 테스트는 GitHub Actions([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))에서 실행합니다. master push, PR, 수동 실행 시 temurin 21에서 `backend/` 기준으로 `./gradlew test` → 테스트 리포트 업로드(실패 시에도) → `./gradlew bootJar` → `docker build`(push 없음) 순으로 돌며, 시크릿 없이 H2와 목만으로 완주합니다.
 - master는 브랜치 보호 규칙으로 직접 push가 막혀 있고, PR은 CI의 `build` job이 통과해야 머지할 수 있습니다.
-- Dockerfile은 `./gradlew clean bootJar -x test`로 이미지를 만듭니다. 테스트는 CI에서 이미 끝났다는 전제이므로 CD가 이미지를 빌드할 때 반복하지 않습니다.
+- `backend/Dockerfile`은 `backend/`를 빌드 컨텍스트로 `./gradlew clean bootJar -x test`를 실행해 이미지를 만듭니다. 테스트는 CI에서 이미 끝났다는 전제이므로 CD가 이미지를 빌드할 때 반복하지 않습니다.
 
 ## CD (자동 배포)
 
@@ -57,7 +57,7 @@ CD를 거치지 않고 서버에서 직접 배포할 때도 CD와 같은 스크�
 bash scripts/deploy.sh <40자 커밋 SHA> "$(pwd)"
 ```
 
-GHCR을 쓸 수 없을 때는 서버에서 직접 빌드할 수 있습니다(`docker compose up -d --build`). 빌드 중 운영 앱과 메모리를 나눠 쓰므로 swap이 늘 수 있습니다.
+GHCR을 쓸 수 없을 때는 서버에서 직접 빌드할 수 있습니다(저장소 루트에서 `docker compose up -d --build`, compose가 `backend/`를 빌드 컨텍스트로 씁니다). 빌드 중 운영 앱과 메모리를 나눠 쓰므로 swap이 늘 수 있습니다.
 
 마이그레이션이 포함된 배포는 다음 순서로 진행합니다.
 
@@ -70,7 +70,7 @@ GHCR을 쓸 수 없을 때는 서버에서 직접 빌드할 수 있습니다(`do
 
 ## 스키마 마이그레이션 (Flyway)
 
-스키마는 `src/main/resources/db/migration/V{n}__{설명}.sql` 로만 변경합니다. 앱이 기동할 때 Flyway가 미적용 버전을 순서대로 실행하고 `flyway_schema_history`에 기록하며, 그다음 Hibernate가 엔티티와 스키마를 검증합니다(`spring.jpa.hibernate.ddl-auto=validate`, 공통 설정). 로컬 H2(`MODE=MySQL`)와 테스트도 같은 파일로 스키마를 만들므로 문법 오류와 엔티티 불일치는 로컬에서 바로 드러납니다. 다만 H2는 MySQL 고유 동작(FK 보조 인덱스 자동 생성, 콜레이션 등)까지 재현하지 않으므로 MySQL 전용 구문은 따로 확인합니다.
+스키마는 `backend/src/main/resources/db/migration/V{n}__{설명}.sql` 로만 변경합니다. 앱이 기동할 때 Flyway가 미적용 버전을 순서대로 실행하고 `flyway_schema_history`에 기록하며, 그다음 Hibernate가 엔티티와 스키마를 검증합니다(`spring.jpa.hibernate.ddl-auto=validate`, 공통 설정). 로컬 H2(`MODE=MySQL`)와 테스트도 같은 파일로 스키마를 만들므로 문법 오류와 엔티티 불일치는 로컬에서 바로 드러납니다. 다만 H2는 MySQL 고유 동작(FK 보조 인덱스 자동 생성, 콜레이션 등)까지 재현하지 않으므로 MySQL 전용 구문은 따로 확인합니다.
 
 - 엔티티를 바꾸면 같은 커밋에 `V{n+1}__*.sql`을 추가합니다. 기동 시 마이그레이션이 검증보다 먼저 실행되므로 컬럼 추가는 순서 문제가 없습니다. 컬럼 삭제는 앱 롤백 시 복구할 수 없으므로 한 배포 뒤로 미룹니다.
 - 이미 배포된 버전 파일은 수정하지 않습니다. 체크섬이 달라져 기동에 실패합니다.
@@ -85,7 +85,7 @@ GHCR을 쓸 수 없을 때는 서버에서 직접 빌드할 수 있습니다(`do
 
 ## 이미지 빌드
 
-멀티스테이지 Dockerfile로 `eclipse-temurin:21-jdk`에서 빌드하고, 최종 이미지는 `eclipse-temurin:21-jre`만 포함합니다. JDK·소스코드·Gradle 캐시가 배포 이미지에 포함되지 않아 이미지 크기를 줄입니다.
+멀티스테이지 `backend/Dockerfile`로 `eclipse-temurin:21-jdk`에서 빌드하고, 최종 이미지는 `eclipse-temurin:21-jre`만 포함합니다. JDK·소스코드·Gradle 캐시가 배포 이미지에 포함되지 않아 이미지 크기를 줄입니다.
 
 ```dockerfile
 FROM eclipse-temurin:21-jdk AS builder

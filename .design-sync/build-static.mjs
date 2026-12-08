@@ -14,7 +14,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const CSS = join(ROOT, 'src/main/resources/static/css');
+const CSS = join(ROOT, 'backend/src/main/resources/static/css');
 const PREVIEWS = join(ROOT, '.design-sync/previews');
 const OUT = join(ROOT, 'ds-bundle');
 const cfg = JSON.parse(readFileSync(join(ROOT, '.design-sync/config.json'), 'utf8'));

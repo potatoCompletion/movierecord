@@ -109,7 +109,7 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 
 ## 테스트와 CI
 
-테스트 클래스 40개, 테스트 203개. `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다. master push와 PR마다 GitHub Actions([ci.yml](.github/workflows/ci.yml))가 테스트, bootJar, Docker 빌드를 실행하고 master는 CI 통과를 머지 조건으로 둡니다. 머지 후 CI가 통과하면 CD([cd.yml](.github/workflows/cd.yml))가 ARM64 이미지를 GHCR에 올리고 SSH로 서버에 배포합니다([docs/deploy.md](docs/deploy.md#cd-자동-배포)).
+테스트 클래스 40개, 테스트 203개. `backend/`에서 `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다. master push와 PR마다 GitHub Actions([ci.yml](.github/workflows/ci.yml))가 테스트, bootJar, Docker 빌드를 실행하고 master는 CI 통과를 머지 조건으로 둡니다. 머지 후 CI가 통과하면 CD([cd.yml](.github/workflows/cd.yml))가 ARM64 이미지를 GHCR에 올리고 SSH로 서버에 배포합니다([docs/deploy.md](docs/deploy.md#cd-자동-배포)).
 
 동작만이 아니라 설계 결정이 실제로 지켜지는지를 테스트로 검증합니다. 중요도별 장애 대응, Resilience4j 프록시 동작, 리프레시 토큰 one-time-use 동시성, Redis 장애 시 DB 폴백, CSRF 쿠키 회귀, 서명 쿠키 위변조, 음수 D-Day 회귀가 대표적입니다. 계층별 구성과 테스트 목록은 [docs/testing.md](docs/testing.md)에 있습니다.
 
@@ -117,7 +117,7 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 
 ## 로컬 실행
 
-프로젝트 루트에 `.env.properties` 파일을 만듭니다(`.gitignore` 대상). `local` 프로파일이 `spring.config.import`로 이 파일을 읽으므로, 같은 값을 환경 변수로 넘겨도 됩니다.
+Spring Boot 프로젝트는 `backend/`에 있습니다. `backend/` 디렉터리에 `.env.properties` 파일을 만듭니다(`.gitignore` 대상). `local` 프로파일이 `spring.config.import`로 이 파일을 읽으므로, 같은 값을 환경 변수로 넘겨도 됩니다.
 
 ```properties
 TMDB_API_TOKEN=eyJ...          # Bearer 접두사 없이 토큰만 (클라이언트가 붙임)
@@ -132,10 +132,11 @@ NAVER_CLIENT_SECRET=...
 JWT 서명 시크릿(`APP_JWT_SECRET`)은 로컬 프로파일에 개발용 기본값이 있어 생략할 수 있습니다. 운영에서는 32바이트 이상 값을 반드시 주입해야 하며, 없으면 기동에 실패합니다.
 
 ```bash
+cd backend
 SPRING_PROFILES_ACTIVE=local ./gradlew bootRun
 ```
 
-`local` 프로파일은 H2 파일 DB(`./data/`)와 인메모리 캐시를 사용하므로 MySQL·Redis 없이 실행됩니다. 스키마는 Flyway가 만들고, `admin` / `admin1234` 계정이 시딩됩니다. Flyway 도입 이전에 만든 `./data/`가 있으면 기동이 실패하므로 먼저 삭제합니다(`rm -rf ./data`).
+`local` 프로파일은 H2 파일 DB(`backend/data/`)와 인메모리 캐시를 사용하므로 MySQL·Redis 없이 실행됩니다. 스키마는 Flyway가 만들고, `admin` / `admin1234` 계정이 시딩됩니다. Flyway 도입 이전에 만든 `backend/data/`가 있으면 기동이 실패하므로 먼저 삭제합니다(`rm -rf backend/data`).
 
 | 항목 | 값 |
 |------|---|

@@ -98,4 +98,4 @@ com.my.movierecord
 └── tmdb/        TMDB API 클라이언트 (client, config, controller, dto, image, service)
 ```
 
-스키마는 `src/main/resources/db/migration/`의 Flyway 마이그레이션으로 관리합니다([deploy.md](deploy.md#스키마-마이그레이션-flyway)).
+스키마는 `backend/src/main/resources/db/migration/`의 Flyway 마이그레이션으로 관리합니다([deploy.md](deploy.md#스키마-마이그레이션-flyway)).

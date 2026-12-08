@@ -76,7 +76,7 @@ jobs:
       - if: steps.freshness.outputs.latest == 'true'
         uses: docker/build-push-action@v7
         with:
-          context: .
+          context: backend
           platforms: linux/arm64
           push: true
           tags: |
