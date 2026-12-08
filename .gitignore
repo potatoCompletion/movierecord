@@ -68,3 +68,9 @@ ds-bundle/
 .design-sync/.cache/
 .design-sync/learnings/
 .design-sync/node_modules
+
+### frontend (React SPA)
+/frontend/node_modules/
+/frontend/dist/
+# orval 생성 클라이언트. npm run generate 가 api/openapi.yaml 에서 다시 만든다.
+/frontend/src/api/generated/

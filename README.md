@@ -33,6 +33,7 @@
 | [docs/deploy.md](docs/deploy.md) | CI와 Docker 빌드 역할, CD(자동 배포)와 롤백, Flyway 마이그레이션 |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 운영 중 겪은 문제와 해결 |
 | [docs/spa-migration/README.md](docs/spa-migration/README.md) | React SPA 전환 설계: API 인벤토리, 인증, OpenAPI 도구, 디자인 방향 (구현 전) |
+| [frontend/README.md](frontend/README.md) | React SPA 로컬 실행과 API 코드 생성 (인물 상세부터 이전 중) |
 
 ---
 

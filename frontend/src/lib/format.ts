@@ -1,0 +1,39 @@
+/** TMDB known_for_department 값을 화면 문구로. 모르는 값은 그대로 보여 준다. */
+const DEPARTMENT_LABELS: Readonly<Record<string, string>> = {
+  Acting: '배우',
+  Directing: '감독',
+  Writing: '각본',
+  Production: '제작',
+  Sound: '음악',
+  Camera: '촬영',
+  Editing: '편집',
+  Art: '미술',
+  'Costume & Make-Up': '의상·분장',
+  'Visual Effects': '시각효과',
+  Lighting: '조명',
+  Crew: '스태프',
+};
+
+export function departmentLabel(department: string): string {
+  return DEPARTMENT_LABELS[department] ?? department;
+}
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** "1974-11-11" → "1974년 11월 11일". 형식이 다르면 받은 문자열을 그대로 돌려준다. */
+export function formatBirthday(value: string): string {
+  const match = ISO_DATE.exec(value);
+  if (!match) return value;
+  const [, year, month, day] = match;
+  return `${year}년 ${String(Number(month))}월 ${String(Number(day))}일`;
+}
+
+/**
+ * 라우트 파라미터를 TMDB ID 로 해석한다. 양의 정수가 아니면 null.
+ * 생성 클라이언트가 이 숫자로 요청 경로를 만들므로, 문자열을 경로에 그대로 넣지 않게 여기서 막는다.
+ */
+export function parseTmdbId(raw: string | undefined): number | null {
+  if (raw === undefined || !/^[1-9]\d{0,15}$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) ? id : null;
+}

@@ -106,3 +106,43 @@ jobs:
         env:
           REDOCLY_TELEMETRY: 'off'
         run: npx --yes @redocly/cli@2.87.0 lint api/openapi.yaml
+
+  # React SPA(frontend/). 스펙에서 API 클라이언트를 생성한 뒤 린트·타입 검사·테스트·빌드를 하고,
+  # frontend/Dockerfile 이 빌드되는지만 확인한다(push 없음, 배포 미연결).
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Generate API client
+        run: npm run generate
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      # 스펙은 빌드 컨텍스트(frontend/) 밖에 있어 named context 로 넘긴다(backend 이미지와 같은 방식).
+      - name: Docker build (no push)
+        working-directory: .
+        run: docker build --build-context api=api -t movierecord-frontend:ci frontend

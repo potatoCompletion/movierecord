@@ -1,0 +1,97 @@
+@layer components {
+  .card {
+    display: grid;
+    gap: var(--space-2);
+    align-content: start;
+    color: inherit;
+    text-decoration: none;
+    border-radius: var(--radius-print);
+  }
+
+  .poster {
+    position: relative;
+    aspect-ratio: 2 / 3;
+    overflow: hidden;
+    border-radius: var(--radius-print);
+    background: var(--color-surface-raised);
+    box-shadow: var(--elev-1);
+    transition:
+      filter var(--dur-fast) var(--ease-out),
+      box-shadow var(--dur-fast) var(--ease-out),
+      transform var(--dur-instant) var(--ease-out);
+  }
+
+  .image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* 포스터가 없으면 인쇄물처럼 제목을 명조로 찍는다. */
+  .fallback {
+    display: grid;
+    place-items: end start;
+    height: 100%;
+    padding: var(--space-3);
+    background:
+      linear-gradient(to top, var(--ink-4), transparent 70%),
+      var(--color-surface-raised);
+    font-family: var(--font-serif);
+    font-size: var(--text-caption);
+    font-weight: 600;
+    line-height: var(--leading-caption);
+    color: var(--color-text-secondary);
+  }
+
+  .title {
+    font-size: var(--text-caption);
+    font-weight: 600;
+    line-height: var(--leading-caption);
+  }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--color-text-tertiary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 카드는 떠오르지 않는다. 포스터가 빛으로만 반응한다(design-direction 2-8). */
+  @media (hover: hover) and (pointer: fine) {
+    .poster {
+      filter: brightness(0.92);
+    }
+
+    .card:hover .poster {
+      filter: brightness(1);
+      box-shadow:
+        inset 0 1px 0 color-mix(in srgb, var(--screen) 18%, transparent),
+        0 12px 32px -12px var(--ambient-1);
+    }
+  }
+
+  .card:active .poster {
+    transform: scale(0.98);
+  }
+
+  /* 링은 링크 전체가 아니라 포스터에 그린다. 제목에는 밑줄로 같은 상태를 알린다.
+     base 의 투명 outline 은 카드에 남겨 두어 forced-colors 모드에서 카드 테두리로 보이게 한다. */
+  .card:focus-visible {
+    box-shadow: none;
+  }
+
+  .card:focus-visible .poster {
+    filter: brightness(1);
+    box-shadow: var(--focus-ring);
+  }
+
+  .card:focus-visible .title {
+    text-decoration: underline;
+    text-decoration-color: var(--color-focus);
+    text-underline-offset: 0.2em;
+  }
+}

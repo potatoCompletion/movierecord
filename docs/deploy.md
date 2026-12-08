@@ -16,6 +16,8 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 
 [`.github/workflows/cd.yml`](../.github/workflows/cd.yml)이 master의 CI가 통과하면 배포합니다. PR에서 돈 CI와 실패한 CI로는 배포하지 않습니다. 해당 커밋이 이미 master HEAD가 아니면(그사이 새 커밋이 머지됐거나 예전 CI를 다시 실행한 경우) 빌드와 배포를 건너뜁니다. 새 커밋은 자기 CD가 배포합니다.
 
+CD는 CI 워크플로 전체의 성공을 조건으로 하므로, 같은 워크플로에 있는 `frontend` 잡(React SPA 린트·테스트·빌드, 스펙 기반 코드 생성) 실패도 CD 배포를 막습니다. CD에는 경로 필터가 없어 `frontend/`만 바꾼 머지도 백엔드 이미지를 다시 빌드해 배포합니다(기존 동작, 후속 과제).
+
 1. **build-push**: GitHub의 ARM64 러너(`ubuntu-24.04-arm`)에서 이미지를 빌드해 `ghcr.io/potatocompletion/movierecord:<커밋 SHA>`와 `:latest`로 올립니다. 운영 서버와 같은 아키텍처에서 네이티브로 빌드하므로 에뮬레이션이 없고, 메모리 2GB인 운영 서버에서 Gradle 빌드를 돌리지 않습니다.
 2. **deploy**: SSH로 서버에 접속해 [`scripts/deploy.sh`](../scripts/deploy.sh)를 실행합니다. 스크립트는 먼저 해당 SHA 이미지를 받고, 이미지가 없으면 서버를 건드리지 않고 멈춥니다. 이어서 저장소를 배포 커밋으로 checkout(detached)해 compose·nginx 설정을 이미지와 같은 버전으로 맞추고, `docker compose up -d --no-build`로 정의가 바뀐 서비스만 다시 만듭니다. 보통은 app 하나이지만, 같은 커밋에서 다른 서비스의 compose 정의를 바꿨다면 그 서비스(예: MySQL)도 재시작됩니다. 마지막으로 nginx 설정을 검증한 뒤 다시 읽히고(nginx는 app의 IP를 기동 시 고정해 둡니다), 7일 넘은 미사용 이미지를 지웁니다.
 3. **smoke test**: `DEPLOY_HEALTHCHECK_URL`이 3분 안에 2xx를 돌려주는지 확인합니다. 실패하면 job이 실패로 끝나며, 자동 롤백은 하지 않습니다.

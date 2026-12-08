@@ -1,0 +1,80 @@
+@layer components {
+  .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    padding-inline: var(--space-5);
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    font-family: var(--font-sans);
+    font-size: var(--text-control);
+    font-weight: 600;
+    line-height: var(--leading-control);
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out),
+      transform var(--dur-instant) var(--ease-out);
+  }
+
+  .button:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .button:disabled {
+    cursor: progress;
+  }
+
+  /* 주 행동은 화면에 하나. 단색 금색 + elev-1, glow 없음(design-direction 2-7). */
+  .button[data-variant='primary'] {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    box-shadow: var(--elev-1);
+  }
+
+  .button[data-variant='primary']:hover:not(:disabled) {
+    background: var(--color-accent-hover);
+  }
+
+  .button[data-variant='primary']:active:not(:disabled) {
+    background: var(--color-accent-pressed);
+  }
+
+  .button[data-variant='secondary'] {
+    background: transparent;
+    border-color: var(--color-line-strong);
+    color: var(--color-text);
+  }
+
+  .button[data-variant='secondary']:hover {
+    background: var(--color-surface-raised);
+  }
+
+  .button:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+
+  .spinner {
+    width: 1em;
+    height: 1em;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin 720ms linear infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spinner {
+      animation-duration: 2400ms;
+    }
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+}
