@@ -65,8 +65,8 @@ export const LOGOUT_MESSAGES = {
 /**
  * POST /api/auth/logout 이 성공해야(서버가 리프레시 토큰을 폐기하고 쿠키를 지움) 로그아웃된 것으로 본다.
  * 실패하면 쿠키가 남아 있으므로 로그아웃된 척하지 않고 오류를 알린다.
- * 두 번째 실패부터는 서버 렌더링 화면의 대체 경로(POST /auth/logout)로 브라우저 쿠키라도 지운다(서버의 리프레시 토큰은
- * 만료까지 남는다. logout.js 의 대체 경로와 같은 한계). 그것도 실패하면 새로고침을 안내한다.
+ * 두 번째 실패부터는 서버 렌더링 화면의 대체 경로(POST /auth/logout)를 부른다. 서버는 쿠키를 지우고, 액세스 토큰의 로그인 id 로
+ * 그 로그인의 리프레시 토큰도 폐기한다(logout.js 의 대체 경로와 같음). 그것도 실패하면 새로고침을 안내한다.
  */
 function LogoutButton() {
   const queryClient = useQueryClient();

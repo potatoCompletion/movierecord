@@ -40,12 +40,14 @@ export const CSRF_COOKIE = 'XSRF-TOKEN';
 export const CSRF_HEADER = 'X-XSRF-TOKEN';
 const CSRF_URL = '/api/auth/csrf';
 const REFRESH_URL = '/api/auth/refresh';
+const LOGOUT_URL = '/api/auth/logout';
+const FALLBACK_LOGOUT_URL = '/auth/logout';
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /**
  * 401 을 받아도 토큰 회전을 시도하지 않는 경로. 회전 자체, 로그인 전에 부르는 요청, 로그아웃이다(무한 루프 방지).
  */
-const NO_REFRESH_PATHS = new Set([CSRF_URL, REFRESH_URL, '/api/auth/login', '/api/auth/signup', '/api/auth/logout']);
+const NO_REFRESH_PATHS = new Set([CSRF_URL, REFRESH_URL, '/api/auth/login', '/api/auth/signup', LOGOUT_URL]);
 
 function readCookie(cookieName: string): string | null {
   for (const part of document.cookie.split(';')) {
@@ -64,6 +66,15 @@ function readCookie(cookieName: string): string | null {
 
 export function readCsrfCookie(): string | null {
   return readCookie(CSRF_COOKIE_SECURE) ?? readCookie(CSRF_COOKIE);
+}
+
+/**
+ * CSRF_INVALID 뒤 다시 보낼 값. 두 이름의 쿠키가 모두 있고 값이 다르면(서버 롤백 등으로 쓰지 않는 쪽이 남은 경우) 방금 거절된
+ * 값이 아닌 쪽을 쓴다. 아니면 평소처럼 읽는다.
+ */
+function csrfRetryToken(rejected: string | null): string | null {
+  const candidates = [readCookie(CSRF_COOKIE_SECURE), readCookie(CSRF_COOKIE)].filter((v): v is string => v !== null);
+  return candidates.find((value) => value !== rejected) ?? readCsrfCookie();
 }
 
 let csrfInflight: Promise<void> | null = null;
@@ -150,6 +161,8 @@ export function timeoutSignal(ms: number): TimeoutSignal {
 
 const REFRESH_LOCK = 'movierecord-auth-refresh';
 const LAST_REFRESH_KEY = 'auth:lastRefreshAt';
+/** 마지막으로 로그아웃을 보낸 시각(탭 사이 공유). 그 뒤에 끝난 회전은 지운 쿠키를 되살리므로 로그아웃을 다시 보낸다. */
+const LOGOUT_AT_KEY = 'auth:logoutAt';
 /**
  * 회전을 기다리는 한도. 넘으면 기다리던 요청은 실패(로그인 상태 유지)로 끝내지만 회전 요청 자체는 끊지 않는다.
  * 서버가 회전을 마친 뒤 끊으면 브라우저가 새 쿠키를 받지 못해, 다음 회전에서 이미 쓴 토큰을 다시 내게 된다.
@@ -162,6 +175,8 @@ const REFRESH_WAIT_MS = 10_000;
 const REFRESH_ABORT_MS = 120_000;
 /** 다른 탭이 락을 놓지 않을 때(그 탭이 멈춤 등) 기다리는 한도. 넘으면 이번 회전은 실패로 본다. */
 const REFRESH_LOCK_WAIT_MS = 15_000;
+/** 로그아웃이 진행 중인 회전·락을 기다리는 한도. 넘으면 기다리지 않고 보낸다(늦게 끝난 회전은 로그아웃을 다시 보낸다). */
+const LOGOUT_WAIT_MS = 5_000;
 
 type RefreshOutcome =
   /** 회전에 성공했거나, 이 요청을 보낸 뒤 다른 요청·탭이 이미 회전했다. 원 요청을 한 번 다시 보낸다. */
@@ -172,6 +187,8 @@ type RefreshOutcome =
   | { kind: 'failed'; error: ApiError };
 
 let refreshInflight: Promise<RefreshOutcome> | null = null;
+/** 이 탭에서 로그아웃을 보낸 시각(저장소를 쓸 수 없는 환경용). */
+let logoutRequestedAt = 0;
 /** 이 탭에서 회전에 성공한 횟수. 요청을 보낼 때 값과 비교해 "보낸 뒤 이미 회전했는지"를 시계 없이 판단한다. */
 let refreshGeneration = 0;
 
@@ -196,6 +213,28 @@ function sharedLastRefreshAt(): number {
 
 function refreshedSince(sent: SentMark): boolean {
   return refreshGeneration > sent.generation || sharedLastRefreshAt() > sent.at;
+}
+
+function recordLogoutRequested(): void {
+  logoutRequestedAt = Date.now();
+  try {
+    localStorage.setItem(LOGOUT_AT_KEY, String(logoutRequestedAt));
+  } catch {
+    // 저장소를 쓸 수 없는 환경. 탭 안의 기록만 쓴다.
+  }
+}
+
+/** 이 탭이나 다른 탭이 since 이후에 로그아웃을 보냈는지. */
+function logoutRequestedSince(since: number): boolean {
+  return Math.max(sharedLogoutAt(), logoutRequestedAt) >= since;
+}
+
+function sharedLogoutAt(): number {
+  try {
+    return Number(localStorage.getItem(LOGOUT_AT_KEY) ?? 0) || 0;
+  } catch {
+    return 0;
+  }
 }
 
 function recordRefresh(): void {
@@ -226,23 +265,74 @@ async function withRefreshLock(task: () => Promise<RefreshOutcome>): Promise<Ref
 }
 
 async function rotateTokens(): Promise<RefreshOutcome> {
-  let response: Response;
+  const startedAt = Date.now();
   // 회전 한 번(필요하면 CSRF 쿠키 확보와 재시도 포함)에 상한을 건다. 기다리는 쪽의 한도(REFRESH_WAIT_MS)와 따로다.
+  // 오류 본문을 다 읽을 때까지 같은 상한을 둔다(타이머로 만든 signal 도 그때 정리한다).
   const limit = timeoutSignal(REFRESH_ABORT_MS);
   try {
-    response = await sendWithCsrfRetry(REFRESH_URL, { method: 'POST', signal: limit.signal });
-  } catch (error) {
-    // 상한(TimeoutError)·취소(AbortError)·네트워크 오류 모두 "회전 실패"다. 비로그인으로 확정하지 않는다.
-    return { kind: 'failed', error: toApiError(error) };
+    let response: Response;
+    try {
+      response = await sendWithCsrfRetry(REFRESH_URL, { method: 'POST', signal: limit.signal });
+    } catch (error) {
+      // 상한(TimeoutError)·취소(AbortError)·네트워크 오류 모두 "회전 실패"다. 비로그인으로 확정하지 않는다.
+      return { kind: 'failed', error: toApiError(error) };
+    }
+    if (response.ok) {
+      recordRefresh();
+      if (logoutRequestedSince(startedAt)) return await endSessionRevivedByRefresh();
+      return { kind: 'refreshed' };
+    }
+    if (response.status === 401) return { kind: 'expired' };
+    return { kind: 'failed', error: await errorFromResponse(response) };
   } finally {
     limit.clear();
   }
-  if (response.ok) {
-    recordRefresh();
-    return { kind: 'refreshed' };
+}
+
+/**
+ * 회전이 이 탭이나 다른 탭의 로그아웃보다 늦게 끝났다. 회전 응답이 로그아웃이 지운 쿠키를 다시 설정했으므로 로그아웃을 한 번 더
+ * 보내 지우고, 비로그인으로 끝낸다. 회전 락 안이라 락을 다시 잡지 않고 바로 보낸다.
+ */
+async function endSessionRevivedByRefresh(): Promise<RefreshOutcome> {
+  try {
+    await sendWithCsrfRetry(LOGOUT_URL, { method: 'POST' });
+  } catch {
+    // 이것도 실패하면 더 할 수 있는 일이 없다. 서버 쪽 리프레시 토큰은 첫 로그아웃이 이미 폐기했다.
   }
-  if (response.status === 401) return { kind: 'expired' };
-  return { kind: 'failed', error: await errorFromResponse(response) };
+  return { kind: 'expired' };
+}
+
+/**
+ * 로그아웃 요청을 회전과 직렬화한다. 탭 안에서 진행 중인 회전이 끝나기를, 그다음 탭 사이 회전 락을 LOGOUT_WAIT_MS 안에서
+ * 기다린 뒤 락 안에서 보낸다. 시간 안에 못 잡거나 Web Locks 가 없으면 그대로 보낸다. 그 경우 로그아웃보다 늦게 끝난 회전은
+ * rotateTokens 가 로그아웃을 다시 보낸다(보낸 시각을 남겨 두는 이유).
+ */
+async function sendLogout(sendRequest: () => Promise<Response>): Promise<Response> {
+  // 보내기 직전 시각을 남긴다. 기다리는 동안 끝난 회전은 로그아웃보다 먼저 끝난 것이다.
+  const send = () => {
+    recordLogoutRequested();
+    return sendRequest();
+  };
+  const wait = timeoutSignal(LOGOUT_WAIT_MS);
+  try {
+    const pending = refreshInflight;
+    if (pending) await untilAborted(pending, wait.signal).catch(() => undefined);
+    const locks: LockManager | undefined = (navigator as Partial<Navigator>).locks;
+    if (!locks || wait.signal.aborted) return await send();
+    const lock = { acquired: false };
+    try {
+      return await locks.request(REFRESH_LOCK, { signal: wait.signal }, () => {
+        lock.acquired = true;
+        return send();
+      });
+    } catch (error) {
+      if (lock.acquired) throw error;
+      // 락을 기다리다 시간이 지났다. 기다리지 않고 보낸다.
+      return await send();
+    }
+  } finally {
+    wait.clear();
+  }
 }
 
 /**
@@ -295,6 +385,7 @@ function notifySessionExpired(): void {
 export function resetHttpStateForTests(): void {
   csrfInflight = null;
   refreshInflight = null;
+  logoutRequestedAt = 0;
   refreshGeneration = 0;
   sessionExpiredListeners.clear();
 }
@@ -369,23 +460,35 @@ async function rawFetch(url: string, options?: RequestInit): Promise<Response> {
   }
 }
 
-/** 같은 출처로 가는 상태 변경 요청에만 CSRF 헤더를 붙인다(토큰을 다른 출처로 흘리지 않는다). 쿠키가 없으면 먼저 받아 온다. */
-async function send(url: string, options?: RequestInit): Promise<Response> {
-  if (!UNSAFE_METHODS.has(methodOf(options)) || !isSameOrigin(url)) return rawFetch(url, options);
+interface Sent {
+  response: Response;
+  /** 이 요청에 실은 CSRF 토큰(없으면 null). */
+  csrfToken: string | null;
+}
+
+/**
+ * 같은 출처로 가는 상태 변경 요청에만 CSRF 헤더를 붙인다(토큰을 다른 출처로 흘리지 않는다). 쿠키가 없으면 먼저 받아 온다.
+ * csrfToken 을 주면 쿠키를 읽지 않고 그 값을 쓴다.
+ */
+async function send(url: string, options?: RequestInit, csrfToken?: string | null): Promise<Sent> {
+  if (!UNSAFE_METHODS.has(methodOf(options)) || !isSameOrigin(url)) {
+    return { response: await rawFetch(url, options), csrfToken: null };
+  }
   const headers = new Headers(options?.headers);
-  const token = await csrfTokenForRequest(options?.signal);
+  const token = csrfToken ?? (await csrfTokenForRequest(options?.signal));
   if (token !== null) headers.set(CSRF_HEADER, token);
-  return rawFetch(url, { ...options, headers });
+  return { response: await rawFetch(url, { ...options, headers }), csrfToken: token };
 }
 
 /** 403 CSRF_INVALID 면 토큰을 다시 확보해 한 번만 다시 보낸다. 두 번째 응답은 그대로 돌려준다. */
 async function sendWithCsrfRetry(url: string, options?: RequestInit): Promise<Response> {
-  const response = await send(url, options);
+  const first = await send(url, options);
+  const response = first.response;
   if (response.status !== 403 || !UNSAFE_METHODS.has(methodOf(options))) return response;
   const problem = await readProblem(response.clone());
   if (problem?.code !== 'CSRF_INVALID') return response;
   await untilAborted(fetchCsrfCookie(), options?.signal);
-  return send(url, options);
+  return (await send(url, options, csrfRetryToken(first.csrfToken))).response;
 }
 
 /**
@@ -397,7 +500,9 @@ async function sendWithCsrfRetry(url: string, options?: RequestInit): Promise<Re
  */
 export async function logoutViaServerFallback(): Promise<boolean> {
   try {
-    const response = await sendWithCsrfRetry('/auth/logout', { method: 'POST', redirect: 'manual' });
+    const response = await sendLogout(() =>
+      sendWithCsrfRetry(FALLBACK_LOGOUT_URL, { method: 'POST', redirect: 'manual' }),
+    );
     return response.type === 'opaqueredirect' || response.ok || (response.status >= 300 && response.status < 400);
   } catch {
     return false;
@@ -407,13 +512,17 @@ export async function logoutViaServerFallback(): Promise<boolean> {
 /**
  * 생성 클라이언트가 모든 요청에 쓰는 fetch 래퍼. 2xx 가 아니면 ApiError 를 던진다.
  *
- * - 상태를 바꾸는 요청: XSRF-TOKEN 쿠키 값을 X-XSRF-TOKEN 헤더로 보낸다. 403 CSRF_INVALID 면 한 번 다시 시도한다.
+ * - 상태를 바꾸는 요청: CSRF 쿠키 값을 X-XSRF-TOKEN 헤더로 보낸다. 403 CSRF_INVALID 면 한 번 다시 시도한다.
+ * - 로그아웃(POST /api/auth/logout): 진행 중인 토큰 회전과 순서를 맞춰 보낸다(sendLogout).
  * - 401: 토큰 회전(single-flight)을 한 번 시도하고, 성공하면 원 요청을 한 번만 다시 보낸다. 회전이 401 이면 비로그인으로
  *   확정하고(onSessionExpired) 원래 401 을 던진다. 인증 API 자체(NO_REFRESH_PATHS)는 회전하지 않는다.
  */
 export async function customFetch<T>(url: string, options?: RequestInit): Promise<T> {
   const sent = markSent();
-  let response = await sendWithCsrfRetry(url, options);
+  const isLogout = pathOf(url) === LOGOUT_URL && methodOf(options) === 'POST' && isSameOrigin(url);
+  let response = isLogout
+    ? await sendLogout(() => sendWithCsrfRetry(url, options))
+    : await sendWithCsrfRetry(url, options);
 
   if (response.status === 401 && !NO_REFRESH_PATHS.has(pathOf(url))) {
     const outcome = await recoverSession(sent);
