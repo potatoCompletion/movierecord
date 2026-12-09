@@ -186,6 +186,14 @@ codes="$(post_codes /api/auth/refresh 14 "${refresh_cookie[@]}")"
 # 회전 존이 소진된 뒤에도 쿠키 없는 회전은 통과한다(같은 IP 의 비로그인 방문자가 로그인 사용자 한도를 쓰지 않는다는 것의 반대쪽).
 fetch /api/auth/refresh anonymous_refresh POST
 expect_status anonymous_refresh 200
+# 값이 빈 리프레시 쿠키는 세지 않는다.
+fetch /api/auth/refresh empty_cookie_refresh POST -b 'REFRESH_TOKEN='
+expect_status empty_cookie_refresh 200
+# 쿠키 이름은 대소문자 구분 없이 센다. 빈 값의 다른 대소문자 쿠키를 앞에 두어도, 소문자 이름만 보내도 소진된 존에 걸린다.
+fetch /api/auth/refresh mixed_case_refresh POST -b 'refresh_token=; REFRESH_TOKEN=web-smoke'
+expect_status mixed_case_refresh 429
+fetch /api/auth/refresh lower_case_refresh POST -b 'refresh_token=web-smoke'
+expect_status lower_case_refresh 429
 
 # 6) API 경로의 429 는 Problem JSON(code RATE_LIMITED). instance 는 요청 URI 를 반사하지 않고 정해진 값이다.
 fetch /api/auth/login limited_api POST

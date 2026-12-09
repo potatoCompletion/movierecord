@@ -186,7 +186,7 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 
 **레이트리밋(nginx)**
 
-`POST /api/auth/login`, `POST /api/auth/signup`은 `auth_post` 존(IP당 5r/m, burst 5, 합산)을 씁니다. `POST /api/auth/refresh`는 별도 `auth_refresh_session` 존(30r/m, burst 10)인데, 리프레시 쿠키(`REFRESH_TOKEN`)가 실린 POST 만 셉니다(`map "$request_method:$cookie_REFRESH_TOKEN"`). 비로그인 방문자는 SPA 화면을 열 때 쿠키 없이 회전을 한 번 시도해 401 을 받는데, 이것까지 세면 같은 IP 뒤의 로그인 사용자 회전이 429 가 되기 때문입니다(쿠키 없는 회전은 서버가 DB 를 보지 않고 401). 키를 바꾸면서 존 이름도 바꿨습니다(예전 `auth_refresh`). nginx 문서에 `$cookie_` 이름의 대소문자 규칙이 적혀 있지 않아 실제 쿠키 이름 그대로 썼고, 웹 스모크가 쿠키 유무별 동작(쿠키 없음 14회 → 429 없음, 있음 14회 → 429)을 확인합니다. 이 세 API 경로의 429 는 nginx 가 `error_page 429 @api_rate_limited`로 `Problem` JSON(`code=RATE_LIMITED`)을 돌려줍니다. 본문의 `instance`는 요청 URI 를 그대로 넣지 않고 `map`으로 정한 값만 씁니다. 폼 로그인 경로(`POST /login`)를 없앴으므로 그 경로의 제한도 없앴고, `auth_post` 존의 이름과 키는 그대로입니다(키가 바뀐 존을 같은 이름으로 두면 reload 가 거부됩니다). CI의 웹 스모크 테스트(`scripts/ci/web-smoke.sh`)가 두 존의 429와 응답 형식을 확인합니다.
+`POST /api/auth/login`, `POST /api/auth/signup`은 `auth_post` 존(IP당 5r/m, burst 5, 합산)을 씁니다. `POST /api/auth/refresh`는 별도 `auth_refresh_session` 존(30r/m, burst 10)인데, 리프레시 쿠키(`REFRESH_TOKEN`, 값이 비지 않은 것)가 실린 POST 만 셉니다(`map "$request_method:$http_cookie"`, 쿠키 이름은 대소문자 구분 없이). 비로그인 방문자는 SPA 화면을 열 때 쿠키 없이 회전을 한 번 시도해 401 을 받는데, 이것까지 세면 같은 IP 뒤의 로그인 사용자 회전이 429 가 되기 때문입니다(쿠키 없는 회전은 서버가 DB 를 보지 않고 401). 키를 바꾸면서 존 이름도 바꿨습니다(예전 `auth_refresh`). `$cookie_` 변수는 이름 대소문자를 구분하지 않을 수 있어 다른 대소문자의 빈 쿠키를 앞에 두면 판단이 흐려지므로 Cookie 헤더 원문을 정규식으로 봅니다. 웹 스모크가 쿠키 없음 14회 → 429 없음, 있음 14회 → 429, 빈 값은 세지 않음, 대소문자가 섞인 쿠키·소문자 이름도 센다는 것을 확인합니다. 이 세 API 경로의 429 는 nginx 가 `error_page 429 @api_rate_limited`로 `Problem` JSON(`code=RATE_LIMITED`)을 돌려줍니다. 본문의 `instance`는 요청 URI 를 그대로 넣지 않고 `map`으로 정한 값만 씁니다. 폼 로그인 경로(`POST /login`)를 없앴으므로 그 경로의 제한도 없앴고, `auth_post` 존의 이름과 키는 그대로입니다(키가 바뀐 존을 같은 이름으로 두면 reload 가 거부됩니다). CI의 웹 스모크 테스트(`scripts/ci/web-smoke.sh`)가 두 존의 429와 응답 형식을 확인합니다.
 
 ## 4. SPA 로그인·회원가입 화면
 
@@ -195,7 +195,7 @@ nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`
 **fetch 래퍼(`frontend/src/api/http.ts`의 `customFetch`)**
 
 - 같은 출처로 가는 상태 변경 요청(POST·PUT·PATCH·DELETE)에만 `XSRF-TOKEN` 쿠키 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣습니다. 쿠키가 없으면 먼저 `GET /api/auth/csrf`로 받습니다(동시에 여러 요청이 와도 한 번). 403 `CSRF_INVALID`면 토큰을 다시 받아 한 번만 다시 보냅니다.
-- 401 이면 `POST /api/auth/refresh`를 한 번 시도하고, 성공하면 원 요청을 한 번만 다시 보냅니다. 회전은 탭 안에서 진행 중인 Promise 를 공유하고(single-flight), `navigator.locks`가 있으면 탭 사이에서도 락으로 직렬화합니다. 락을 얻은 뒤 다른 탭이 이미 회전했으면(`localStorage`의 `auth:lastRefreshAt`) 회전 없이 다시 보내기만 합니다. 같은 리프레시 토큰을 두 번 내면 서버가 탈취로 보고 그 로그인의 토큰을 모두 폐기하기 때문입니다. 회전 요청은 10초, 락 대기는 15초 시간 제한이 있고, 시간이 지나면 실패(로그인 상태 유지)로 봅니다.
+- 401 이면 `POST /api/auth/refresh`를 한 번 시도하고, 성공하면 원 요청을 한 번만 다시 보냅니다. 회전은 탭 안에서 진행 중인 Promise 를 공유하고(single-flight), `navigator.locks`가 있으면 탭 사이에서도 락으로 직렬화합니다. 락을 얻은 뒤 다른 탭이 이미 회전했으면(`localStorage`의 `auth:lastRefreshAt`) 회전 없이 다시 보내기만 합니다. 같은 리프레시 토큰을 두 번 내면 서버가 탈취로 보고 그 로그인의 토큰을 모두 폐기하기 때문입니다. 회전(필요하면 그 안의 CSRF 쿠키 확보·재시도 포함)은 10초, 락 대기는 15초 시간 제한이 있고, 시간이 지나면 실패(로그인 상태 유지)로 봅니다. `AbortSignal.timeout`이 없는 브라우저(Safari 16 미만)에서는 `AbortController`와 타이머로 같은 제한을 만듭니다.
 - 한계: Web Locks 를 지원하지 않는 브라우저에서는 탭 안의 single-flight 만 합니다. 두 탭이 거의 동시에 회전하면 서버가 재사용으로 보고 그 로그인을 끊을 수 있습니다(다시 로그인하면 됩니다). 이번에는 다른 수단으로 보완하지 않았습니다.
 - 회전이 401(`REFRESH_INVALID`·`REFRESH_EXPIRED`)이면 비로그인으로 확정하고 `/api/me` 쿼리 캐시를 `null`로 바꿉니다. 회전이 429·5xx·네트워크 오류면 로그인 상태를 바꾸지 않고 그 오류를 냅니다. 인증 API 자체(`csrf`, `login`, `signup`, `refresh`, `logout`)의 401 은 회전하지 않습니다(루프 없음).
 - nginx 의 429 Problem 과 Problem 이 아닌 응답(HTML 502 등)은 `ApiError`의 `status`와 (있으면) `problem.code`로 구분합니다.
