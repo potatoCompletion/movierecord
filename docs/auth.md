@@ -116,6 +116,8 @@ private Optional<Long> lookupCache(String hash) {
 
 같은 리프레시 토큰으로 두 요청이 동시에 들어오면 "조회 후 폐기" 방식은 둘 다 통과시킵니다(TOCTOU). `WHERE revoked_at IS NULL` 조건부 UPDATE 하나로 소비를 원자화해, 정확히 한 요청만 1행을 갱신하고 나머지는 0행을 받아 재사용 탐지로 흘러갑니다. 이 동작은 `TokenServiceConcurrencyTest`로 검증합니다.
 
+회전이 실패로 끝나는 경로(재사용·동시 회전 패배·비활성 사용자는 family 폐기, 만료는 그 토큰 폐기)는 폐기한 뒤 401 예외를 던집니다. 이 폐기가 오류 응답과 함께 확정되도록 `refresh()`는 두 예외(`InvalidRefreshTokenException`, `ExpiredRefreshTokenException`)로 롤백하지 않습니다(`noRollbackFor`). 새 토큰 발급은 성공 경로에서만 하므로 예외 경로에서 확정되는 변경은 폐기뿐이고, 그 밖의 예외는 그대로 롤백합니다. `TokenServiceRevocationIntegrationTest`가 실제 트랜잭션으로 확인합니다.
+
 ```java
 // RefreshTokenRepository — 원자적 one-time-use 소비
 @Modifying
@@ -124,6 +126,8 @@ int revokeIfActive(@Param("hash") String hash, @Param("now") LocalDateTime now);
 ```
 
 **강제 로그아웃의 트레이드오프**
+
+로그아웃도 그 로그인(family)을 끝냅니다. 제출된 리프레시 토큰과 같은 family 의 남은 토큰을 모두 폐기합니다. 액세스 토큰에는 그 로그인의 id(`sid` 클레임 = family id)가 들어 있어, 리프레시 쿠키가 실리지 않는 로그아웃 대체 경로(`POST /auth/logout`)도 같은 family 를 폐기할 수 있습니다(3장).
 
 관리자가 회원을 강제 탈퇴시키면 `TokenService.revokeAllForUser()`로 해당 사용자의 리프레시 토큰을 모두 폐기해 재발급을 차단합니다. 이미 발급된 액세스 토큰은 서버가 회수할 수 없으므로 최대 15분간 유효합니다. 액세스 토큰 TTL을 짧게 잡은 이유이며, 즉시 차단이 필요해지면 블랙리스트를 추가하는 선택지를 남겨 두었습니다.
 
@@ -149,7 +153,7 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 | `POST /api/auth/login` | 200 현재 사용자 + 토큰 쿠키 | 400 `VALIDATION_FAILED`, 401 `INVALID_CREDENTIALS`, 403 `ACCOUNT_PENDING`·`ACCOUNT_WITHDRAWN`, 415, 429 `RATE_LIMITED`, 500(인증 처리 중 서버 장애) |
 | `POST /api/auth/signup` | 201 `{username, status: PENDING}` | 400 `VALIDATION_FAILED`(필드별 `errors`), 409 `USERNAME_TAKEN`, 415, 429 `RATE_LIMITED` |
 | `POST /api/auth/refresh` | 204 + 새 토큰 쿠키 | 401 `REFRESH_INVALID`·`REFRESH_EXPIRED`(죽은 `REFRESH_TOKEN` 쿠키도 지움), 429 `RATE_LIMITED` |
-| `POST /api/auth/logout` | 204, 쿠키 삭제 | — |
+| `POST /api/auth/logout` | 204, 그 로그인(family)의 리프레시 토큰 폐기, 쿠키 삭제 | — |
 | `GET /api/me` | 200 `{id, username, nickname, role, provider}` | 401 `UNAUTHENTICATED` |
 
 - 회원가입 검증 규칙은 `SignupForm` 한곳에만 있습니다. API는 그 규칙·메시지를 쓰고, 스펙의 `SignupRequest`에는 필수 여부만 두고 길이·패턴은 설명으로만 적었습니다(생성된 모델의 Bean Validation 이 먼저 실패해 검증기 기본 문구·영어 메시지가 나가지 않게). 필수 필드가 빠져 생성 모델 검증이 실패해도 오류 목록은 `SignupForm` 규칙으로 다시 만듭니다. 그래서 `errors[].message`는 요청 언어와 관계없이 한국어 고정 문구이고, `code`는 제약 이름(`NotBlank`, `Size`, `Pattern`, `Utf8MaxBytes`) 또는 `mismatch`(비밀번호 확인 불일치)입니다. 로그인 API의 빈 값도 같은 방식으로 `NotBlank`와 고정 문구입니다.
@@ -158,17 +162,29 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 - 사용자 조회 중 DB 장애 같은 서버 쪽 오류(`InternalAuthenticationServiceException`)는 401 이 아니라 500 `INTERNAL_ERROR`입니다.
 - `GET /api/me`는 액세스 토큰 클레임이 아니라 DB의 현재 값을 줍니다. 닉네임을 바꾼 직후에도 맞고, 토큰의 사용자가 없거나 `ACTIVE`가 아니면 401입니다.
 - JSON 로그인 요청에 이전 `REFRESH_TOKEN`이 실려 오면 새 쌍을 발급하기 전에 폐기합니다.
-- 서버 렌더링 화면의 로그아웃 폼(헤더, 마이페이지 사이드 메뉴)은 모두 `data-api-logout`을 달고, `/js/logout.js`가 `POST /api/auth/logout`(폼의 `_csrf` 값을 함께 보냄)을 먼저 불러 리프레시 토큰을 서버에서 폐기한 뒤 홈으로 이동합니다. 리프레시 쿠키가 `/auth/logout`으로는 전송되지 않기 때문입니다. API 가 2xx 가 아니거나 네트워크 오류면 원래 폼(`POST /auth/logout`, 인증 쿠키 3개 삭제 후 `redirect:/`)을 제출합니다. `LogoutFormTemplateTest`가 속성 누락을, `backend/src/test/js/logout.test.mjs`(CI `backend-js` 잡)가 대체 경로를 검증합니다.
+- 서버 렌더링 화면의 로그아웃 폼(헤더, 마이페이지 사이드 메뉴)은 모두 `data-api-logout`을 달고, `/js/logout.js`가 `POST /api/auth/logout`(폼의 `_csrf` 값을 함께 보냄)을 먼저 불러 리프레시 토큰을 서버에서 폐기한 뒤 홈으로 이동합니다. 리프레시 쿠키가 `/auth/logout`으로는 전송되지 않기 때문입니다. API 가 2xx 가 아니거나 네트워크 오류면 원래 폼(`POST /auth/logout`, 인증 쿠키 3개 삭제 후 `redirect:/`)을 제출합니다. 이 대체 경로에는 리프레시 쿠키가 실리지 않으므로, 액세스 토큰 쿠키(`Path=/`)의 `sid` 클레임으로 그 로그인의 리프레시 토큰을 서버에서 폐기합니다. 액세스 토큰이 만료됐어도 서명이 유효하고 만료된 지 리프레시 토큰 수명(14일) 이내면 받습니다(폐기에만 쓰고 인증에는 쓰지 않음). 폐기는 그 family 의 토큰 중 액세스 토큰의 사용자와 같은 사용자의 것만 합니다. `sid`가 없는 예전 액세스 토큰(이 변경 배포 전 발급)은 폐기하지 못하고 쿠키만 지웁니다. 폐기가 실패해도(DB 장애 등) 경고 로그만 남기고 쿠키 삭제와 이동은 합니다. `AuthApiIntegrationTest`가 이 경로 뒤 회전이 401 인지 확인합니다. `LogoutFormTemplateTest`가 속성 누락을, `backend/src/test/js/logout.test.mjs`(CI `backend-js` 잡)가 대체 경로를 검증합니다.
 - 예전 `POST /auth/token/refresh`는 없앴습니다. 리프레시 쿠키가 그 경로로 더 이상 전송되지 않고, 서버 렌더링 화면에서 부르는 코드도 없었습니다.
 
 **CSRF**
 
 `csrf.spa()`(Spring Security 7)를 씁니다. 저장소는 이전과 같은 `CookieCsrfTokenRepository.withHttpOnlyFalse()`(`XSRF-TOKEN` 쿠키)이고, 요청 핸들러가 두 방식을 모두 받습니다.
 
-- SPA: `XSRF-TOKEN` 쿠키 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣습니다(평문 비교).
+- SPA: CSRF 쿠키 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣습니다(평문 비교). `__Host-XSRF-TOKEN`이 있으면 그것을, 없으면 `XSRF-TOKEN`을 읽습니다(아래 쿠키 이름 전환 1단계).
 - 서버 렌더링 폼: Thymeleaf가 그리는 `_csrf` 숨은 필드(XOR 마스킹 값)를 보냅니다.
 
 토큰은 매 요청 불러오고, 쿠키가 없으면 그 응답에 새로 설정합니다. SPA는 시작할 때 `GET /api/auth/csrf`로 쿠키를 확보합니다. 로그인 CSRF를 막기 위해 로그인·회원가입·토큰 회전·로그아웃 API도 CSRF 검사 대상입니다. `NullAuthenticatedSessionStrategy`는 그대로 둡니다(인증된 요청마다 토큰이 바뀌지 않게).
+
+**CSRF 쿠키 이름 전환(두 단계)**
+
+Secure 쿠키를 쓰는 환경(운영)의 CSRF 쿠키 이름을 `__Host-XSRF-TOKEN`(Secure, `Path=/`, Domain 없음, HttpOnly 아님)으로 바꿉니다. 접두사가 붙은 쿠키는 브라우저가 이 속성일 때만 받습니다. 배포 시점에 열려 있던 예전 번들 탭이 깨지지 않도록 두 단계로 나눕니다.
+
+| 단계 | 서버 | SPA |
+|------|------|-----|
+| 1단계(지금) | 그대로 `XSRF-TOKEN` | `__Host-XSRF-TOKEN`을 먼저, 없으면 `XSRF-TOKEN`을 읽음 |
+| 2단계(다음 릴리스) | 운영은 `__Host-XSRF-TOKEN`으로 발급. 예전 `XSRF-TOKEN` 쿠키는 지우기만 하고 값은 쓰지 않음(항상 서버가 새로 만든 값을 저장) | 그대로. 403 `CSRF_INVALID`면 토큰을 다시 받아 한 번 다시 보냄(기존 동작) |
+
+- 로컬 http(`app.cookie.secure=false`, 테스트 포함)는 2단계에서도 `XSRF-TOKEN`입니다. Chrome·Firefox 는 `http://localhost`의 Secure 쿠키를 받지만 Safari 는 받지 않습니다.
+- 2단계 배포 직후에는 배포 전에 열어 둔 서버 렌더링 화면의 폼 제출이 한 번 403 이 될 수 있습니다(새로고침하면 됩니다). SPA 는 위 재시도로 회복합니다.
 
 **오류 응답 경계**
 
@@ -194,8 +210,9 @@ nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`
 
 **fetch 래퍼(`frontend/src/api/http.ts`의 `customFetch`)**
 
-- 같은 출처로 가는 상태 변경 요청(POST·PUT·PATCH·DELETE)에만 `XSRF-TOKEN` 쿠키 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣습니다. 쿠키가 없으면 먼저 `GET /api/auth/csrf`로 받습니다(동시에 여러 요청이 와도 한 번). 403 `CSRF_INVALID`면 토큰을 다시 받아 한 번만 다시 보냅니다.
-- 401 이면 `POST /api/auth/refresh`를 한 번 시도하고, 성공하면 원 요청을 한 번만 다시 보냅니다. 회전은 탭 안에서 진행 중인 Promise 를 공유하고(single-flight), `navigator.locks`가 있으면 탭 사이에서도 락으로 직렬화합니다. 락을 얻은 뒤 다른 탭이 이미 회전했으면(`localStorage`의 `auth:lastRefreshAt`) 회전 없이 다시 보내기만 합니다. 같은 리프레시 토큰을 두 번 내면 서버가 탈취로 보고 그 로그인의 토큰을 모두 폐기하기 때문입니다. 회전(필요하면 그 안의 CSRF 쿠키 확보·재시도 포함)은 10초, 락 대기는 15초 시간 제한이 있고, 시간이 지나면 실패(로그인 상태 유지)로 봅니다. `AbortSignal.timeout`이 없는 브라우저(Safari 16 미만)에서는 `AbortController`와 타이머로 같은 제한을 만듭니다.
+- 같은 출처로 가는 상태 변경 요청(POST·PUT·PATCH·DELETE)에만 CSRF 쿠키(`__Host-XSRF-TOKEN`, 없으면 `XSRF-TOKEN`) 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣습니다. 쿠키가 없으면 먼저 `GET /api/auth/csrf`로 받습니다(동시에 여러 요청이 와도 한 번). 403 `CSRF_INVALID`면 토큰을 다시 받아 한 번만 다시 보냅니다. 두 이름의 쿠키가 모두 있고 값이 다르면(롤백 등으로 서버가 쓰지 않는 쪽이 남은 경우) 다시 보낼 때는 방금 거절된 값이 아닌 쪽을 씁니다.
+- 401 이면 `POST /api/auth/refresh`를 한 번 시도하고, 성공하면 원 요청을 한 번만 다시 보냅니다. 회전은 탭 안에서 진행 중인 Promise 를 공유하고(single-flight), `navigator.locks`가 있으면 탭 사이에서도 락으로 직렬화합니다. 락을 얻은 뒤 다른 탭이 이미 회전했으면(`localStorage`의 `auth:lastRefreshAt`) 회전 없이 다시 보내기만 합니다. 같은 리프레시 토큰을 두 번 내면 서버가 탈취로 보고 그 로그인의 토큰을 모두 폐기하기 때문입니다. 회전을 기다리는 것은 10초, 락 대기는 15초까지이고, 시간이 지나면 그 요청은 실패(로그인 상태 유지)로 봅니다. 회전 요청 자체는 10초에 끊지 않습니다. 서버가 회전을 마친 뒤 끊으면 브라우저가 새 쿠키를 받지 못하고, 다음 회전에서 이미 쓴 토큰을 다시 내 그 로그인이 폐기되기 때문입니다. 그래서 회전은 응답이 올 때까지 락과 진행 중인 Promise 를 유지하고, 그동안 온 401 은 같은 회전에 합류하며, 늦게 온 응답의 새 쿠키로 회전을 마칩니다. 응답이 끝내 오지 않을 때 락을 계속 쥐지 않도록 회전 요청(그 안의 CSRF 쿠키 확보·재시도 포함)은 120초에 끊습니다(운영은 nginx 의 upstream 응답 대기 기본 60초가 먼저 끝납니다). `AbortSignal.timeout`이 없는 브라우저(Safari 16 미만)에서는 `AbortController`와 타이머로 같은 제한을 만듭니다.
+- 한계: 응답이 브라우저에 닿지 못하는 경우(서버가 회전을 마친 뒤 연결이 끊김, 회전 중 탭을 닫거나 다른 페이지로 이동, 120초 상한)는 클라이언트만으로 막을 수 없습니다. 이때는 다음 회전에서 그 로그인이 끊기고 다시 로그인하면 됩니다. 서버 쪽 유예(직전 토큰 재사용 허용)는 두지 않기로 했습니다([SPA 전환 결정](spa-migration/README.md) Q1).
 - 한계: Web Locks 를 지원하지 않는 브라우저에서는 탭 안의 single-flight 만 합니다. 두 탭이 거의 동시에 회전하면 서버가 재사용으로 보고 그 로그인을 끊을 수 있습니다(다시 로그인하면 됩니다). 이번에는 다른 수단으로 보완하지 않았습니다.
 - 회전이 401(`REFRESH_INVALID`·`REFRESH_EXPIRED`)이면 비로그인으로 확정하고 `/api/me` 쿼리 캐시를 `null`로 바꿉니다. 회전이 429·5xx·네트워크 오류면 로그인 상태를 바꾸지 않고 그 오류를 냅니다. 인증 API 자체(`csrf`, `login`, `signup`, `refresh`, `logout`)의 401 은 회전하지 않습니다(루프 없음).
 - nginx 의 429 Problem 과 Problem 이 아닌 응답(HTML 502 등)은 `ApiError`의 `status`와 (있으면) `problem.code`로 구분합니다.
@@ -204,7 +221,7 @@ nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`
 
 `GET /api/me`를 react-query 로 앱 시작 때 한 번 확인합니다. 로그인 상태이거나 확인이 실패했으면 창 포커스 때(1분 지난 뒤) 다시 확인하고, 비로그인으로 확정됐으면 포커스 때 다시 확인하지 않습니다(비로그인 확인은 매번 회전 요청까지 가므로). 비로그인 화면 한 번 로드의 인증 요청은 `GET /api/me`, (쿠키가 없을 때) `GET /api/auth/csrf`, `POST /api/auth/refresh` 세 건입니다(개발 서버의 React StrictMode 에서는 `/api/me`가 한 번 더 나갑니다).
 
-헤더는 로그인하면 닉네임·마이페이지·관리자 페이지(ADMIN)·로그아웃을, 비로그인이면 로그인 링크(지금 SPA 화면을 `next`로)를 보입니다. 확인이 실패하면(429·5xx) 상태를 모르므로 둘 다 두지 않습니다. 로그아웃은 `POST /api/auth/logout`이 성공해야 캐시를 비우고 `/`로 전체 이동하고, 실패하면 오류를 알리고 로그인 상태를 그대로 둡니다(쿠키가 남은 채 로그아웃된 척하지 않습니다). 두 번째 실패부터는 서버 렌더링 화면의 대체 경로 `POST /auth/logout`을 fetch 로(CSRF 는 헤더) 불러 브라우저 쿠키라도 지우고 이동합니다. 폼 제출로는 할 수 없습니다: 폼의 `_csrf`는 XOR 마스킹 값만 받는데 SPA 는 쿠키 원문만 갖고 있습니다. 이 경로는 리프레시 쿠키(`Path=/api/auth`)를 받지 못해 서버의 리프레시 토큰을 폐기하지 못합니다(만료까지 남음, logout.js 대체 경로와 같은 한계). 그것도 실패하면 새로고침 후 다시 시도하라고 안내합니다.
+헤더는 로그인하면 닉네임·마이페이지·관리자 페이지(ADMIN)·로그아웃을, 비로그인이면 로그인 링크(지금 SPA 화면을 `next`로)를 보입니다. 확인이 실패하면(429·5xx) 상태를 모르므로 둘 다 두지 않습니다. 로그아웃 요청(API 와 대체 경로 모두)은 토큰 회전과 순서를 맞춥니다. 탭 안에서 진행 중인 회전이 끝나기를, 그다음 회전과 같은 Web Lock 을 5초 안에서 기다렸다가 락 안에서 보냅니다. 시간 안에 못 잡거나 Web Locks 가 없으면 그대로 보내고, 보낸 시각을 `localStorage`(`auth:logoutAt`)에 남깁니다. 이 탭이나 다른 탭의 회전이 그 시각 뒤에 끝나면(회전 응답이 지운 쿠키를 다시 설정했으므로) 회전한 탭이 로그아웃을 한 번 더 보내고 비로그인으로 끝냅니다. 이 판단에는 회전을 시작한 뒤이면서 지금보다 앞선, 회전 상한(120초)+30초 안의 기록만 씁니다(기기 시계가 바뀐 뒤 남은 기록 때문에 로그아웃이 되풀이되지 않게). 로그인에 성공하면 기록을 지웁니다. 로그아웃 요청 한 번은 30초에 끊고 실패로 봅니다(아래 실패 처리·대체 경로로). 로그아웃은 `POST /api/auth/logout`이 성공해야 캐시를 비우고 `/`로 전체 이동하고, 실패하면 오류를 알리고 로그인 상태를 그대로 둡니다(쿠키가 남은 채 로그아웃된 척하지 않습니다). 두 번째 실패부터는 서버 렌더링 화면의 대체 경로 `POST /auth/logout`을 fetch 로(CSRF 는 헤더) 불러 쿠키를 지우고 이동합니다. 폼 제출로는 할 수 없습니다: 폼의 `_csrf`는 XOR 마스킹 값만 받는데 SPA 는 쿠키 원문만 갖고 있습니다. 이 경로에는 리프레시 쿠키(`Path=/api/auth`)가 실리지 않지만, 서버가 액세스 토큰의 `sid`로 그 로그인의 리프레시 토큰을 폐기합니다(3장, logout.js 대체 경로와 같음). 그것도 실패하면 새로고침 후 다시 시도하라고 안내합니다.
 
 서버 렌더링 화면도 로그인 뒤 돌아오도록 `next`를 붙입니다(`LoginRedirects`): 미인증 리다이렉트, `/records?filter=mine`, 헤더 로그인 링크와 영화·TV 상세의 "감상평 남기기"(`LoginLinkAdvice`의 `loginUrl` 모델 속성). GET 의 경로+쿼리만, `SameOriginPaths`를 지키는 값만, 홈과 로그인 화면 자신(`/auth`, `/auth/*`, `/login`, `/login/*`)과 오류 화면(`/error`, `/error/*`)은 넣지 않습니다(SPA 와 같은 규칙).
 

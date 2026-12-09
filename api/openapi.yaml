@@ -287,7 +287,7 @@ components:
       schema:
         type: string
     SetCsrfCookie:
-      description: '`XSRF-TOKEN`(Path=/, HttpOnly 아님, SameSite=Lax). 쿠키가 이미 있으면 보내지 않는다'
+      description: '`XSRF-TOKEN`(Path=/, HttpOnly 아님). 쿠키가 이미 있으면 보내지 않는다'
       schema:
         type: string
   responses:

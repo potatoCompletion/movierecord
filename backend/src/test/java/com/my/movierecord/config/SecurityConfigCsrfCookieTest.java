@@ -62,7 +62,7 @@ class SecurityConfigCsrfCookieTest {
     /** 대조군: 쿠키 저장소가 실제 {@code CookieCsrfTokenRepository}이면 쿠키가 없을 때 새 쿠키를 발급한다. */
     @Test
     void XSRF_TOKEN_쿠키가_없으면_발급한다() throws Exception {
-        String accessToken = jwtProvider.createAccessToken("admin", 1L, "ROLE_ADMIN", "관리자");
+        String accessToken = jwtProvider.createAccessToken("admin", 1L, "ROLE_ADMIN", "관리자", null);
 
         MvcResult result = mockMvc.perform(get("/api/anything")
                         .cookie(new Cookie(CookieUtil.ACCESS_TOKEN, accessToken)))
@@ -74,7 +74,7 @@ class SecurityConfigCsrfCookieTest {
 
     @Test
     void JWT_인증_요청은_기존_XSRF_TOKEN_쿠키를_삭제하지_않는다() throws Exception {
-        String accessToken = jwtProvider.createAccessToken("admin", 1L, "ROLE_ADMIN", "관리자");
+        String accessToken = jwtProvider.createAccessToken("admin", 1L, "ROLE_ADMIN", "관리자", null);
 
         // 폼을 렌더링하지 않는(=CSRF 토큰을 읽지 않는) 인증 필요 경로. 매핑이 없어도 필터 체인은 모두 통과한다.
         MvcResult result = mockMvc.perform(get("/api/anything")

@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, customFetch, onSessionExpired, readCsrfCookie, resetHttpStateForTests, timeoutSignal } from './http';
+import {
+  ApiError,
+  customFetch,
+  logoutViaServerFallback,
+  onSessionExpired,
+  readCsrfCookie,
+  resetHttpStateForTests,
+  timeoutSignal,
+} from './http';
 
 type Handler = (url: string, init: RequestInit) => Response | Promise<Response>;
 
@@ -112,6 +120,49 @@ describe('CSRF', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.headers.get('X-XSRF-TOKEN')).toBe('abc/def');
     expect(readCsrfCookie()).toBe('abc/def');
+  });
+
+  it('운영의 __Host-XSRF-TOKEN 쿠키가 있으면 예전 이름(XSRF-TOKEN)보다 먼저 쓴다', async () => {
+    // jsdom 은 http 오리진이라 __Host- 쿠키를 받지 않으므로 document.cookie 읽기만 흉내 낸다.
+    const spy = vi
+      .spyOn(document, 'cookie', 'get')
+      .mockReturnValue('XSRF-TOKEN=legacy; __Host-XSRF-TOKEN=host%2Ftok; other=1');
+    try {
+      expect(readCsrfCookie()).toBe('host/tok');
+      const { calls } = stubFetch(() => noContent());
+      await customFetch('/api/auth/logout', { method: 'POST' });
+      expect(calls[0]?.headers.get('X-XSRF-TOKEN')).toBe('host/tok');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('두 이름의 쿠키가 다를 때 CSRF_INVALID 면 다른 이름의 쿠키 값으로 한 번 다시 보낸다(롤백 등으로 한쪽이 남은 경우)', async () => {
+    const spy = vi
+      .spyOn(document, 'cookie', 'get')
+      .mockReturnValue('__Host-XSRF-TOKEN=stale; XSRF-TOKEN=current');
+    try {
+      const { calls } = stubFetch((url, init) => {
+        if (url === '/api/auth/csrf') return noContent();
+        return new Headers(init.headers).get('X-XSRF-TOKEN') === 'current'
+          ? noContent()
+          : problem(403, 'CSRF_INVALID');
+      });
+      await customFetch('/api/x', { method: 'POST' });
+      const sent = calls.filter((c) => c.url === '/api/x').map((c) => c.headers.get('X-XSRF-TOKEN'));
+      expect(sent).toEqual(['stale', 'current']);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('__Host- 쿠키가 비어 있으면 XSRF-TOKEN 을 쓴다(로컬 http)', () => {
+    const spy = vi.spyOn(document, 'cookie', 'get').mockReturnValue('__Host-XSRF-TOKEN=; XSRF-TOKEN=local');
+    try {
+      expect(readCsrfCookie()).toBe('local');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('다른 출처로 가는 요청에는 CSRF 헤더를 붙이지 않는다', async () => {
@@ -356,6 +407,90 @@ describe('silent refresh', () => {
     expect(expired).not.toHaveBeenCalled();
   });
 
+  it('회전 응답이 기다리는 한도(10초)보다 늦어도 회전 요청은 끊지 않고, 늦게 온 응답(새 쿠키)으로 회전을 마친다', async () => {
+    // 끊으면 서버는 회전을 마쳤는데 브라우저는 새 쿠키를 받지 못해, 다음 회전에서 이미 쓴 토큰을 다시 내게 된다.
+    const restore = withoutNativeTimeout();
+    vi.useFakeTimers();
+    try {
+      setCookie('tok');
+      let rotated = false;
+      let refreshAborted = false;
+      const { calls } = stubFetch((url, init) => {
+        if (url === '/api/auth/refresh') {
+          return new Promise<Response>((resolve, reject) => {
+            init.signal?.addEventListener('abort', () => {
+              refreshAborted = true;
+              reject(init.signal?.reason as Error);
+            });
+            setTimeout(() => {
+              rotated = true;
+              resolve(noContent());
+            }, 12_000);
+          });
+        }
+        return rotated ? json({ ok: true }) : problem(401, 'UNAUTHENTICATED');
+      });
+
+      const first = customFetch('/api/a').catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(10_000);
+      const error = (await first) as ApiError;
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(0);
+      expect((error.cause as DOMException).name).toBe('TimeoutError');
+
+      // 회전이 아직 진행 중일 때 온 401 은 새 회전을 보내지 않고 진행 중인 회전에 합류한다.
+      const second = customFetch('/api/b');
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expect(second).resolves.toEqual({ ok: true });
+      expect(refreshAborted).toBe(false);
+      expect(refreshCalls(calls)).toBe(1);
+
+      await expect(customFetch('/api/c')).resolves.toEqual({ ok: true });
+      expect(refreshCalls(calls)).toBe(1);
+    } finally {
+      restore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('회전 응답이 끝내 오지 않으면 상한(120초)에서 회전 요청을 끊고 다음 401 에서 다시 회전한다', async () => {
+    const restore = withoutNativeTimeout();
+    vi.useFakeTimers();
+    try {
+      setCookie('tok');
+      let refreshes = 0;
+      const { calls } = stubFetch((url, init) => {
+        if (url === '/api/auth/refresh') {
+          refreshes += 1;
+          if (refreshes >= 2) return noContent();
+          return new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => {
+              reject(init.signal?.reason as Error);
+            });
+          });
+        }
+        return refreshes >= 2 ? json({ ok: true }) : problem(401, 'UNAUTHENTICATED');
+      });
+
+      const first = customFetch('/api/a').catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await first).toBeInstanceOf(ApiError);
+
+      // 상한 전에는 진행 중인 회전에 합류한다(새 회전 없음).
+      const joined = customFetch('/api/b').catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await joined).toBeInstanceOf(ApiError);
+      expect(refreshCalls(calls)).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(100_000);
+      await expect(customFetch('/api/c')).resolves.toEqual({ ok: true });
+      expect(refreshCalls(calls)).toBe(2);
+    } finally {
+      restore();
+      vi.useRealTimers();
+    }
+  });
+
   it('회전 요청이 취소(AbortError)돼도 실패로 낸다', async () => {
     setCookie('tok');
     vi.stubGlobal(
@@ -383,6 +518,273 @@ describe('silent refresh', () => {
     });
     await customFetch('/api/me');
     expect(Number(localStorage.getItem('auth:lastRefreshAt'))).toBeGreaterThan(0);
+  });
+});
+
+const logoutCalls = (calls: { url: string }[]) =>
+  calls.filter((c) => c.url === '/api/auth/logout' || c.url === '/auth/logout').length;
+
+describe('로그아웃과 토큰 회전의 순서', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('탭 안에서 회전이 진행 중이면 로그아웃은 회전이 끝난 뒤에 보낸다', async () => {
+    setCookie('tok');
+    let releaseRefresh: (() => void) | undefined;
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    let rotated = false;
+    const { calls } = stubFetch(async (url) => {
+      if (url === '/api/auth/refresh') {
+        await refreshGate;
+        rotated = true;
+        return noContent();
+      }
+      if (url === '/api/auth/logout') return noContent();
+      return rotated ? json({ ok: true }) : problem(401, 'UNAUTHENTICATED');
+    });
+
+    const request = customFetch('/api/a');
+    await vi.waitFor(() => {
+      expect(refreshCalls(calls)).toBe(1);
+    });
+    const logout = customFetch('/api/auth/logout', { method: 'POST' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(logoutCalls(calls)).toBe(0);
+
+    releaseRefresh?.();
+    await expect(request).resolves.toEqual({ ok: true });
+    await expect(logout).resolves.toBeUndefined();
+    const urls = calls.map((c) => c.url);
+    expect(urls.indexOf('/api/auth/logout')).toBeGreaterThan(urls.indexOf('/api/auth/refresh'));
+    expect(logoutCalls(calls)).toBe(1);
+  });
+
+  it('Web Locks 가 있으면 로그아웃을 회전과 같은 락 안에서 보낸다(대체 경로도)', async () => {
+    setCookie('tok');
+    const lockNames: string[] = [];
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: (name: string, _options: LockOptions, task: () => Promise<unknown>) => {
+          lockNames.push(name);
+          return task();
+        },
+      },
+    });
+    const { calls } = stubFetch((url) => (url === '/auth/logout' ? new Response(null, { status: 302 }) : noContent()));
+
+    await customFetch('/api/auth/logout', { method: 'POST' });
+    await expect(logoutViaServerFallback()).resolves.toBe(true);
+
+    expect(lockNames).toEqual(['movierecord-auth-refresh', 'movierecord-auth-refresh']);
+    expect(logoutCalls(calls)).toBe(2);
+  });
+
+  it('락을 시간 안에 얻지 못하면(다른 탭이 쥐고 있음) 기다리지 않고 그대로 로그아웃한다', async () => {
+    const restore = withoutNativeTimeout();
+    vi.useFakeTimers();
+    try {
+      setCookie('tok');
+      vi.stubGlobal('navigator', {
+        locks: {
+          // 다른 탭이 락을 쥐고 있어 task 를 실행하지 않는다. signal 이 끊기면 그 이유로 실패한다.
+          request: (_name: string, options: LockOptions) =>
+            new Promise((_resolve, reject) => {
+              options.signal?.addEventListener('abort', () => {
+                reject(options.signal?.reason as Error);
+              });
+            }),
+        },
+      });
+      const { calls } = stubFetch(() => noContent());
+
+      const logout = customFetch('/api/auth/logout', { method: 'POST' });
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(logoutCalls(calls)).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(logout).resolves.toBeUndefined();
+      expect(logoutCalls(calls)).toBe(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it('로그아웃을 보낸 뒤에 끝난 회전(새 쿠키)은 로그아웃을 한 번 더 보내 되살리지 않는다', async () => {
+    const restore = withoutNativeTimeout();
+    vi.useFakeTimers();
+    try {
+      setCookie('tok');
+      const expired = vi.fn();
+      onSessionExpired(expired);
+      const { calls } = stubFetch((url) => {
+        if (url === '/api/auth/refresh') {
+          return new Promise<Response>((resolve) => {
+            setTimeout(() => {
+              resolve(noContent());
+            }, 8_000);
+          });
+        }
+        if (url === '/api/auth/logout') return noContent();
+        return problem(401, 'UNAUTHENTICATED');
+      });
+
+      const request = customFetch('/api/a').catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(refreshCalls(calls)).toBe(1);
+
+      // 회전을 기다리는 한도(5초)를 넘겨 로그아웃은 먼저 나간다.
+      const logout = customFetch('/api/auth/logout', { method: 'POST' });
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(logout).resolves.toBeUndefined();
+      expect(logoutCalls(calls)).toBe(1);
+
+      // 회전 응답이 그 뒤에 오면 로그아웃을 한 번 더 보내고, 회전은 비로그인으로 끝낸다.
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(logoutCalls(calls)).toBe(2);
+      const error = (await request) as ApiError;
+      expect(error.status).toBe(401);
+      expect(expired).toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it('되살린 회전은 회전 시각을 남기지 않는다(다른 탭이 새 쿠키로 착각하지 않게)', async () => {
+    setCookie('tok');
+    let releaseRefresh: (() => void) | undefined;
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    const { calls } = stubFetch(async (url) => {
+      if (url === '/api/auth/refresh') {
+        await refreshGate;
+        return noContent();
+      }
+      if (url === '/api/auth/logout') return noContent();
+      return problem(401, 'UNAUTHENTICATED');
+    });
+
+    const request = customFetch('/api/a').catch((e: unknown) => e);
+    await vi.waitFor(() => {
+      expect(refreshCalls(calls)).toBe(1);
+    });
+    localStorage.setItem('auth:logoutAt', String(Date.now()));
+    releaseRefresh?.();
+
+    expect(((await request) as ApiError).status).toBe(401);
+    expect(localStorage.getItem('auth:lastRefreshAt')).toBeNull();
+  });
+
+  it('미래 시각의 로그아웃 기록(기기 시계가 앞서 있던 때)이 남아 있어도 새 회전은 로그아웃하지 않는다', async () => {
+    setCookie('tok');
+    localStorage.setItem('auth:logoutAt', String(Date.now() + 60 * 60 * 1000));
+    let rotated = false;
+    const { calls } = stubFetch((url) => {
+      if (url === '/api/auth/refresh') {
+        rotated = true;
+        return noContent();
+      }
+      return rotated ? json({ ok: true }) : problem(401, 'UNAUTHENTICATED');
+    });
+
+    await expect(customFetch('/api/a')).resolves.toEqual({ ok: true });
+    expect(logoutCalls(calls)).toBe(0);
+  });
+
+  it('회전 상한(120초)보다 오래된 로그아웃 기록은 무시한다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    setCookie('tok');
+    let releaseRefresh: (() => void) | undefined;
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    let rotated = false;
+    const { calls } = stubFetch(async (url) => {
+      if (url === '/api/auth/refresh') {
+        await refreshGate;
+        rotated = true;
+        return noContent();
+      }
+      return rotated ? json({ ok: true }) : problem(401, 'UNAUTHENTICATED');
+    });
+
+    const request = customFetch('/api/a');
+    await vi.waitFor(() => {
+      expect(refreshCalls(calls)).toBe(1);
+    });
+    // 회전을 시작한 뒤의 기록이지만, 회전이 끝날 때는 이미 상한보다 오래됐다(시계가 크게 바뀐 경우).
+    localStorage.setItem('auth:logoutAt', String(Date.now() + 1));
+    vi.setSystemTime(Date.now() + 200_000);
+    releaseRefresh?.();
+
+    await expect(request).resolves.toEqual({ ok: true });
+    expect(logoutCalls(calls)).toBe(0);
+  });
+
+  it('로그인에 성공하면 로그아웃 기록을 지운다', async () => {
+    localStorage.setItem('auth:logoutAt', String(Date.now()));
+    setCookie('tok');
+    stubFetch(() => json({ id: 1 }));
+
+    await customFetch('/api/auth/login', { method: 'POST' });
+
+    expect(localStorage.getItem('auth:logoutAt')).toBeNull();
+  });
+
+  it('로그아웃 요청은 상한(30초)에서 끊고 실패로 낸다(대체 경로도)', async () => {
+    const restore = withoutNativeTimeout();
+    vi.useFakeTimers();
+    try {
+      setCookie('tok');
+      stubFetch(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => {
+              reject(init.signal?.reason as Error);
+            });
+          }),
+      );
+
+      const logout = customFetch('/api/auth/logout', { method: 'POST' }).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(30_000);
+      const error = (await logout) as ApiError;
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(0);
+
+      const fallback = logoutViaServerFallback();
+      await vi.advanceTimersByTimeAsync(30_000);
+      await expect(fallback).resolves.toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  it('다른 탭이 로그아웃한 뒤에 끝난 회전도 로그아웃을 한 번 더 보낸다', async () => {
+    setCookie('tok');
+    let releaseRefresh: (() => void) | undefined;
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    const { calls } = stubFetch(async (url) => {
+      if (url === '/api/auth/refresh') {
+        await refreshGate;
+        return noContent();
+      }
+      if (url === '/api/auth/logout') return noContent();
+      return problem(401, 'UNAUTHENTICATED');
+    });
+
+    const request = customFetch('/api/a').catch((e: unknown) => e);
+    await vi.waitFor(() => {
+      expect(refreshCalls(calls)).toBe(1);
+    });
+    localStorage.setItem('auth:logoutAt', String(Date.now()));
+    releaseRefresh?.();
+
+    expect(((await request) as ApiError).status).toBe(401);
+    expect(logoutCalls(calls)).toBe(1);
   });
 });
 
@@ -455,10 +857,24 @@ describe('timeoutSignal', () => {
     try {
       const expired = vi.fn();
       onSessionExpired(expired);
+      // 락을 잡고 놓는 시각을 남긴다.
+      const holds: { acquiredAt: number; releasedAt?: number }[] = [];
+      vi.stubGlobal('navigator', {
+        locks: {
+          request: (_name: string, _options: LockOptions, task: () => Promise<unknown>) => {
+            const hold: { acquiredAt: number; releasedAt?: number } = { acquiredAt: Date.now() };
+            holds.push(hold);
+            return task().finally(() => {
+              hold.releasedAt = Date.now();
+            });
+          },
+        },
+      });
       // 쿠키가 없어 회전 전에 GET /api/auth/csrf 를 부르는데, 그 응답이 오지 않는다.
       const { calls } = stubFetch((url) =>
         url === '/api/auth/csrf' ? new Promise<Response>(() => undefined) : problem(401, 'UNAUTHENTICATED'),
       );
+      const startedAt = Date.now();
       const result = customFetch('/api/me').catch((e: unknown) => e);
       await vi.advanceTimersByTimeAsync(10_000);
       const error = (await result) as ApiError;
@@ -468,6 +884,18 @@ describe('timeoutSignal', () => {
       expect((error.cause as DOMException).name).toBe('TimeoutError');
       expect(expired).not.toHaveBeenCalled();
       expect(refreshCalls(calls)).toBe(0);
+      // 기다리기만 끊었다. 회전(CSRF 확보 포함)은 상한(120초)까지 락을 쥔다.
+      expect(holds).toHaveLength(1);
+      expect(holds[0]?.releasedAt).toBeUndefined();
+
+      await vi.advanceTimersByTimeAsync(110_000);
+      expect(holds[0]?.releasedAt).toBe(startedAt + 120_000);
+
+      // 상한이 지나면 다음 401 은 새 회전을 시작한다(락을 다시 잡는다).
+      const next = customFetch('/api/me').catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await next).toBeInstanceOf(ApiError);
+      expect(holds).toHaveLength(2);
     } finally {
       restore();
     }

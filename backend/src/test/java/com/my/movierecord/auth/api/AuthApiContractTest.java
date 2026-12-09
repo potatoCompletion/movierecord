@@ -527,7 +527,7 @@ class AuthApiContractTest {
 
     @Test
     void me_200_닉네임은_토큰이_아니라_DB_값() throws Exception {
-        String accessToken = jwtProvider.createAccessToken("bob", 9L, "ROLE_ADMIN", "옛닉네임");
+        String accessToken = jwtProvider.createAccessToken("bob", 9L, "ROLE_ADMIN", "옛닉네임", null);
         given(userRepository.findByUsername("bob"))
                 .willReturn(Optional.of(user(9L, "bob", "새닉네임", "ROLE_ADMIN", "GOOGLE")));
 
@@ -556,7 +556,7 @@ class AuthApiContractTest {
 
     @Test
     void me_토큰의_사용자가_탈퇴했으면_401_UNAUTHENTICATED() throws Exception {
-        String accessToken = jwtProvider.createAccessToken("gone", 3L, "ROLE_USER", "탈퇴자");
+        String accessToken = jwtProvider.createAccessToken("gone", 3L, "ROLE_USER", "탈퇴자", null);
         User withdrawn = user(3L, "gone", "탈퇴자", "ROLE_USER", null);
         withdrawn.withdraw();
         given(userRepository.findByUsername("gone")).willReturn(Optional.of(withdrawn));

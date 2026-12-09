@@ -21,9 +21,10 @@
 
 - **중요도별 장애 대응** — `ExternalClientResilienceTest`: RestClient 빈을 항상 전송 오류를 내는 스텁으로 바꿔 놓고, 부가 호출(홈 캐러셀, OMDb 평점, 작품별 한국 개봉일)은 재시도 소진 후 빈 결과·null을 반환하고 핵심 호출(영화 상세)은 예외를 전파하는지 각각 검증합니다.
 - **Resilience4j 애너테이션이 실제로 동작하는지** — `KobisClientResilienceTest`: 벤더 SDK를 목으로 대체해 재시도 횟수와 최종 fallback을 확인합니다. 프록시 설정이 빠지면 바로 실패합니다.
-- **리프레시 토큰 one-time-use** — `TokenServiceConcurrencyTest`: 같은 토큰으로 스레드 2개를 `CountDownLatch`로 동시에 출발시켜 정확히 하나만 회전에 성공하고 나머지는 재사용 탐지로 실패하는지 검증합니다.
+- **리프레시 토큰 one-time-use** — `TokenServiceConcurrencyTest`: 같은 토큰으로 스레드 2개를 `CountDownLatch`로 동시에 출발시켜 정확히 하나만 회전에 성공하고 나머지는 재사용 탐지로 실패하는지, 그 결과 family 전체(승자가 받은 새 토큰 포함)가 폐기된 채로 남는지 검증합니다. 회전 실패 경로(재사용, 비활성 사용자, 만료)의 폐기가 오류 응답 뒤에도 확정돼 있는지는 `TokenServiceRevocationIntegrationTest`가 실제 트랜잭션으로 봅니다.
 - **Redis 장애 시 DB 폴백** — `TokenServiceTest.refresh_redisDown_fallsBackToDb`: 캐시 서비스가 예외를 던져도 회전이 DB 원장만으로 완료되는지 확인합니다.
 - **CSRF 쿠키 회귀** — `SecurityConfigCsrfCookieTest`: JWT 인증 요청이 기존 `XSRF-TOKEN` 쿠키를 삭제하지 않는지 검증합니다.
+- **로그아웃 대체 경로** — `AuthApiIntegrationTest`, `AuthControllerTest`, `JwtProviderTest`: 리프레시 쿠키가 실리지 않는 `POST /auth/logout`이 액세스 토큰의 로그인 id(`sid`)로 그 로그인의 리프레시 토큰을 폐기해 이후 회전이 401 인지, 만료된 지 리프레시 토큰 수명 이내인 액세스 토큰의 `sid`는 읽고 더 오래된 토큰·서명이 틀리거나 없는(`alg=none`) 토큰·클레임 타입이 다른 토큰은 버리는지, 다른 사용자의 family 는 폐기하지 않는지, 폐기가 실패해도 쿠키를 지우는지 확인합니다. 로그아웃과 토큰 회전의 순서(진행 중인 회전 뒤에 보냄, 락 대기 한도, 로그아웃 뒤에 끝난 회전이면 다시 로그아웃)는 `frontend/src/api/http.test.ts`가 봅니다.
 - **서명 쿠키 위변조** — `CookieOAuth2AuthorizationRequestRepositoryTest`: 서명이 변조되거나 다른 키로 서명된 OAuth2 인가 요청 쿠키를 무시하는지 검증합니다.
 - **음수 D-Day 회귀** — `HomeControllerRenderTest`, `HomeControllerTest`, `UpcomingCardTest`: 재개봉작이 "재개봉" 뱃지와 한국 개봉일 기준 D-Day로 렌더되고 `D--` 문자열이 나오지 않는지(`HomeControllerRenderTest`), 요청 시각 기준으로 ddays가 계산되고 개봉일이 지난 항목이 제외되는지(`HomeControllerTest`, `UpcomingCardTest`) 검증합니다.
 - **영화관 예매 링크** — `CinemaClientParsingTest`, `BookingLinkServiceTest`, `MovieDetailBookingRenderTest`: 롯데 응답이 charset 없는 `text/html`이어도 한글 제목이 깨지지 않는지, 응답 구조가 바뀌면 예외를 던지는지, 예매 가능 목록과 TMDB 현재 상영작 중 어디에도 없으면 버튼을 숨기는지, 영화 번호를 찾은 체인만 영화가 선택된 링크를 주는지, 두 체인을 병렬로 읽고 대기 시간을 넘긴 체인은 빈 목록으로 보는지, 링크 생성이 실패해도 상세 페이지가 버튼 없이 렌더되는지 검증합니다. 체인 API 장애 시 빈 목록 degrade는 `ExternalClientResilienceTest`, 4xx·구조 오류의 서킷 집계, 재시도 횟수, 반복 실패 시 서킷이 열려 호출이 멈추는지는 `CinemaClientResilienceTest`, `nowPlaying`이 빈 목록을 캐시하지 않는지는 `TmdbHomeServiceCacheTest`가 다룹니다.

@@ -61,7 +61,12 @@ public class TokenService {
         return issue(user, UUID.randomUUID().toString());
     }
 
-    @Transactional
+    /**
+     * 회전. 실패 경로(재사용·동시 회전 패배·비활성 사용자 → family 폐기, 만료 → 그 토큰 폐기)는 폐기한 뒤 예외를 던진다. 이 폐기는
+     * 오류 응답과 함께 확정돼야 하므로 두 예외로는 롤백하지 않는다({@code noRollbackFor}). 새 토큰 발급은 예외를 던지지 않는 성공
+     * 경로에서만 하므로, 예외 경로에서 커밋되는 변경은 폐기뿐이다. 그 밖의 예외(DB 오류 등)는 그대로 롤백한다.
+     */
+    @Transactional(noRollbackFor = {InvalidRefreshTokenException.class, ExpiredRefreshTokenException.class})
     public TokenPair refresh(String rawRefreshToken) {
         String hash = sha256(rawRefreshToken);
 
@@ -117,6 +122,9 @@ public class TokenService {
         });
     }
 
+    /**
+     * 로그아웃: 이 리프레시 토큰이 속한 로그인(family)을 끝낸다. 토큰 자체와 같은 family 의 남은 토큰을 모두 폐기한다.
+     */
     @Transactional
     public void revoke(String rawRefreshToken) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
@@ -124,14 +132,36 @@ public class TokenService {
         }
         String hash = sha256(rawRefreshToken);
         refreshTokenRepository.findByTokenHash(hash).ifPresent(token -> {
-            token.revoke(LocalDateTime.now());
+            LocalDateTime now = LocalDateTime.now();
+            token.revoke(now);
             evictCache(hash);
+            revokeFamily(token.getFamilyId(), now);
+        });
+    }
+
+    /**
+     * 로그아웃: 로그인 id(액세스 토큰의 {@code sid} = family id)로 그 로그인의 리프레시 토큰을 모두 폐기한다. 리프레시 쿠키가
+     * 실리지 않는 경로({@code POST /auth/logout})에서 쓴다. 토큰의 사용자({@code userId})와 같은 사용자의 토큰만 폐기한다.
+     */
+    @Transactional
+    public void revokeSession(String familyId, Long userId) {
+        if (familyId == null || familyId.isBlank() || userId == null) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        refreshTokenRepository.findAllByFamilyIdAndRevokedAtIsNull(familyId).forEach(token -> {
+            if (!userId.equals(token.getUserId())) {
+                log.warn("로그아웃 요청의 사용자와 리프레시 토큰의 사용자가 달라 폐기하지 않음");
+                return;
+            }
+            token.revoke(now);
+            evictCache(token.getTokenHash());
         });
     }
 
     private TokenPair issue(User user, String familyId) {
         String accessToken = jwtProvider.createAccessToken(
-                user.getUsername(), user.getId(), user.getRole(), user.getDisplayNickname());
+                user.getUsername(), user.getId(), user.getRole(), user.getDisplayNickname(), familyId);
 
         String rawRefreshToken = generateRawRefreshToken();
         String hash = sha256(rawRefreshToken);

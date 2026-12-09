@@ -189,6 +189,27 @@ class AuthApiIntegrationTest {
                 .allMatch(RefreshToken::isRevoked);
     }
 
+    /**
+     * 로그아웃 대체 경로(POST /auth/logout)에는 리프레시 쿠키(Path=/api/auth)가 실리지 않는다. 액세스 토큰 쿠키(Path=/)로
+     * 그 로그인을 찾아 서버의 리프레시 토큰도 폐기해야 한다.
+     */
+    @Test
+    void 로그아웃_대체_경로도_리프레시_쿠키_없이_그_로그인의_리프레시_토큰을_폐기한다() throws Exception {
+        LoginCookies login = loginCookies();
+        PageToken page = pageToken("/my-page", login.access());
+
+        mockMvc.perform(post("/auth/logout")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .cookie(page.xsrfCookie(), login.access())
+                        .param("_csrf", page.hiddenToken()))
+                .andExpect(status().is3xxRedirection());
+
+        Cookie xsrf = fetchXsrfCookie();
+        mockMvc.perform(apiPost("/api/auth/refresh", xsrf).cookie(login.refresh()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("REFRESH_INVALID"));
+    }
+
     // ===== 오류 응답: /api/** 는 Problem JSON, 서버 렌더링 경로는 기존 처리 =====
 
     /** CsrfFilter 가 SecurityConfig 의 접근 거부 핸들러(ApiAccessDeniedHandler)를 쓰는지 전체 컨텍스트에서 고정한다. */
