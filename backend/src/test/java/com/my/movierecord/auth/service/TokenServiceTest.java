@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -88,17 +89,15 @@ class TokenServiceTest {
     @DisplayName("refresh: 동시 회전 레이스에서 CAS 패배(0행) 시 재사용으로 간주해 family 폐기 후 401")
     void refresh_lostRotationRace_reuseDetected() {
         RefreshToken current = validToken(1L, "fam-1");
-        RefreshToken sibling = validToken(1L, "fam-1");
         given(cacheService.findUserId(anyString())).willReturn(Optional.of(1L));
         given(refreshTokenRepository.findByTokenHash(anyString())).willReturn(Optional.of(current));
         // 스냅샷은 미폐기지만, 조건부 UPDATE 가 0행 → 다른 동시 요청이 먼저 회전을 소비함.
         given(refreshTokenRepository.revokeIfActive(anyString(), any())).willReturn(0);
-        given(refreshTokenRepository.findAllByFamilyIdAndRevokedAtIsNull("fam-1")).willReturn(List.of(sibling));
 
         assertThatThrownBy(() -> tokenService.refresh("raw-refresh"))
                 .isInstanceOf(InvalidRefreshTokenException.class);
 
-        assertThat(sibling.isRevoked()).isTrue();
+        verify(refreshTokenRepository).revokeFamilyIfActive(eq("fam-1"), any());
         verify(refreshTokenRepository, never()).save(any());
         verify(userRepository, never()).findById(any());
     }
@@ -108,15 +107,13 @@ class TokenServiceTest {
     void refresh_reuseDetected_revokesFamily() {
         RefreshToken revoked = validToken(1L, "fam-1");
         revoked.revoke(LocalDateTime.now().minusMinutes(1));
-        RefreshToken sibling = validToken(1L, "fam-1");
         given(cacheService.findUserId(anyString())).willReturn(Optional.of(1L));
         given(refreshTokenRepository.findByTokenHash(anyString())).willReturn(Optional.of(revoked));
-        given(refreshTokenRepository.findAllByFamilyIdAndRevokedAtIsNull("fam-1")).willReturn(List.of(sibling));
 
         assertThatThrownBy(() -> tokenService.refresh("raw-refresh"))
                 .isInstanceOf(InvalidRefreshTokenException.class);
 
-        assertThat(sibling.isRevoked()).isTrue();
+        verify(refreshTokenRepository).revokeFamilyIfActive(eq("fam-1"), any());
         verify(refreshTokenRepository, never()).save(any());
     }
 
@@ -147,11 +144,11 @@ class TokenServiceTest {
         given(refreshTokenRepository.findByTokenHash(anyString())).willReturn(Optional.of(current));
         given(refreshTokenRepository.revokeIfActive(anyString(), any())).willReturn(1);
         given(userRepository.findById(1L)).willReturn(Optional.of(withdrawn));
-        given(refreshTokenRepository.findAllByFamilyIdAndRevokedAtIsNull("fam-1")).willReturn(List.of(current));
 
         assertThatThrownBy(() -> tokenService.refresh("raw-refresh"))
                 .isInstanceOf(InvalidRefreshTokenException.class);
 
+        verify(refreshTokenRepository).revokeFamilyIfActive(eq("fam-1"), any());
         verify(refreshTokenRepository, never()).save(any());
     }
 
@@ -183,42 +180,23 @@ class TokenServiceTest {
     }
 
     @Test
-    @DisplayName("revoke: 로그아웃 시 DB 폐기 + 캐시 삭제, 같은 family 의 남은 토큰도 폐기")
-    void revoke_marksRevokedAndEvicts() {
+    @DisplayName("revoke: 로그아웃 시 제출된 토큰의 캐시를 지우고, 그 family 를 조건부 UPDATE 로 폐기")
+    void revoke_revokesFamilyAndEvicts() {
         RefreshToken current = validToken(1L, "fam-1");
-        RefreshToken sibling = validToken(1L, "fam-1");
         given(refreshTokenRepository.findByTokenHash(anyString())).willReturn(Optional.of(current));
-        given(refreshTokenRepository.findAllByFamilyIdAndRevokedAtIsNull("fam-1")).willReturn(List.of(sibling));
 
         tokenService.revoke("raw-refresh");
 
-        assertThat(current.isRevoked()).isTrue();
-        assertThat(sibling.isRevoked()).isTrue();
-        verify(cacheService, org.mockito.Mockito.atLeastOnce()).evict(anyString());
+        verify(refreshTokenRepository).revokeFamilyIfActive(eq("fam-1"), any());
+        verify(cacheService).evict(anyString());
     }
 
     @Test
-    @DisplayName("revokeSession: 로그인 id(family)로 그 로그인의 리프레시 토큰을 모두 폐기")
-    void revokeSession_revokesFamily() {
-        RefreshToken active = validToken(1L, "fam-9");
-        given(refreshTokenRepository.findAllByFamilyIdAndRevokedAtIsNull("fam-9")).willReturn(List.of(active));
-
+    @DisplayName("revokeSession: 로그인 id(family)와 사용자 id 로 조건부 UPDATE (다른 사용자 토큰은 조건에서 빠진다)")
+    void revokeSession_revokesFamilyOfUser() {
         tokenService.revokeSession("fam-9", 1L);
 
-        assertThat(active.isRevoked()).isTrue();
-        verify(cacheService).evict("hash-fam-9");
-    }
-
-    @Test
-    @DisplayName("revokeSession: family 의 토큰이 다른 사용자 것이면 폐기하지 않는다")
-    void revokeSession_otherUsersFamily_notRevoked() {
-        RefreshToken othersToken = validToken(2L, "fam-9");
-        given(refreshTokenRepository.findAllByFamilyIdAndRevokedAtIsNull("fam-9")).willReturn(List.of(othersToken));
-
-        tokenService.revokeSession("fam-9", 1L);
-
-        assertThat(othersToken.isRevoked()).isFalse();
-        verify(cacheService, never()).evict(anyString());
+        verify(refreshTokenRepository).revokeFamilyOfUserIfActive(eq("fam-9"), eq(1L), any());
     }
 
     @Test
@@ -226,7 +204,15 @@ class TokenServiceTest {
     void revokeSession_blank_noop() {
         tokenService.revokeSession(" ", 1L);
 
-        verify(refreshTokenRepository, never()).findAllByFamilyIdAndRevokedAtIsNull(anyString());
+        verify(refreshTokenRepository, never()).revokeFamilyOfUserIfActive(anyString(), any(), any());
+    }
+
+    @Test
+    @DisplayName("revokeAllForUser: 사용자 단위 조건부 UPDATE")
+    void revokeAllForUser_conditionalUpdate() {
+        tokenService.revokeAllForUser(7L);
+
+        verify(refreshTokenRepository).revokeAllOfUserIfActive(eq(7L), any());
     }
 
     @Test

@@ -112,14 +112,10 @@ public class TokenService {
         return issue(user, token.getFamilyId());
     }
 
-    /** 회원 탈퇴/강제 로그아웃 시 해당 사용자의 모든 리프레시 토큰을 폐기한다(재갱신 차단). */
+    /** 회원 탈퇴/강제 로그아웃 시 해당 사용자의 모든 리프레시 토큰을 폐기한다(재갱신 차단). 조건부 UPDATE 한 번이다. */
     @Transactional
     public void revokeAllForUser(Long userId) {
-        LocalDateTime now = LocalDateTime.now();
-        refreshTokenRepository.findAllByUserIdAndRevokedAtIsNull(userId).forEach(token -> {
-            token.revoke(now);
-            evictCache(token.getTokenHash());
-        });
+        refreshTokenRepository.revokeAllOfUserIfActive(userId, LocalDateTime.now());
     }
 
     /**
@@ -132,10 +128,9 @@ public class TokenService {
         }
         String hash = sha256(rawRefreshToken);
         refreshTokenRepository.findByTokenHash(hash).ifPresent(token -> {
-            LocalDateTime now = LocalDateTime.now();
-            token.revoke(now);
+            // family id 는 바뀌지 않으므로 이 조회로 충분하다. 폐기는 조건부 UPDATE(토큰 자체 포함)로 한다.
             evictCache(hash);
-            revokeFamily(token.getFamilyId(), now);
+            revokeFamily(token.getFamilyId(), LocalDateTime.now());
         });
     }
 
@@ -148,15 +143,8 @@ public class TokenService {
         if (familyId == null || familyId.isBlank() || userId == null) {
             return;
         }
-        LocalDateTime now = LocalDateTime.now();
-        refreshTokenRepository.findAllByFamilyIdAndRevokedAtIsNull(familyId).forEach(token -> {
-            if (!userId.equals(token.getUserId())) {
-                log.warn("로그아웃 요청의 사용자와 리프레시 토큰의 사용자가 달라 폐기하지 않음");
-                return;
-            }
-            token.revoke(now);
-            evictCache(token.getTokenHash());
-        });
+        int revoked = refreshTokenRepository.revokeFamilyOfUserIfActive(familyId, userId, LocalDateTime.now());
+        log.debug("로그아웃: 로그인 id 로 리프레시 토큰 {}개 폐기", revoked);
     }
 
     private TokenPair issue(User user, String familyId) {
@@ -180,11 +168,17 @@ public class TokenService {
         return new TokenPair(accessToken, rawRefreshToken);
     }
 
+    /**
+     * family 의 아직 폐기되지 않은 토큰을 조건부 UPDATE 한 번으로 폐기한다. 조회 후 엔티티별로 폐기하면 트랜잭션의 읽기 스냅샷에 없는
+     * 토큰(다른 트랜잭션이 그 뒤에 커밋한 토큰)을 놓칠 수 있어서다. UPDATE 뒤 영속성 컨텍스트가 비워지므로, 부른 뒤에는 이 트랜잭션에서
+     * 엔티티를 쓰지 않는다(지금 호출부는 모두 바로 예외를 던지거나 끝난다).
+     *
+     * <p>Redis 캐시 항목은 지우지 않고 TTL(리프레시 토큰 수명)에 맡긴다. 캐시는 판정에 쓰지 않고, 지울 해시 목록을 다시 조회하면 같은
+     * 스냅샷 문제가 생긴다.
+     */
     private void revokeFamily(String familyId, LocalDateTime now) {
-        refreshTokenRepository.findAllByFamilyIdAndRevokedAtIsNull(familyId).forEach(t -> {
-            t.revoke(now);
-            evictCache(t.getTokenHash());
-        });
+        int revoked = refreshTokenRepository.revokeFamilyIfActive(familyId, now);
+        log.debug("family 폐기: {}개", revoked);
     }
 
     // ─── Redis 캐시 접근은 best-effort: 장애/서킷 오픈 시 예외를 삼키고 DB 원장을 신뢰한다. ───

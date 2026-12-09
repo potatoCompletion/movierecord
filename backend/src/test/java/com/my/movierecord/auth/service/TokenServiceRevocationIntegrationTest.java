@@ -109,6 +109,45 @@ class TokenServiceRevocationIntegrationTest {
         assertThat(tokensOf(user.getId())).singleElement().matches(RefreshToken::isRevoked);
     }
 
+    @Test
+    @DisplayName("로그인 id 로그아웃은 그 사용자의 토큰만 폐기한다(다른 사용자 id 로는 폐기하지 않는다)")
+    void revokeSession_onlyForSameUser() {
+        TokenPair pair = tokenService.issueTokenPair(user);
+        String familyId = tokensOf(user.getId()).getFirst().getFamilyId();
+
+        tokenService.revokeSession(familyId, user.getId() + 1);
+        assertThat(tokensOf(user.getId())).noneMatch(RefreshToken::isRevoked);
+
+        tokenService.revokeSession(familyId, user.getId());
+        assertThat(tokensOf(user.getId())).allMatch(RefreshToken::isRevoked);
+        assertThatThrownBy(() -> tokenService.refresh(pair.refreshToken()))
+                .isInstanceOf(InvalidRefreshTokenException.class);
+    }
+
+    @Test
+    @DisplayName("회원 탈퇴 등 사용자 단위 폐기는 그 사용자의 모든 로그인 토큰을 폐기한다")
+    void revokeAllForUser_revokesEveryFamily() {
+        tokenService.issueTokenPair(user);
+        tokenService.issueTokenPair(user);
+
+        tokenService.revokeAllForUser(user.getId());
+
+        assertThat(tokensOf(user.getId())).hasSize(2).allMatch(RefreshToken::isRevoked);
+    }
+
+    @Test
+    @DisplayName("로그아웃(리프레시 토큰)은 같은 family 의 최신 토큰까지 폐기한다")
+    void revoke_revokesWholeFamily() {
+        TokenPair first = tokenService.issueTokenPair(user);
+        TokenPair second = tokenService.refresh(first.refreshToken());
+
+        tokenService.revoke(first.refreshToken());
+
+        assertThat(tokensOf(user.getId())).hasSize(2).allMatch(RefreshToken::isRevoked);
+        assertThatThrownBy(() -> tokenService.refresh(second.refreshToken()))
+                .isInstanceOf(InvalidRefreshTokenException.class);
+    }
+
     private List<RefreshToken> tokensOf(Long userId) {
         return refreshTokenRepository.findAll().stream().filter(t -> t.getUserId().equals(userId)).toList();
     }
