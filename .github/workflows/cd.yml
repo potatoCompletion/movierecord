@@ -117,12 +117,23 @@ jobs:
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
 
-      # 레지스트리 안에서 태그만 복사한다(다시 빌드하지 않는다).
+      # 레지스트리 안에서 태그만 복사한다(다시 빌드하지 않는다). 일시적인 레지스트리 오류로 한쪽만 옮겨지지 않도록
+      # 각 태그를 최대 3번 시도한다. 배포 자체는 SHA 태그를 쓰므로 :latest 와 무관하다.
       - name: Tag latest
         if: steps.freshness.outputs.latest == 'true'
         run: |
-          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$HEAD_SHA"
-          docker buildx imagetools create --tag "$WEB_IMAGE:latest" "$WEB_IMAGE:$HEAD_SHA"
+          for image in "$IMAGE" "$WEB_IMAGE"; do
+            for attempt in 1 2 3; do
+              if docker buildx imagetools create --tag "$image:latest" "$image:$HEAD_SHA"; then
+                break
+              fi
+              if [[ "$attempt" == 3 ]]; then
+                echo "::error::failed to move $image:latest to $HEAD_SHA after 3 attempts"
+                exit 1
+              fi
+              sleep 5
+            done
+          done
 
   deploy:
     needs: build-push
