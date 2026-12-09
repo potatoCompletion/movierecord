@@ -7,6 +7,8 @@ import java.io.StringWriter;
 import java.net.URI;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
@@ -68,6 +70,45 @@ class UrlQueryRedactorTest {
                 .isEqualTo("foo_http://api.example.test/x");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "503.http://api.example.test/p?key=",
+            "x:-http://api.example.test/p?key=",
+            "+http://api.example.test/p?key=",
+            "1http://api.example.test/p?key=",
+            "status=503,http://api.example.test/p?key=",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa://api.example.test/p?key=",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.http://api.example.test/p?key=",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1http://api.example.test/p?key=",
+            "http://api.example.test/p/://x?key=",
+            "http://api.example.test/p/1://x?key=",
+            "http://api.example.test/p/x?a=1#://y?key=",
+            "://api.example.test/p?key=",
+    })
+    void stripQueries는_URL_앞뒤_경계가_특이해도_쿼리_값을_지운다(String prefix) {
+        String text = "failed for " + prefix + SECRET + "&t=1 end";
+
+        assertThat(UrlQueryRedactor.stripQueries(text))
+                .doesNotContain(SECRET)
+                .startsWith("failed for ")
+                .endsWith(" end");
+    }
+
+    @Test
+    void stripQueries는_경계가_특이한_URL도_host와_path는_남긴다() {
+        assertThat(UrlQueryRedactor.stripQueries("503.http://api.example.test/p?key=" + SECRET))
+                .isEqualTo("503.http://api.example.test/p");
+        assertThat(UrlQueryRedactor.stripQueries("http://api.example.test/p/1://x?key=" + SECRET))
+                .isEqualTo("http://api.example.test/p/1://x");
+    }
+
+    @Test
+    void 형식이_깨진_사용자_정보는_일부가_남을_수_있다() {
+        // 비밀번호에 인코딩되지 않은 ? 가 있으면 그 앞까지가 host 로 보인다(Javadoc 의 한계).
+        assertThat(UrlQueryRedactor.stripQueries("http://user:pa?ss@api.example.test/p"))
+                .isEqualTo("http://user:pa");
+    }
+
     @Test
     void stripQueries는_path_안의_다른_URL_뒤_쿼리도_지운다() {
         assertThat(UrlQueryRedactor.stripQueries("http://a.example.test/r/http://b.example.test/y?k=" + SECRET))
@@ -120,6 +161,26 @@ class UrlQueryRedactorTest {
         String stripped = assertTimeout(LINEAR_TIME_LIMIT, () -> UrlQueryRedactor.stripWithoutLimit(input));
 
         assertThat(stripped).endsWith("/p").doesNotContain(SECRET);
+    }
+
+    @Test
+    void 패턴은_scheme_없는_구분자가_반복되는_긴_입력에서도_선형으로_끝난다() {
+        String input = "://".repeat(LONG_INPUT_LENGTH / 3);
+
+        String stripped = assertTimeout(LINEAR_TIME_LIMIT, () -> UrlQueryRedactor.stripWithoutLimit(input));
+
+        assertThat(stripped).isEqualTo(input);
+    }
+
+    @Test
+    void 패턴은_숫자와_영문자가_번갈아_나오는_긴_입력에서도_선형으로_끝난다() {
+        String bare = "1a".repeat(LONG_INPUT_LENGTH / 2);
+        String inUrl = "http://h/" + "1a".repeat(LONG_INPUT_LENGTH / 2) + "?k=" + SECRET;
+
+        assertThat(assertTimeout(LINEAR_TIME_LIMIT, () -> UrlQueryRedactor.stripWithoutLimit(bare)))
+                .isEqualTo(bare);
+        assertThat(assertTimeout(LINEAR_TIME_LIMIT, () -> UrlQueryRedactor.stripWithoutLimit(inUrl)))
+                .doesNotContain(SECRET);
     }
 
     @Test

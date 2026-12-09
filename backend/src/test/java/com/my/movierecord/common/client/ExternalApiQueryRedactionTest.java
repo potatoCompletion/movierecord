@@ -79,6 +79,9 @@ class ExternalApiQueryRedactionTest {
 
         assertThat(logger.isInfoEnabled()).isTrue();
         assertThat(logger.isDebugEnabled()).isFalse();
+        // JUL 쪽에서도 FINE(요청 줄·헤더)을 만들지 않아야 한다.
+        assertThat(java.util.logging.Logger.getLogger("sun.net.www.protocol.http.HttpURLConnection")
+                .isLoggable(java.util.logging.Level.FINE)).isFalse();
     }
 
     @ParameterizedTest
