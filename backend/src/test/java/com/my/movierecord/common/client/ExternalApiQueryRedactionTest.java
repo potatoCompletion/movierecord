@@ -73,6 +73,14 @@ class ExternalApiQueryRedactionTest {
         circuitBreakerRegistry.circuitBreaker("omdbApi").reset();
     }
 
+    @Test
+    void JDK_HTTP_클라이언트_로거는_DEBUG를_찍지_않는다() {
+        org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger("sun.net.www.protocol.http.HttpURLConnection");
+
+        assertThat(logger.isInfoEnabled()).isTrue();
+        assertThat(logger.isDebugEnabled()).isFalse();
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {400, 401, 404, 429, 500, 503})
     void OMDb_HTTP_오류는_fallback_로그에_쿼리_값을_남기지_않는다(int status, CapturedOutput output) {
