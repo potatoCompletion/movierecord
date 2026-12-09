@@ -1,10 +1,16 @@
 package com.my.movierecord.common.exception;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Controller;
 import org.springframework.test.web.servlet.MockMvc;
@@ -16,6 +22,7 @@ import org.springframework.web.client.ResourceAccessException;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON;
 import static org.springframework.http.MediaType.TEXT_PLAIN;
@@ -79,6 +86,50 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(get("/boom/api-client/" + upstreamStatus))
                 .andExpect(status().isBadGateway())
                 .andExpect(view().name("error/502"));
+    }
+
+    /** 키·권한 문제(401·403)만 운영자가 고쳐야 하는 ERROR 이고, 그 밖의 4xx·쓸 수 없는 응답은 WARN 이다. 응답은 모두 502. */
+    @ParameterizedTest
+    @CsvSource({"401, ERROR", "403, ERROR", "400, WARN", "422, WARN"})
+    void 외부API_4xx_로그_수준은_키_권한_문제만_ERROR(int upstreamStatus, String expectedLevel) throws Exception {
+        ListAppender<ILoggingEvent> appender = attachAppender();
+        try {
+            mockMvc.perform(get("/boom/api-client/" + upstreamStatus)).andExpect(status().isBadGateway());
+        } finally {
+            detachAppender(appender);
+        }
+
+        assertThat(appender.list).singleElement()
+                .extracting(event -> event.getLevel().toString())
+                .isEqualTo(expectedLevel);
+    }
+
+    @Test
+    void 외부API_쓸수없는_응답은_WARN_로그() throws Exception {
+        ListAppender<ILoggingEvent> appender = attachAppender();
+        try {
+            mockMvc.perform(get("/boom/api-invalid")).andExpect(status().isBadGateway());
+        } finally {
+            detachAppender(appender);
+        }
+
+        assertThat(appender.list).singleElement().extracting(ILoggingEvent::getLevel).isEqualTo(Level.WARN);
+    }
+
+    private static ListAppender<ILoggingEvent> attachAppender() {
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        handlerLogger().addAppender(appender);
+        return appender;
+    }
+
+    private static void detachAppender(ListAppender<ILoggingEvent> appender) {
+        handlerLogger().detachAppender(appender);
+        appender.stop();
+    }
+
+    private static Logger handlerLogger() {
+        return (Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class);
     }
 
     @Test

@@ -94,7 +94,7 @@ public class GlobalExceptionHandler {
     /**
      * 재시도해도 같은 외부 API 4xx 또는 쓸 수 없는 응답(상태 없음). {@code ApiExceptionHandler}와 같은 규칙이다:
      * 외부 API의 404만 "대상 없음"(404)이고, 그 밖(401·403, 필수 값이 빠진 응답 등)은 우리 쪽 키·권한·요청이나 업스트림
-     * 문제라 502(외부 서비스 오류 화면)로 응답한다.
+     * 문제라 502(외부 서비스 오류 화면)로 응답한다. 로그는 키·권한 문제(401·403)만 ERROR, 그 밖은 WARN 이다.
      *
      * <p>예외 메시지에는 요청 URI가 들어 있어 외부 API에 따라 쿼리의 키가 섞일 수 있다. 로그에는 API 이름과 상태만 남긴다.
      */
@@ -106,10 +106,20 @@ public class GlobalExceptionHandler {
             log.warn("404 Not Found at {}: {} API returned HTTP 404", request.getRequestURI(), ex.getApiName());
             return renderNotFound(request, response);
         }
-        log.error("502 Bad Gateway at {}: {} API returned {}", request.getRequestURI(), ex.getApiName(),
-                upstreamStatus == null ? "an invalid response" : "HTTP " + upstreamStatus);
+        String upstream = upstreamStatus == null ? "an invalid response" : "HTTP " + upstreamStatus;
+        if (isCredentialProblem(upstreamStatus)) {
+            // 401·403 은 우리 쪽 API 키·권한 문제라 운영자가 고쳐야 한다.
+            log.error("502 Bad Gateway at {}: {} API returned {}", request.getRequestURI(), ex.getApiName(), upstream);
+        } else {
+            log.warn("502 Bad Gateway at {}: {} API returned {}", request.getRequestURI(), ex.getApiName(), upstream);
+        }
         return render(request, response, HttpStatus.BAD_GATEWAY, VIEW_502,
                 "외부 서비스에서 정보를 가져오지 못했습니다. 잠시 후 다시 시도해주세요.");
+    }
+
+    private static boolean isCredentialProblem(Integer upstreamStatus) {
+        return upstreamStatus != null
+                && (upstreamStatus == HttpStatus.UNAUTHORIZED.value() || upstreamStatus == HttpStatus.FORBIDDEN.value());
     }
 
     private ModelAndView renderNotFound(HttpServletRequest request, HttpServletResponse response)
