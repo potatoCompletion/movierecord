@@ -6,7 +6,6 @@ import com.my.movierecord.auth.enums.UserStatus;
 import com.my.movierecord.auth.repository.RefreshTokenRepository;
 import com.my.movierecord.auth.repository.UserRepository;
 import com.my.movierecord.auth.security.CookieUtil;
-import com.my.movierecord.auth.service.RefreshTokenCacheService;
 import com.my.movierecord.config.OAuth2RedirectProperties;
 import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
@@ -26,7 +25,6 @@ import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -40,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * 전체 컨텍스트(실제 {@code AuthenticationManager}, {@code TokenService}, DB)로 인증 API와 서버 렌더링 화면이 함께
- * 동작하는지 검증한다. Redis 캐시만 목으로 바꾼다(DB 원장이 기준이므로 동작은 같다).
+ * 동작하는지 검증한다.
  *
  * <p>CSRF 토큰은 실제 경로로 얻는다: API 는 {@code XSRF-TOKEN} 쿠키 값을 헤더로, 서버 렌더링 폼은 Thymeleaf 가 그린
  * {@code _csrf} 숨은 필드 값을 파라미터로 보낸다({@code csrf.spa()}가 둘 다 받아야 한다). 로그인·회원가입 화면은 SPA 로
@@ -74,8 +72,6 @@ class AuthApiIntegrationTest {
     @Autowired
     OAuth2RedirectProperties oauth2Redirects;
 
-    @MockitoBean
-    RefreshTokenCacheService refreshTokenCacheService;
 
     private final List<Long> createdUserIds = new ArrayList<>();
 

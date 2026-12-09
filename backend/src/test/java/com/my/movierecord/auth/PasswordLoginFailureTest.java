@@ -69,7 +69,7 @@ class PasswordLoginFailureTest {
     @MockitoSpyBean
     PasswordEncoder passwordEncoder;
 
-    /** 로그인 성공 핸들러가 Redis 를 건드리지 않도록 토큰 발급만 대체한다. */
+    /** 이 테스트는 로그인 실패 경로만 보므로 토큰 발급은 고정값으로 대체한다. */
     @MockitoBean
     TokenService tokenService;
 

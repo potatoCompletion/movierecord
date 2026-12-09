@@ -11,10 +11,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.util.ArrayList;
@@ -26,31 +22,15 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.mock;
 
 /**
  * 리프레시 토큰 회전의 one-time-use 보장을 실제 동시성으로 검증한다(H1 TOCTOU 레이스 회귀 방지).
  * 동일 유효 리프레시 토큰으로 두 요청이 동시에 들어와도 정확히 하나만 회전에 성공하고,
  * 나머지는 재사용으로 간주되어 실패해야 한다.
- *
- * <p>Redis는 no-op 목으로 대체해 캐시 접근이 테스트에 개입하지 않도록 한다(원장은 DB).
  */
-@SpringBootTest(properties = "spring.main.allow-bean-definition-overriding=true")
+@SpringBootTest
 @ActiveProfiles("test")
 class TokenServiceConcurrencyTest {
-
-    @TestConfiguration
-    static class NoOpRedisConfig {
-        @Bean
-        StringRedisTemplate stringRedisTemplate() {
-            StringRedisTemplate template = mock(StringRedisTemplate.class);
-            @SuppressWarnings("unchecked")
-            ValueOperations<String, String> valueOps = mock(ValueOperations.class);
-            given(template.opsForValue()).willReturn(valueOps); // get→null(캐시 미스), set→no-op
-            return template;
-        }
-    }
 
     @Autowired
     TokenService tokenService;

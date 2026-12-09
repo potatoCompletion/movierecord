@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.charset.StandardCharsets;
@@ -42,8 +41,6 @@ class TokenServiceRevocationIntegrationTest {
     @Autowired
     RefreshTokenRepository refreshTokenRepository;
 
-    @MockitoBean
-    RefreshTokenCacheService refreshTokenCacheService;
 
     private User user;
 

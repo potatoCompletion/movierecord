@@ -21,14 +21,12 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Base64;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
  * 액세스/리프레시 토큰 발급·회전·폐기.
  *
- * <p>리프레시 토큰은 원문이 아니라 SHA-256 해시로 DB에 저장(원장)하고, Redis에는 조회 캐시로
- * write-through 한다(best-effort). 회전 시 이전 토큰을 폐기(rotation)하고, 이미 폐기된 토큰이
+ * <p>리프레시 토큰은 원문이 아니라 SHA-256 해시로 DB에 저장하고 DB 만으로 판정한다. 회전 시 이전 토큰을 폐기(rotation)하고, 이미 폐기된 토큰이
  * 다시 제출되면 같은 family 전체를 폐기한다(재사용 탐지). 매 회전마다 사용자 상태를 DB에서 재확인한다.
  */
 @Service
@@ -40,18 +38,15 @@ public class TokenService {
 
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
-    private final RefreshTokenCacheService cacheService;
     private final JwtProvider jwtProvider;
     private final Duration refreshTtl;
 
     public TokenService(UserRepository userRepository,
                         RefreshTokenRepository refreshTokenRepository,
-                        RefreshTokenCacheService cacheService,
                         JwtProvider jwtProvider,
                         @Value("${app.jwt.refresh-token-ttl-seconds:1209600}") long refreshTtlSeconds) {
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
-        this.cacheService = cacheService;
         this.jwtProvider = jwtProvider;
         this.refreshTtl = Duration.ofSeconds(refreshTtlSeconds);
     }
@@ -70,10 +65,6 @@ public class TokenService {
     public TokenPair refresh(String rawRefreshToken) {
         String hash = sha256(rawRefreshToken);
 
-        // Redis 우선 조회(서킷브레이커 보호). 장애/서킷 오픈 시 예외를 삼키고 DB 원장으로 폴백한다.
-        boolean cacheHit = lookupCache(hash).isPresent();
-        log.debug("리프레시 캐시 {} (hash 앞 8자리={})", cacheHit ? "HIT" : "MISS/폴백", hash.substring(0, 8));
-
         RefreshToken token = refreshTokenRepository.findByTokenHash(hash)
                 .orElseThrow(() -> new InvalidRefreshTokenException("Unknown refresh token"));
 
@@ -86,7 +77,6 @@ public class TokenService {
         }
         if (token.isExpired(now)) {
             token.revoke(now);
-            evictCache(hash);
             throw new ExpiredRefreshTokenException("Refresh token expired");
         }
 
@@ -99,8 +89,6 @@ public class TokenService {
             revokeFamily(token.getFamilyId(), now);
             throw new InvalidRefreshTokenException("Refresh token reuse detected");
         }
-        evictCache(hash);
-
         User user = userRepository.findById(token.getUserId())
                 .orElseThrow(() -> new InvalidRefreshTokenException("User not found for refresh token"));
         if (user.getStatus() != UserStatus.ACTIVE) {
@@ -129,7 +117,6 @@ public class TokenService {
         String hash = sha256(rawRefreshToken);
         refreshTokenRepository.findByTokenHash(hash).ifPresent(token -> {
             // family id 는 바뀌지 않으므로 이 조회로 충분하다. 폐기는 조건부 UPDATE(토큰 자체 포함)로 한다.
-            evictCache(hash);
             revokeFamily(token.getFamilyId(), LocalDateTime.now());
         });
     }
@@ -163,7 +150,6 @@ public class TokenService {
                 .expiresAt(now.plus(refreshTtl))
                 .build();
         refreshTokenRepository.save(entity);
-        putCache(hash, user.getId());
 
         return new TokenPair(accessToken, rawRefreshToken);
     }
@@ -172,40 +158,10 @@ public class TokenService {
      * family 의 아직 폐기되지 않은 토큰을 조건부 UPDATE 한 번으로 폐기한다. 조회 후 엔티티별로 폐기하면 트랜잭션의 읽기 스냅샷에 없는
      * 토큰(다른 트랜잭션이 그 뒤에 커밋한 토큰)을 놓칠 수 있어서다. UPDATE 뒤 영속성 컨텍스트가 비워지므로, 부른 뒤에는 이 트랜잭션에서
      * 엔티티를 쓰지 않는다(지금 호출부는 모두 바로 예외를 던지거나 끝난다).
-     *
-     * <p>Redis 캐시 항목은 지우지 않고 TTL(리프레시 토큰 수명)에 맡긴다. 캐시는 판정에 쓰지 않고, 지울 해시 목록을 다시 조회하면 같은
-     * 스냅샷 문제가 생긴다.
      */
     private void revokeFamily(String familyId, LocalDateTime now) {
         int revoked = refreshTokenRepository.revokeFamilyIfActive(familyId, now);
         log.debug("family 폐기: {}개", revoked);
-    }
-
-    // ─── Redis 캐시 접근은 best-effort: 장애/서킷 오픈 시 예외를 삼키고 DB 원장을 신뢰한다. ───
-
-    private Optional<Long> lookupCache(String hash) {
-        try {
-            return cacheService.findUserId(hash);
-        } catch (Exception e) {
-            log.warn("Redis 리프레시 캐시 조회 실패 → DB 폴백: {}", e.toString());
-            return Optional.empty();
-        }
-    }
-
-    private void putCache(String hash, Long userId) {
-        try {
-            cacheService.put(hash, userId, refreshTtl);
-        } catch (Exception e) {
-            log.warn("Redis 리프레시 캐시 쓰기 실패(무시, DB 원장 유지): {}", e.toString());
-        }
-    }
-
-    private void evictCache(String hash) {
-        try {
-            cacheService.evict(hash);
-        } catch (Exception e) {
-            log.warn("Redis 리프레시 캐시 삭제 실패(무시): {}", e.toString());
-        }
     }
 
     private static String generateRawRefreshToken() {
