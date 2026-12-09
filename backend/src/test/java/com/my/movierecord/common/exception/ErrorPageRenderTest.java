@@ -24,8 +24,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 외부 서비스 오류 화면(502·503)을 실제 템플릿으로 그린다. "새로고침"은 스크립트 URL 이 아니라 같은 주소(빈 href: 경로와 쿼리
- * 그대로)로 가는 일반 링크다.
+ * 오류 화면(404·500·502·503)을 실제 템플릿으로 그린다. 버튼은 스크립트 URL 이 아닌 일반 링크다. "새로고침"은 같은 주소
+ * (빈 href: 경로와 쿼리 그대로)로 간다.
  */
 @WebMvcTest(ContentDetailController.class)
 @Import({SecurityConfig.class, SecurityTestConfig.class})
@@ -77,6 +77,29 @@ class ErrorPageRenderTest {
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(html).contains("503", "<a class=\"btn btn-secondary\" href=\"\">새로고침</a>")
+                .doesNotContain("javascript:");
+    }
+
+    @Test
+    void 서버_오류_500_화면의_새로고침은_같은_주소로_가는_일반_링크다() throws Exception {
+        given(tmdbClient.getMovieDetail(1L)).willThrow(new IllegalStateException("boom"));
+
+        String html = mockMvc.perform(get("/movie/1"))
+                .andExpect(status().isInternalServerError())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("500", "<a class=\"btn btn-secondary\" href=\"\">새로고침</a>")
+                .doesNotContain("javascript:");
+    }
+
+    /** 이전 페이지(history.back)는 바로 열었거나 다른 사이트에서 왔을 때 아무 일도 없거나 사이트를 떠나므로 홈 링크를 둔다. */
+    @Test
+    void 없는_화면_404_의_보조_버튼은_홈으로_가는_일반_링크다() throws Exception {
+        String html = mockMvc.perform(get("/movie/0"))
+                .andExpect(status().isNotFound())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("404", "<a class=\"btn btn-secondary\" href=\"/\">홈으로</a>")
                 .doesNotContain("javascript:");
     }
 }
