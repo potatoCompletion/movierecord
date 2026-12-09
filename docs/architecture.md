@@ -56,7 +56,7 @@ Nginx가 80포트의 모든 요청을 443으로 301 리다이렉트하고, Let's
 ```nginx
 # HTTP → HTTPS 리다이렉트
 location / {
-    return 301 https://$host$request_uri;
+    return 301 https://$app_forwarded_host$request_uri;   # 알려진 두 도메인만 그대로, 그 밖의 Host 는 mu-ra-bel.com
 }
 ```
 

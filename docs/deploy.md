@@ -137,7 +137,7 @@ compose가 앱 이미지는 `backend/`, 웹 이미지는 `frontend/`를 빌드 �
 |------|------|
 | `/person/*` | SPA `index.html`(이미지 안 정적 파일, `Cache-Control: no-cache`) |
 | `/spa-assets/*` | 빌드 자산(해시 파일명, 1년 `immutable` 캐시, JS·CSS gzip) |
-| 그 밖의 모든 경로(`/api/` 포함) | 지금처럼 Spring(app:8080)으로 프록시. 로그인·회원가입 POST 레이트리밋도 그대로. 서버 렌더링 화면의 정적 파일(`/css`, `/js`, `/images`)은 Spring이 10분 캐시 + `Last-Modified` 재검증으로 내준다 |
+| 그 밖의 모든 경로(`/api/` 포함) | 지금처럼 Spring(app:8080)으로 프록시. 로그인·회원가입 POST 레이트리밋도 그대로. 서버 렌더링 화면의 정적 파일(`static/` 아래 모든 파일)은 Spring이 `no-cache, private` + `Last-Modified` 재검증으로 내준다 |
 
 nginx가 직접 주는 SPA 응답에는 [`nginx/snippets/spa-security-headers.conf`](../nginx/snippets/spa-security-headers.conf)의 보안 헤더가 붙습니다. Spring Security가 HTML 응답에 붙이는 것과 같은 값(`X-Content-Type-Options`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection: 0`, HSTS)에 `Referrer-Policy`와 CSP를 더했습니다. 자세한 규칙은 [frontend/README.md](../frontend/README.md#nginx-전환-체크리스트-적용됨)에 있습니다.
 
@@ -145,6 +145,8 @@ nginx가 직접 주는 SPA 응답에는 [`nginx/snippets/spa-security-headers.co
 
 | 헤더 | 값 |
 |------|----|
+| `Host` | 요청의 Host 그대로 |
+| `X-Real-IP` | nginx가 본 클라이언트 주소(`$remote_addr`) |
 | `X-Forwarded-Proto` | `$scheme`(https) |
 | `X-Forwarded-Host` | `www.mu-ra-bel.com`이면 그대로, 그 밖의 Host(IP 직접 접속 등)는 `mu-ra-bel.com` |
 | `X-Forwarded-For` | nginx가 본 클라이언트 주소 하나(`$remote_addr`). 클라이언트가 보낸 목록을 이어 붙이지 않는다 |
@@ -152,7 +154,9 @@ nginx가 직접 주는 SPA 응답에는 [`nginx/snippets/spa-security-headers.co
 
 nginx가 맨 앞에서 TLS를 종단한다는 전제입니다. 앞에 로드밸런서나 CDN을 두면 `X-Forwarded-For`·`X-Forwarded-Proto`를 다시 정해야 합니다.
 
-**Spring이 내주는 정적 파일의 캐시**: 서버 렌더링 화면의 `static/` 파일(`/css`, `/js`, `/images`)은 `Cache-Control: max-age=600`과 `Last-Modified`로 나갑니다(`spring.web.resources.cache.cachecontrol.max-age=10m`). 파일명에 해시가 없어 배포 직후 새 파일이 보여야 하므로 짧게 두고, 그 뒤에는 재검증해 바뀌지 않았으면 304로 본문을 다시 받지 않습니다. 이 값은 리소스 핸들러가 파일을 내준 응답에만 붙고, Spring Security는 응답에 `Cache-Control`이 이미 있으면 기본값(`no-store`)을 덧씌우지 않습니다. 404·리다이렉트·HTML·API 응답은 지금처럼 `no-store`입니다. nginx에서 경로별로 헤더를 바꾸지 않은 것은 그 경로의 404·리다이렉트 응답까지 `no-store`를 잃기 때문입니다. `local` 프로필은 개발 중 바로 반영되게 `no-store`로 덮습니다.
+**nginx가 직접 만드는 리다이렉트**: 443 server는 `absolute_redirect off`라 끝 `/` 301, 예전 폼 POST의 303 같은 리다이렉트의 `Location`이 상대 경로(`/auth/login` 등)입니다. 80 → 443 리다이렉트는 `X-Forwarded-Host`와 같은 `$app_forwarded_host`(두 도메인만 그대로, 그 밖은 `mu-ra-bel.com`)로 만들고, ACME 확인 경로(`/.well-known/acme-challenge/`)는 리다이렉트하지 않습니다. 웹 스모크가 임의 Host를 보내도 `Location`에 그 Host가 나오지 않는지 확인합니다.
+
+**Spring이 내주는 정적 파일의 캐시**: 서버 렌더링 화면의 정적 파일(`static/` 아래 모든 파일, 지금은 `/css`, `/js`, `/images`)은 `Cache-Control: no-cache, private`와 `Last-Modified`로 나갑니다(`spring.web.resources.cache.cachecontrol.no-cache=true`, `cache-private=true`). 파일명에 해시가 없으므로 브라우저는 저장하되 쓸 때마다 재검증하고, 바뀌지 않았으면 304로 본문을 다시 받지 않습니다. 그래서 배포 직후에도 새 HTML과 예전 CSS·JS가 섞이지 않습니다. 정적 응답에도 쿠키(`XSRF-TOKEN`)가 실릴 수 있어 공유 캐시에는 두지 않습니다(`private`). 이 값은 리소스 핸들러가 파일을 내준 응답에만 붙고, Spring Security는 응답에 `Cache-Control`이 이미 있으면 기본값(`no-store`)을 덧씌우지 않습니다. 404·리다이렉트·HTML·API 응답은 지금처럼 `no-store`입니다. nginx에서 경로별로 헤더를 바꾸지 않은 것은 그 경로의 404·리다이렉트 응답까지 `no-store`를 잃기 때문입니다. `local` 프로필은 개발 중 바로 반영되게 `no-store`로 덮습니다(`no-store, private`).
 
 **운영 설정은 이미지에 굽지 않고 마운트합니다.** `docker-compose.yml`이 `nginx/default.conf`와 `nginx/snippets/`를 서버 저장소에서 마운트합니다(certbot webroot·인증서 마운트도 그대로입니다). 이유는 다음과 같습니다.
 
@@ -169,7 +173,9 @@ nginx 서비스의 이미지 태그(`${IMAGE_TAG}`)가 커밋마다 바뀌므로
 curl -sI https://<도메인>/person/<인물 ID>        # 200, content-type text/html, CSP·X-Frame-Options 등 보안 헤더, cache-control: no-cache
 curl -sI https://<도메인>/spa-assets/<파일명>     # cache-control: public, max-age=31536000, immutable
 curl -sI https://<도메인>/                         # Spring 응답(지금과 같음)
-curl -sI https://<도메인>/css/style.css           # cache-control: max-age=600, last-modified
+curl -sI https://<도메인>/css/style.css           # cache-control: no-cache, private, last-modified
+curl -sI -H "If-Modified-Since: $(curl -sI https://<도메인>/css/style.css | sed -n 's/^[Ll]ast-[Mm]odified: //p' | tr -d '\r')" https://<도메인>/css/style.css   # 304
+curl -sI http://<도메인>/records                  # 301, location: https://<도메인>/records
 docker logs movierecord-nginx 2>&1 | grep -E 'emerg|alert|crit'   # 출력이 없어야 한다
 ```
 
