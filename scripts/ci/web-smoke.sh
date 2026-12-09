@@ -183,26 +183,35 @@ codes="$(post_codes /api/auth/refresh 14)"
 codes="$(post_codes /api/auth/refresh 14 "${refresh_cookie[@]}")"
 [[ "$codes" == 200* ]] || fail "POST /api/auth/refresh with cookie: first status not 200 ($codes)"
 [[ "$codes" == *429* ]] || fail "POST /api/auth/refresh with cookie: no 429 within 14 requests ($codes)"
-# 회전 존이 소진된 뒤에도 쿠키 없는 회전은 통과한다(같은 IP 의 비로그인 방문자가 로그인 사용자 한도를 쓰지 않는다는 것의 반대쪽).
-fetch /api/auth/refresh anonymous_refresh POST
-expect_status anonymous_refresh 200
-# 값이 빈 리프레시 쿠키는 세지 않는다.
-fetch /api/auth/refresh empty_cookie_refresh POST -b 'REFRESH_TOKEN='
-expect_status empty_cookie_refresh 200
-# 쿠키 이름은 대소문자 구분 없이 센다. 빈 값의 다른 대소문자 쿠키를 앞에 두어도, 소문자 이름만 보내도 소진된 존에 걸린다.
-fetch /api/auth/refresh mixed_case_refresh POST -b 'refresh_token=; REFRESH_TOKEN=web-smoke'
-expect_status mixed_case_refresh 429
-fetch /api/auth/refresh lower_case_refresh POST -b 'refresh_token=web-smoke'
-expect_status lower_case_refresh 429
+# 아래 단언은 존이 얼마나 비었는지(시간)에 기대지 않는다. 세지 않는 요청은 몇 번을 보내도 429 가 없고,
+# 세는 요청은 존이 비어 있어도 14회 안에 반드시 429 가 난다(burst 10 + 분당 30).
+# 회전 존이 소진된 뒤에도 쿠키 없는 회전과 값이 빈 리프레시 쿠키는 세지 않는다.
+codes="$(post_codes /api/auth/refresh 14)"
+[[ "$codes" != *429* ]] || fail "POST /api/auth/refresh without cookie after limit: must not be rate limited ($codes)"
+codes="$(post_codes /api/auth/refresh 14 -b 'REFRESH_TOKEN=')"
+[[ "$codes" != *429* ]] || fail "POST /api/auth/refresh with empty cookie: must not be counted ($codes)"
+# 쿠키 이름은 대소문자 구분 없이 센다. 빈 값의 다른 대소문자 쿠키를 앞에 두어도, 소문자 이름만 보내도 센다.
+codes="$(post_codes /api/auth/refresh 14 -b 'refresh_token=; REFRESH_TOKEN=web-smoke')"
+[[ "$codes" == *429* ]] || fail "POST /api/auth/refresh with mixed-case cookies: must be counted ($codes)"
+codes="$(post_codes /api/auth/refresh 14 -b 'refresh_token=web-smoke')"
+[[ "$codes" == *429* ]] || fail "POST /api/auth/refresh with lower-case cookie name: must be counted ($codes)"
 
 # 6) API 경로의 429 는 Problem JSON(code RATE_LIMITED). instance 는 요청 URI 를 반사하지 않고 정해진 값이다.
-fetch /api/auth/login limited_api POST
+# 앞 단계가 길어 auth_post 존도 조금씩 비었을 수 있으므로, 429 가 날 때까지(최대 8회) 보낸 뒤 그 응답을 본다.
+for _ in $(seq 1 8); do
+    fetch /api/auth/login limited_api POST
+    [[ "$(cat "$work/limited_api.status")" == 429 ]] && break
+done
 expect_status limited_api 429
 expect_header limited_api '^content-type: application/problem+json'
 expect_body limited_api '"code":"RATE_LIMITED"'
 expect_body limited_api '"status":429'
 expect_body limited_api '"instance":"/api/auth/login"'
-fetch /api/auth/refresh limited_refresh POST "${refresh_cookie[@]}"
+# 회전 존은 초당 0.5 씩 비므로, 429 가 날 때까지(최대 14회) 보낸 뒤 그 응답을 본다.
+for _ in $(seq 1 14); do
+    fetch /api/auth/refresh limited_refresh POST "${refresh_cookie[@]}"
+    [[ "$(cat "$work/limited_refresh.status")" == 429 ]] && break
+done
 expect_status limited_refresh 429
 expect_body limited_refresh '"instance":"/api/auth/refresh"'
 # 폼 로그인 경로(/login)는 없앴으므로 auth_post 존이 소진돼도 제한받지 않고 Spring 으로 간다.
