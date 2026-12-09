@@ -61,7 +61,12 @@ public class TokenService {
         return issue(user, UUID.randomUUID().toString());
     }
 
-    @Transactional
+    /**
+     * 회전. 실패 경로(재사용·동시 회전 패배·비활성 사용자 → family 폐기, 만료 → 그 토큰 폐기)는 폐기한 뒤 예외를 던진다. 이 폐기는
+     * 오류 응답과 함께 확정돼야 하므로 두 예외로는 롤백하지 않는다({@code noRollbackFor}). 새 토큰 발급은 예외를 던지지 않는 성공
+     * 경로에서만 하므로, 예외 경로에서 커밋되는 변경은 폐기뿐이다. 그 밖의 예외(DB 오류 등)는 그대로 롤백한다.
+     */
+    @Transactional(noRollbackFor = {InvalidRefreshTokenException.class, ExpiredRefreshTokenException.class})
     public TokenPair refresh(String rawRefreshToken) {
         String hash = sha256(rawRefreshToken);
 

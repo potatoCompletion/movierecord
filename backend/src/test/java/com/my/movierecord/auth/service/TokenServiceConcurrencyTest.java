@@ -117,5 +117,7 @@ class TokenServiceConcurrencyTest {
         assertThat(reuseFailures).as("나머지 하나는 재사용으로 실패해야 한다").isEqualTo(1);
         // 초기 토큰 1 + 승자가 발급한 신규 토큰 1 = 2. 패자는 신규 토큰을 만들지 않는다.
         assertThat(refreshTokenRepository.count()).isEqualTo(2);
+        // 패자의 재사용 판정은 family 전체(승자가 받은 새 토큰 포함) 폐기로 확정된다.
+        assertThat(refreshTokenRepository.findAll()).allMatch(token -> token.isRevoked());
     }
 }

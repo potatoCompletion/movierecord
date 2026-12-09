@@ -116,6 +116,8 @@ private Optional<Long> lookupCache(String hash) {
 
 같은 리프레시 토큰으로 두 요청이 동시에 들어오면 "조회 후 폐기" 방식은 둘 다 통과시킵니다(TOCTOU). `WHERE revoked_at IS NULL` 조건부 UPDATE 하나로 소비를 원자화해, 정확히 한 요청만 1행을 갱신하고 나머지는 0행을 받아 재사용 탐지로 흘러갑니다. 이 동작은 `TokenServiceConcurrencyTest`로 검증합니다.
 
+회전이 실패로 끝나는 경로(재사용·동시 회전 패배·비활성 사용자는 family 폐기, 만료는 그 토큰 폐기)는 폐기한 뒤 401 예외를 던집니다. 이 폐기가 오류 응답과 함께 확정되도록 `refresh()`는 두 예외(`InvalidRefreshTokenException`, `ExpiredRefreshTokenException`)로 롤백하지 않습니다(`noRollbackFor`). 새 토큰 발급은 성공 경로에서만 하므로 예외 경로에서 확정되는 변경은 폐기뿐이고, 그 밖의 예외는 그대로 롤백합니다. `TokenServiceRevocationIntegrationTest`가 실제 트랜잭션으로 확인합니다.
+
 ```java
 // RefreshTokenRepository — 원자적 one-time-use 소비
 @Modifying
