@@ -1,4 +1,5 @@
 import { Outlet } from 'react-router';
+import { SiteHeader } from '../components/SiteHeader/SiteHeader';
 import styles from './AppShell.module.css';
 
 export function AppShell() {
@@ -7,14 +8,7 @@ export function AppShell() {
       <a className={styles.skipLink} href="#main">
         본문으로 건너뛰기
       </a>
-      <header className={styles.header}>
-        <div className={styles.headerInner}>
-          {/* 홈은 아직 서버 렌더링 화면이다. */}
-          <a className={styles.wordmark} href="/">
-            무라벨
-          </a>
-        </div>
-      </header>
+      <SiteHeader />
       <main id="main" className={styles.main} tabIndex={-1}>
         <Outlet />
       </main>
