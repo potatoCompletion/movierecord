@@ -4,7 +4,8 @@
 #   bash scripts/ci/web-smoke.sh <웹 이미지>
 #
 # Spring 대신 고정 문자열을 돌려주는 nginx 컨테이너를 app 이라는 이름으로 같은 네트워크에 띄운다.
-# 응답 본문이 "app-stub" 으로 시작하면 Spring 쪽(location /)으로 프록시된 것이다.
+# 응답 본문이 "app-stub" 으로 시작하면 Spring 쪽(location /)으로 프록시된 것이다. 스텁은 nginx 가 넘긴 전달 헤더를
+# x-stub-* 응답 헤더로 되돌려준다(값이 비면 nginx 는 그 헤더를 붙이지 않는다).
 # 인증서는 일회용 자체 서명이고 커밋하지 않는다.
 set -euo pipefail
 
@@ -41,6 +42,13 @@ server {
     listen 8080;
     location / {
         default_type text/plain;
+        add_header X-Stub-Forwarded-Host "$http_x_forwarded_host" always;
+        add_header X-Stub-Forwarded-Proto "$http_x_forwarded_proto" always;
+        add_header X-Stub-Forwarded-For "$http_x_forwarded_for" always;
+        add_header X-Stub-Forwarded-Port "$http_x_forwarded_port" always;
+        add_header X-Stub-Forwarded-Prefix "$http_x_forwarded_prefix" always;
+        add_header X-Stub-Forwarded-Ssl "$http_x_forwarded_ssl" always;
+        add_header X-Stub-Forwarded "$http_forwarded" always;
         return 200 "app-stub $request_uri\n";
     }
 }
@@ -158,6 +166,33 @@ fetch /auth/logout ssr_logout POST
 expect_status ssr_logout 200
 expect_body ssr_logout '^app-stub /auth/logout$'
 reject_header ssr_logout '^content-security-policy:'
+
+# 4-1) Spring 으로 가는 전달 헤더는 nginx 가 정한 값이다. 클라이언트가 보낸 X-Forwarded-*·Forwarded 는 넘어가지 않는다.
+# 프록시하는 세 location(/api/auth/login|signup, /api/auth/refresh, /)이 같은 snippet 을 쓰는지 함께 본다(GET 은 인증 존이 세지 않는다).
+spoofed=(-H 'X-Forwarded-Host: other.example' -H 'X-Forwarded-Proto: http' -H 'X-Forwarded-For: 192.0.2.10'
+    -H 'X-Forwarded-Port: 8443' -H 'X-Forwarded-Prefix: /prefix' -H 'X-Forwarded-Ssl: off'
+    -H 'Forwarded: for=192.0.2.10;host=other.example;proto=http')
+for path in / /api/auth/login /api/auth/refresh; do
+    fetch "$path" forwarded GET "${spoofed[@]}"
+    expect_status forwarded 200
+    expect_body forwarded "^app-stub $path\$"
+    # Host 가 server_name 이 아니면(여기서는 127.0.0.1) 대표 도메인으로 고정한다.
+    expect_header forwarded '^x-stub-forwarded-host: mu-ra-bel.com$'
+    expect_header forwarded '^x-stub-forwarded-proto: https$'
+    # 클라이언트가 보낸 목록을 이어 붙이지 않고 nginx 가 본 주소 하나만 넘긴다.
+    expect_header forwarded '^x-stub-forwarded-for: [0-9a-f.:]*$'
+    reject_header forwarded '192.0.2.10'
+    reject_header forwarded '^x-stub-forwarded-port:'
+    reject_header forwarded '^x-stub-forwarded-prefix:'
+    reject_header forwarded '^x-stub-forwarded-ssl:'
+    reject_header forwarded '^x-stub-forwarded:'
+done
+# server_name 의 도메인은 그대로 넘긴다.
+for host in mu-ra-bel.com www.mu-ra-bel.com; do
+    fetch / forwarded_host GET -H "Host: $host" -H 'X-Forwarded-Host: other.example'
+    expect_status forwarded_host 200
+    expect_header forwarded_host "^x-stub-forwarded-host: $host\$"
+done
 
 # 5) 인증 POST 레이트리밋. 상태 코드를 공백으로 이어 붙여 돌려준다. $1 경로, $2 횟수, 나머지는 curl 에 그대로 넘긴다.
 post_codes() {

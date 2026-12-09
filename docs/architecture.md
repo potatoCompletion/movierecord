@@ -51,7 +51,7 @@ Actuator는 서비스 포트(8080)가 아닌 9090에만 노출합니다. 9090은
 
 **HTTPS 강제 + SSL 종단**
 
-Nginx가 80포트의 모든 요청을 443으로 301 리다이렉트하고, Let's Encrypt 인증서로 SSL을 종단합니다. Spring Boot는 `server.forward-headers-strategy=framework`로 `X-Forwarded-Proto` 헤더를 신뢰해 앱 레벨에서도 HTTPS 요청으로 인식하며, 인증 쿠키에 `Secure` 플래그를 강제합니다.
+Nginx가 80포트의 모든 요청을 443으로 301 리다이렉트하고, Let's Encrypt 인증서로 SSL을 종단합니다. Spring Boot는 `server.forward-headers-strategy=framework`로 `X-Forwarded-Proto`·`X-Forwarded-Host` 헤더를 신뢰해 앱 레벨에서도 HTTPS 요청과 공개 도메인으로 인식하며(리다이렉트 주소, OAuth2 `redirect-uri`의 `{baseUrl}`), 인증 쿠키에 `Secure` 플래그를 강제합니다. Spring이 이 헤더들을 그대로 믿으므로 Nginx는 Spring으로 보내는 전달 헤더를 모두 직접 정합니다([`nginx/snippets/proxy-to-app.conf`](../nginx/snippets/proxy-to-app.conf), [deploy.md](deploy.md#웹-이미지-nginx--spa)).
 
 ```nginx
 # HTTP → HTTPS 리다이렉트
