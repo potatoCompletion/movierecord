@@ -1,5 +1,6 @@
 package com.my.movierecord.kobis.client;
 
+import com.my.movierecord.common.client.UrlQueryRedactor;
 import com.my.movierecord.common.exception.ExternalApiTransientException;
 import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
  * transient/client 구분이 불가능하며, 호출 자체가 던지는 모든 예외를
  * {@link ExternalApiTransientException}으로 변환해 resilience4j 재시도/서킷브레이커
  * 집계 대상으로 삼는다. 전송 제어가 불가능한 대신 Bulkhead로 동시 점유를 제한한다.
+ * 벤더 예외 메시지에는 요청 URL 이 들어갈 수 있어 cause 는 쿼리를 지운 사본으로 바꿔 넣는다.
  *
  * <p>박스오피스는 부가 영역이므로 최종 실패 시 {@code null}로 degrade 한다.
  */
@@ -37,7 +39,7 @@ public class KobisClient {
             return kobisOpenAPIRestService.getDailyBoxOffice(true, targetDate, "10", "", "", "");
         } catch (Exception e) {
             throw new ExternalApiTransientException("kobis", null,
-                    "KOBIS daily box office call failed for " + targetDate, e);
+                    "KOBIS daily box office call failed for " + targetDate, UrlQueryRedactor.redact(e));
         }
     }
 

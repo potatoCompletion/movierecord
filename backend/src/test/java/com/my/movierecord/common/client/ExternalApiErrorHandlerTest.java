@@ -5,6 +5,9 @@ import com.my.movierecord.common.exception.ExternalApiException;
 import com.my.movierecord.common.exception.ExternalApiTransientException;
 import java.net.URI;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.ClientHttpResponse;
@@ -52,8 +55,33 @@ class ExternalApiErrorHandlerTest {
                 .satisfies(t -> assertThat(((ExternalApiException) t).getStatus()).isEqualTo(404));
     }
 
+    @ParameterizedTest
+    @EnumSource(value = HttpStatus.class, names = {"BAD_REQUEST", "UNAUTHORIZED", "NOT_FOUND",
+            "TOO_MANY_REQUESTS", "INTERNAL_SERVER_ERROR", "SERVICE_UNAVAILABLE"})
+    void 예외_메시지와_toString에는_요청_쿼리_문자열이_없다(HttpStatus status) throws Exception {
+        String secret = "leak-check-secret-value";
+        HttpRequest request = mock(HttpRequest.class);
+        given(request.getMethod()).willReturn(HttpMethod.GET);
+        given(request.getURI()).willReturn(
+                URI.create("https://api.example.test/v1/item/42?i=tt0000001&apikey=" + secret));
+        ClientHttpResponse response = response(status);
+
+        assertThatThrownBy(() -> handler.handle(request, response))
+                .isInstanceOf(ExternalApiException.class)
+                .satisfies(t -> {
+                    assertThat(t.getMessage())
+                            .isEqualTo("tmdb API returned HTTP " + status.value()
+                                    + " for GET https://api.example.test/v1/item/42")
+                            .doesNotContain(secret)
+                            .doesNotContain("?");
+                    assertThat(t.toString()).doesNotContain(secret);
+                    assertThat(UrlQueryRedactorTest.stackTrace(t)).doesNotContain(secret);
+                });
+    }
+
     private HttpRequest request() {
         HttpRequest request = mock(HttpRequest.class);
+        given(request.getMethod()).willReturn(HttpMethod.GET);
         given(request.getURI()).willReturn(URI.create("https://api.themoviedb.org/3/movie/1"));
         return request;
     }
