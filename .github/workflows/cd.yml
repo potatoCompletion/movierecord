@@ -59,6 +59,8 @@ jobs:
         with:
           ref: ${{ env.HEAD_SHA }}
           fetch-depth: 0
+          # 이후 단계는 git 을 로컬에서만 쓴다(push 없음). 토큰을 .git/config 에 남기지 않는다.
+          persist-credentials: false
 
       # GHCR 이미지 이름은 소문자여야 한다. 웹 이미지는 앱 이미지 이름에 -web 을 붙인다(scripts/deploy.sh 의 WEB_IMAGE).
       - name: Set image name
