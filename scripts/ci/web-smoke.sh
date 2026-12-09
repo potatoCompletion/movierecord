@@ -5,7 +5,7 @@
 #
 # Spring 대신 고정 문자열을 돌려주는 nginx 컨테이너를 app 이라는 이름으로 같은 네트워크에 띄운다.
 # 응답 본문이 "app-stub" 으로 시작하면 Spring 쪽(location /)으로 프록시된 것이다. 스텁은 nginx 가 넘긴 전달 헤더를
-# x-stub-* 응답 헤더로 되돌려준다(값이 비면 nginx 는 그 헤더를 붙이지 않는다).
+# x-stub-* 응답 헤더로 되돌려준다(값이 비면 nginx 는 그 헤더를 붙이지 않는다). Host·X-Real-IP 도 같이 돌려준다.
 # 인증서는 일회용 자체 서명이고 커밋하지 않는다.
 set -euo pipefail
 
@@ -16,7 +16,9 @@ net="web-smoke-$$"
 app="web-smoke-app-$$"
 web="web-smoke-web-$$"
 port="${WEB_SMOKE_PORT:-8443}"
+http_port="${WEB_SMOKE_HTTP_PORT:-8080}"
 base="https://127.0.0.1:$port"
+http_base="http://127.0.0.1:$http_port"
 
 cleanup() {
     docker rm -f "$web" "$app" > /dev/null 2>&1 || true
@@ -49,6 +51,8 @@ server {
         add_header X-Stub-Forwarded-Prefix "$http_x_forwarded_prefix" always;
         add_header X-Stub-Forwarded-Ssl "$http_x_forwarded_ssl" always;
         add_header X-Stub-Forwarded "$http_forwarded" always;
+        add_header X-Stub-Host "$http_host" always;
+        add_header X-Stub-Real-IP "$http_x_real_ip" always;
         return 200 "app-stub $request_uri\n";
     }
 }
@@ -57,7 +61,7 @@ EOF
 docker network create "$net" > /dev/null
 docker run -d --name "$app" --network "$net" --network-alias app \
     -v "$work/app-stub.conf:/etc/nginx/conf.d/default.conf:ro" nginx:stable > /dev/null
-docker run -d --name "$web" --network "$net" -p "127.0.0.1:$port:443" \
+docker run -d --name "$web" --network "$net" -p "127.0.0.1:$port:443" -p "127.0.0.1:$http_port:80" \
     -v "$repo_root/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
     -v "$repo_root/nginx/snippets:/etc/nginx/snippets:ro" \
     -v "$work/letsencrypt:/etc/letsencrypt:ro" \
@@ -81,11 +85,14 @@ pace() { sleep 0.1; }
 # 회전 레이트리밋은 리프레시 쿠키가 실린 요청만 센다. 쿠키를 실어 보낼 때 쓰는 curl 인자.
 refresh_cookie=(-b 'REFRESH_TOKEN=web-smoke')
 
-# 헤더를 소문자 이름으로 정리해 파일에 받는다. $1 경로, $2 저장 접두사, $3 메서드(기본 GET), 나머지는 curl 에 그대로 넘긴다.
+# 헤더를 소문자 이름으로 정리해 파일에 받는다. $1 경로(http:// 로 시작하면 그 URL 그대로), $2 저장 접두사,
+# $3 메서드(기본 GET), 나머지는 curl 에 그대로 넘긴다.
 # 연결 실패도 set -e 로 바로 끝내지 않고 fail() 이 컨테이너 로그를 남기게 한다.
 fetch() {
+    local url="$base$1"
+    [[ "$1" == http://* ]] && url="$1"
     pace
-    if ! curl -ks -X "${3:-GET}" "${@:4}" -D "$work/$2.headers" -o "$work/$2.body" -w '%{http_code}' "$base$1" > "$work/$2.status"; then
+    if ! curl -ks -X "${3:-GET}" "${@:4}" -D "$work/$2.headers" -o "$work/$2.body" -w '%{http_code}' "$url" > "$work/$2.status"; then
         fail "${3:-GET} $1: request failed"
     fi
     tr -d '\r' < "$work/$2.headers" | tr '[:upper:]' '[:lower:]' > "$work/$2.h"
@@ -126,16 +133,40 @@ done
 for path in /auth/signup /auth/login; do
     fetch "$path" auth_post_page POST
     expect_status auth_post_page 303
-    expect_header auth_post_page "^location: .*$path\$"
+    expect_header auth_post_page "^location: $path\$"
     reject_header auth_post_page '^content-type: text/plain'
 done
 # 끝에 / 가 붙은 주소는 쿼리를 살려 정규 경로로 301.
 fetch '/auth/login/?next=%2Fmy-page' auth_slash
 expect_status auth_slash 301
-expect_header auth_slash '^location: .*/auth/login?next=%2fmy-page$'
+expect_header auth_slash '^location: /auth/login?next=%2fmy-page$'
 fetch /auth/signup/ auth_slash
 expect_status auth_slash 301
-expect_header auth_slash '^location: .*/auth/signup$'
+expect_header auth_slash '^location: /auth/signup$'
+# nginx 가 직접 만드는 리다이렉트는 상대 경로라 요청의 Host 가 Location 에 들어가지 않는다(absolute_redirect off).
+fetch /auth/login/ auth_slash GET -H 'Host: other.example'
+expect_status auth_slash 301
+expect_header auth_slash '^location: /auth/login$'
+reject_header auth_slash 'other.example'
+fetch /auth/signup auth_post_page POST -H 'Host: other.example'
+expect_status auth_post_page 303
+expect_header auth_post_page '^location: /auth/signup$'
+reject_header auth_post_page 'other.example'
+
+# 1-2) 80 포트는 https 로 301. 호스트는 server_name 의 두 도메인만 그대로, 그 밖의 Host 는 대표 도메인이다.
+fetch "$http_base/records?page=2" http_redirect GET -H 'Host: other.example'
+expect_status http_redirect 301
+expect_header http_redirect '^location: https://mu-ra-bel.com/records?page=2$'
+reject_header http_redirect 'other.example'
+for host in mu-ra-bel.com www.mu-ra-bel.com; do
+    fetch "$http_base/records" http_redirect GET -H "Host: $host"
+    expect_status http_redirect 301
+    expect_header http_redirect "^location: https://$host/records\$"
+done
+# ACME 확인 경로는 리다이렉트하지 않는다(여기서는 webroot 가 없어 404).
+fetch "$http_base/.well-known/acme-challenge/web-smoke" acme
+expect_status acme 404
+reject_header acme '^location:'
 
 # 2) /spa-assets/* 는 장기 캐시. index.html 이 참조하는 실제 자산 하나를 고른다.
 asset="$(grep -o '/spa-assets/[^"]*\.js' "$work/person.body" | head -n 1)"
@@ -170,6 +201,7 @@ reject_header ssr_logout '^content-security-policy:'
 # 4-1) Spring 으로 가는 전달 헤더는 nginx 가 정한 값이다. 클라이언트가 보낸 X-Forwarded-*·Forwarded 는 넘어가지 않는다.
 # 프록시하는 세 location(/api/auth/login|signup, /api/auth/refresh, /)이 같은 snippet 을 쓰는지 함께 본다(GET 은 인증 존이 세지 않는다).
 spoofed=(-H 'X-Forwarded-Host: other.example' -H 'X-Forwarded-Proto: http' -H 'X-Forwarded-For: 192.0.2.10'
+    -H 'X-Real-IP: 192.0.2.10'
     -H 'X-Forwarded-Port: 8443' -H 'X-Forwarded-Prefix: /prefix' -H 'X-Forwarded-Ssl: off'
     -H 'Forwarded: for=192.0.2.10;host=other.example;proto=http')
 for path in / /api/auth/login /api/auth/refresh; do
@@ -181,18 +213,25 @@ for path in / /api/auth/login /api/auth/refresh; do
     expect_header forwarded '^x-stub-forwarded-proto: https$'
     # 클라이언트가 보낸 목록을 이어 붙이지 않고 nginx 가 본 주소 하나만 넘긴다.
     expect_header forwarded '^x-stub-forwarded-for: [0-9a-f.:]*$'
+    expect_header forwarded '^x-stub-real-ip: [0-9a-f.:]*$'
     reject_header forwarded '192.0.2.10'
     reject_header forwarded '^x-stub-forwarded-port:'
     reject_header forwarded '^x-stub-forwarded-prefix:'
     reject_header forwarded '^x-stub-forwarded-ssl:'
     reject_header forwarded '^x-stub-forwarded:'
 done
-# server_name 의 도메인은 그대로 넘긴다.
+# server_name 의 도메인은 X-Forwarded-Host 로 그대로 넘긴다. Host 는 어떤 값이든 요청의 Host 그대로 넘긴다.
 for host in mu-ra-bel.com www.mu-ra-bel.com; do
     fetch / forwarded_host GET -H "Host: $host" -H 'X-Forwarded-Host: other.example'
     expect_status forwarded_host 200
     expect_header forwarded_host "^x-stub-forwarded-host: $host\$"
+    expect_header forwarded_host "^x-stub-host: $host\$"
 done
+fetch / forwarded_host GET -H 'Host: other.example'
+expect_status forwarded_host 200
+expect_header forwarded_host '^x-stub-host: other.example$'
+expect_header forwarded_host '^x-stub-forwarded-host: mu-ra-bel.com$'
+
 
 # 5) 인증 POST 레이트리밋. 상태 코드를 공백으로 이어 붙여 돌려준다. $1 경로, $2 횟수, 나머지는 curl 에 그대로 넘긴다.
 post_codes() {
