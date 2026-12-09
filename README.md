@@ -59,7 +59,7 @@
 | 분류 | 기술 | 선택 이유 |
 |------|------|---------|
 | Backend | Java 21, Spring Boot 4.0.5, Spring Data JPA, Thymeleaf | Record·패턴 매칭으로 간결한 DTO·분기, 서버 사이드 렌더링으로 별도 API 서버 없이 구현 |
-| Security | Spring Security + JWT (jjwt) | 아이디·비밀번호 로그인(JSON API)과 OAuth2를 한 필터 체인에서 통합. 세션 없는 stateless 인증, 리프레시 토큰은 DB 원장(SHA-256 해시) |
+| Security | Spring Security + JWT (jjwt) | 아이디·비밀번호 로그인(JSON API)과 OAuth2를 한 필터 체인에서 통합. 세션 없는 stateless 인증, 리프레시 토큰은 DB 원장 + Redis 캐시 |
 | Data | MySQL 8.4 (운영) / H2 (로컬·테스트), Flyway, Redis | 스키마는 버전 관리되는 마이그레이션으로만 변경, TTL 기반 캐싱으로 외부 API 호출 절감 |
 | Resilience | Resilience4j | 외부 API 3종 장애가 전체 서비스로 전파되지 않도록 격리·차단 |
 | Infra | AWS EC2 (t4g.small / ARM64), Docker Compose, Nginx, GitHub Actions | 컨테이너 단위 배포, 리버스 프록시로 SSL 종단과 앱 분리, push·PR마다 테스트 자동 실행 |
@@ -111,9 +111,9 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 
 ## 테스트와 CI
 
-테스트 클래스 40개, 테스트 203개. `backend/`에서 `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다(Docker 가 있으면 MySQL 컨테이너로 도는 격리 수준 테스트 하나가 더 돕니다). 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다. master push와 PR마다 GitHub Actions([ci.yml](.github/workflows/ci.yml))가 테스트, bootJar, Docker 빌드를 실행하고 master는 CI 통과를 머지 조건으로 둡니다. 머지 후 CI가 통과하면 CD([cd.yml](.github/workflows/cd.yml))가 ARM64 이미지를 GHCR에 올리고 SSH로 서버에 배포합니다([docs/deploy.md](docs/deploy.md#cd-자동-배포)).
+테스트 클래스 40개, 테스트 203개. `backend/`에서 `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다. master push와 PR마다 GitHub Actions([ci.yml](.github/workflows/ci.yml))가 테스트, bootJar, Docker 빌드를 실행하고 master는 CI 통과를 머지 조건으로 둡니다. 머지 후 CI가 통과하면 CD([cd.yml](.github/workflows/cd.yml))가 ARM64 이미지를 GHCR에 올리고 SSH로 서버에 배포합니다([docs/deploy.md](docs/deploy.md#cd-자동-배포)).
 
-동작만이 아니라 설계 결정이 실제로 지켜지는지를 테스트로 검증합니다. 중요도별 장애 대응, Resilience4j 프록시 동작, 리프레시 토큰 one-time-use 동시성, CSRF 쿠키 회귀, 서명 쿠키 위변조, 음수 D-Day 회귀가 대표적입니다. 계층별 구성과 테스트 목록은 [docs/testing.md](docs/testing.md)에 있습니다.
+동작만이 아니라 설계 결정이 실제로 지켜지는지를 테스트로 검증합니다. 중요도별 장애 대응, Resilience4j 프록시 동작, 리프레시 토큰 one-time-use 동시성, Redis 장애 시 DB 폴백, CSRF 쿠키 회귀, 서명 쿠키 위변조, 음수 D-Day 회귀가 대표적입니다. 계층별 구성과 테스트 목록은 [docs/testing.md](docs/testing.md)에 있습니다.
 
 ---
 
