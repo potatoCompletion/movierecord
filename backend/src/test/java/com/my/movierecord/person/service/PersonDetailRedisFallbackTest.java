@@ -43,7 +43,7 @@ import static org.mockito.Mockito.verify;
  */
 @SpringJUnitConfig(PersonDetailRedisFallbackTest.Config.class)
 @ActiveProfiles("prod")
-@TestPropertySource(properties = "app.cache.person-detail.ttl=6h")
+@TestPropertySource(properties = {"app.cache.person-detail.ttl=6h", "app.cache.fail-open.cooldown=5s"})
 class PersonDetailRedisFallbackTest {
 
     @Configuration
