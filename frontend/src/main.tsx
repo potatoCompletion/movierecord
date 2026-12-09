@@ -6,12 +6,15 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router';
 import { createQueryClient } from './app/queryClient';
+import { bindSessionToQueryClient } from './auth/session';
 import { createRouter } from './app/router';
 
 const container = document.getElementById('root');
 if (!container) throw new Error('#root 요소가 없습니다');
 
 const queryClient = createQueryClient();
+// 토큰 회전이 401 로 끝나면 헤더 등이 보는 /api/me 캐시를 비로그인으로 바꾼다.
+bindSessionToQueryClient(queryClient);
 const router = createRouter();
 
 createRoot(container).render(

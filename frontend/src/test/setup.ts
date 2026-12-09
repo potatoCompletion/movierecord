@@ -1,8 +1,13 @@
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
+import { resetHttpStateForTests } from '../api/http';
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  // fetch 래퍼의 모듈 상태(진행 중인 회전, 세션 만료 리스너)와 CSRF 쿠키·회전 시각을 테스트마다 비운다.
+  resetHttpStateForTests();
+  document.cookie = 'XSRF-TOKEN=; path=/; max-age=0';
+  localStorage.clear();
 });

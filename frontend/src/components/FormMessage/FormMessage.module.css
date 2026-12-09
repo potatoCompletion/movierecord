@@ -1,0 +1,50 @@
+@layer components {
+  .message {
+    display: flex;
+    gap: var(--space-3);
+    align-items: baseline;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--color-line);
+    border-inline-start-width: 3px;
+    border-radius: var(--radius-control);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+  }
+
+  .message:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+
+  .lead {
+    flex: none;
+    font-weight: 700;
+  }
+
+  .message[data-tone='error'] {
+    border-color: var(--color-danger);
+    background: var(--color-danger-wash);
+    color: var(--color-text);
+  }
+
+  .message[data-tone='error'] .lead {
+    color: var(--color-danger);
+  }
+
+  .message[data-tone='success'] {
+    border-color: var(--color-success);
+    background: var(--color-success-wash);
+  }
+
+  .message[data-tone='success'] .lead {
+    color: var(--color-success);
+  }
+
+  .message[data-tone='info'] {
+    border-color: var(--color-accent);
+    background: var(--color-accent-wash);
+  }
+
+  .message[data-tone='info'] .lead {
+    color: var(--color-accent);
+  }
+}

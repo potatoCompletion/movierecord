@@ -1,11 +1,11 @@
 import { useRef, type SubmitEvent } from 'react';
-import { ButtonLink } from '../Button/Button';
+import { HeaderAccount } from './HeaderAccount';
 import styles from './SiteHeader.module.css';
 
 /**
  * 서버 렌더링 화면 공통 헤더(backend 의 templates/fragments/layout.html `header`)와 같은 구성·문구를 둔다.
- * 로고, 검색, 메뉴 링크, 로그인 링크. 링크 대상은 아직 SPA 가 아닌 화면이므로 모두 일반 <a>(전체 페이지 이동)다.
- * 로그인 상태(닉네임·로그아웃)는 /api/me 가 생긴 뒤 붙인다. 지금은 서버 헤더의 비로그인 상태와 같다.
+ * 로고, 검색, 메뉴 링크, 계정 영역(로그인 링크 또는 닉네임·마이페이지·관리자 페이지·로그아웃).
+ * 메뉴 링크 대상은 아직 SPA 가 아닌 화면이므로 모두 일반 <a>(전체 페이지 이동)다.
  * 서버 헤더의 모바일 서랍 메뉴와 하단 탭 바는 옮기지 않았다. 메뉴 링크는 헤더 안에 그대로 둔다.
  */
 
@@ -38,9 +38,7 @@ export function SiteHeader() {
           </ul>
         </nav>
         <HeaderSearch />
-        <div className={styles.account}>
-          <ButtonLink href="/auth/login">로그인</ButtonLink>
-        </div>
+        <HeaderAccount />
       </div>
     </header>
   );
