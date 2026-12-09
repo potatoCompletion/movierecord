@@ -59,7 +59,7 @@
 | 분류 | 기술 | 선택 이유 |
 |------|------|---------|
 | Backend | Java 21, Spring Boot 4.0.5, Spring Data JPA, Thymeleaf | Record·패턴 매칭으로 간결한 DTO·분기, 서버 사이드 렌더링으로 별도 API 서버 없이 구현 |
-| Security | Spring Security + JWT (jjwt) | 폼 로그인과 OAuth2를 한 필터 체인에서 통합. 세션 없는 stateless 인증, 리프레시 토큰은 DB 원장 + Redis 캐시 |
+| Security | Spring Security + JWT (jjwt) | 아이디·비밀번호 로그인(JSON API)과 OAuth2를 한 필터 체인에서 통합. 세션 없는 stateless 인증, 리프레시 토큰은 DB 원장 + Redis 캐시 |
 | Data | MySQL 8.4 (운영) / H2 (로컬·테스트), Flyway, Redis | 스키마는 버전 관리되는 마이그레이션으로만 변경, TTL 기반 캐싱으로 외부 API 호출 절감 |
 | Resilience | Resilience4j | 외부 API 3종 장애가 전체 서비스로 전파되지 않도록 격리·차단 |
 | Infra | AWS EC2 (t4g.small / ARM64), Docker Compose, Nginx, GitHub Actions | 컨테이너 단위 배포, 리버스 프록시로 SSL 종단과 앱 분리, push·PR마다 테스트 자동 실행 |
@@ -77,7 +77,7 @@
 - **통합 검색과 상세 페이지**: 영화·TV·인물을 한 번에 검색하고, 작품 페이지에는 TMDB·OMDb 평점 배지와 사용자 평균 별점을 함께 표시
 - **감상 기록**: 별점, 한줄평, 몰입감, 스토리, 감정, 취향 일치도를 기록
 - **마이페이지 통계**: 총·연간·월간 기록 수, 평균 별점, 취향 일치율, 월별 그래프, 감정 분포 차트
-- **인증과 관리자**: 폼 로그인 + Google·Naver OAuth2, 관리자 승인제(PENDING → ACTIVE), 강제 탈퇴 시 리프레시 토큰 일괄 폐기
+- **인증과 관리자**: 아이디·비밀번호 로그인(SPA 화면) + Google·Naver OAuth2, 관리자 승인제(PENDING → ACTIVE), 강제 탈퇴 시 리프레시 토큰 일괄 폐기
 
 ![감상 기록 작성](docs/images/record-form.png)
 ![마이페이지](docs/images/mypage.png)
