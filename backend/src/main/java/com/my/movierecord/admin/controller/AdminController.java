@@ -34,7 +34,7 @@ public class AdminController {
     public String withdrawUser(@PathVariable Long id, Principal principal, RedirectAttributes redirectAttributes) {
         User target = userService.findById(id);
         if (target.getUsername().equals(principal.getName())) {
-            redirectAttributes.addFlashAttribute("errorMessage", "본인 계정은 탈퇴 처리할 수 없습니다.");
+            redirectAttributes.addFlashAttribute("error", "본인 계정은 탈퇴 처리할 수 없습니다.");
             return "redirect:/admin/members";
         }
         userService.withdrawUser(id);
