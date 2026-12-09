@@ -116,6 +116,8 @@ private Optional<Long> lookupCache(String hash) {
 
 같은 리프레시 토큰으로 두 요청이 동시에 들어오면 "조회 후 폐기" 방식은 둘 다 통과시킵니다(TOCTOU). `WHERE revoked_at IS NULL` 조건부 UPDATE 하나로 소비를 원자화해, 정확히 한 요청만 1행을 갱신하고 나머지는 0행을 받아 재사용 탐지로 흘러갑니다. 이 동작은 `TokenServiceConcurrencyTest`로 검증합니다.
 
+family·사용자 단위 폐기(재사용 탐지, 로그아웃, 회원 탈퇴)도 조회한 뒤 엔티티별로 바꾸지 않고 조건부 UPDATE 한 번으로 합니다(`revokeFamilyIfActive`, `revokeFamilyOfUserIfActive`, `revokeAllOfUserIfActive`). UPDATE 는 트랜잭션의 읽기 스냅샷이 아니라 최신 커밋 기준으로 행을 고르므로(MySQL InnoDB 의 기본 격리 수준 REPEATABLE READ 에서도), 같은 family 에 다른 트랜잭션이 막 커밋한 토큰도 함께 폐기됩니다. 폐기한 토큰의 Redis 캐시 항목은 지우지 않고 TTL 에 맡깁니다(캐시는 판정에 쓰지 않고, 지울 목록을 다시 조회하면 같은 스냅샷 문제가 생깁니다). 로그아웃에서 제출된 토큰 자신의 항목은 지웁니다.
+
 회전이 실패로 끝나는 경로(재사용·동시 회전 패배·비활성 사용자는 family 폐기, 만료는 그 토큰 폐기)는 폐기한 뒤 401 예외를 던집니다. 이 폐기가 오류 응답과 함께 확정되도록 `refresh()`는 두 예외(`InvalidRefreshTokenException`, `ExpiredRefreshTokenException`)로 롤백하지 않습니다(`noRollbackFor`). 새 토큰 발급은 성공 경로에서만 하므로 예외 경로에서 확정되는 변경은 폐기뿐이고, 그 밖의 예외는 그대로 롤백합니다. `TokenServiceRevocationIntegrationTest`가 실제 트랜잭션으로 확인합니다.
 
 ```java
