@@ -1,53 +1,475 @@
-import { describe, expect, it, vi } from 'vitest';
-import { ApiError, customFetch } from './http';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, customFetch, onSessionExpired, readCsrfCookie, resetHttpStateForTests, timeoutSignal } from './http';
 
-function stubResponse(response: Response) {
-  const fetchMock = vi.fn(() => Promise.resolve(response));
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
+type Handler = (url: string, init: RequestInit) => Response | Promise<Response>;
+
+function problem(status: number, code: string, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify({ type: 'about:blank', title: 'x', status, code }), {
+    status,
+    headers: { 'content-type': 'application/problem+json', ...headers },
+  });
 }
 
-describe('customFetch', () => {
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+}
+
+function noContent(): Response {
+  return new Response(null, { status: 204 });
+}
+
+/** URL·메서드로 응답을 고르는 fetch 목. 호출 기록은 calls 로 본다. */
+function stubFetch(handler: Handler) {
+  const calls: { url: string; method: string; headers: Headers }[] = [];
+  const fetchMock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    calls.push({ url, method: (init.method ?? 'GET').toUpperCase(), headers: new Headers(init.headers) });
+    return Promise.resolve(handler(url, init));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return { fetchMock, calls };
+}
+
+function setCookie(value: string) {
+  document.cookie = `XSRF-TOKEN=${value}; path=/`;
+}
+
+function clearCookie() {
+  document.cookie = 'XSRF-TOKEN=; path=/; max-age=0';
+}
+
+const refreshCalls = (calls: { url: string }[]) => calls.filter((c) => c.url === '/api/auth/refresh').length;
+
+beforeEach(() => {
+  resetHttpStateForTests();
+  localStorage.clear();
+  clearCookie();
+});
+
+afterEach(() => {
+  clearCookie();
+});
+
+describe('customFetch 기본 동작', () => {
   it('2xx 면 JSON 본문을 돌려주고 같은 오리진 쿠키만 보낸다', async () => {
-    const fetchMock = stubResponse(new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }));
+    const { fetchMock } = stubFetch(() => json({ ok: true }));
     await expect(customFetch('/api/x', { method: 'GET' })).resolves.toEqual({ ok: true });
     expect(fetchMock).toHaveBeenCalledWith('/api/x', { credentials: 'same-origin', method: 'GET' });
   });
 
   it('problem+json 오류는 Problem 과 Retry-After 를 담은 ApiError 가 된다', async () => {
-    stubResponse(
-      new Response('{"status":503,"title":"Service Unavailable","code":"EXTERNAL_UNAVAILABLE"}', {
-        status: 503,
-        headers: { 'content-type': 'application/problem+json', 'retry-after': '7' },
-      }),
-    );
-    const error: unknown = await customFetch('/api/x').catch((e: unknown) => e);
+    stubFetch(() => problem(503, 'EXTERNAL_UNAVAILABLE', { 'retry-after': '7' }));
+    const error = (await customFetch('/api/x').catch((e: unknown) => e)) as ApiError;
     expect(error).toBeInstanceOf(ApiError);
-    const apiError = error as ApiError;
-    expect(apiError.status).toBe(503);
-    expect(apiError.problem?.code).toBe('EXTERNAL_UNAVAILABLE');
-    expect(apiError.retryAfterSeconds).toBe(7);
+    expect(error.status).toBe(503);
+    expect(error.problem?.code).toBe('EXTERNAL_UNAVAILABLE');
+    expect(error.retryAfterSeconds).toBe(7);
   });
 
   it('2xx 인데 JSON 이 아니면 SyntaxError 대신 ApiError 를 던진다', async () => {
-    stubResponse(new Response('<!doctype html><title>무라벨</title>', { status: 200, headers: { 'content-type': 'text/html' } }));
-    const error: unknown = await customFetch('/api/x').catch((e: unknown) => e);
+    stubFetch(() => new Response('<!doctype html><title>무라벨</title>', { status: 200, headers: { 'content-type': 'text/html' } }));
+    const error = (await customFetch('/api/x').catch((e: unknown) => e)) as ApiError;
     expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).status).toBe(200);
-    expect((error as ApiError).problem).toBeUndefined();
+    expect(error.status).toBe(200);
+    expect(error.problem).toBeUndefined();
   });
 
   it('JSON 으로 표시됐지만 본문이 깨졌으면 ApiError 를 던진다', async () => {
-    stubResponse(new Response('{"broken"', { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' } }));
-    const error: unknown = await customFetch('/api/x').catch((e: unknown) => e);
+    stubFetch(() => new Response('{"broken"', { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' } }));
+    const error = (await customFetch('/api/x').catch((e: unknown) => e)) as ApiError;
     expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).cause).toBeInstanceOf(SyntaxError);
+    expect(error.cause).toBeInstanceOf(SyntaxError);
   });
 
-  it('Problem 이 아닌 오류 본문은 버린다', async () => {
-    stubResponse(new Response('<html>bad gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } }));
+  it('Problem 이 아닌 오류 본문(nginx 의 HTML 502)은 버리고 상태만 남긴다', async () => {
+    stubFetch(() => new Response('<html>bad gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } }));
     const error = (await customFetch('/api/x').catch((e: unknown) => e)) as ApiError;
     expect(error.status).toBe(502);
     expect(error.problem).toBeUndefined();
+  });
+
+  it('nginx 의 429 Problem(RATE_LIMITED)은 코드를 그대로 담는다', async () => {
+    setCookie('tok');
+    stubFetch(() => problem(429, 'RATE_LIMITED'));
+    const error = (await customFetch('/api/auth/login', { method: 'POST', body: '{}' }).catch((e: unknown) => e)) as ApiError;
+    expect(error.status).toBe(429);
+    expect(error.problem?.code).toBe('RATE_LIMITED');
+  });
+
+  it('네트워크 오류는 status 0 인 ApiError 다', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))));
+    const error = (await customFetch('/api/x').catch((e: unknown) => e)) as ApiError;
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.status).toBe(0);
+  });
+});
+
+describe('CSRF', () => {
+  it('상태를 바꾸는 요청에 XSRF-TOKEN 쿠키 값을 원문 그대로 X-XSRF-TOKEN 헤더로 보낸다', async () => {
+    setCookie('abc%2Fdef');
+    const { calls } = stubFetch(() => noContent());
+    await customFetch('/api/auth/logout', { method: 'POST' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.headers.get('X-XSRF-TOKEN')).toBe('abc/def');
+    expect(readCsrfCookie()).toBe('abc/def');
+  });
+
+  it('다른 출처로 가는 요청에는 CSRF 헤더를 붙이지 않는다', async () => {
+    setCookie('tok');
+    const { calls } = stubFetch(() => noContent());
+    await customFetch('https://other.example/api/x', { method: 'POST' });
+    expect(calls[0]?.headers.has('X-XSRF-TOKEN')).toBe(false);
+  });
+
+  it('GET 에는 CSRF 헤더를 붙이지 않는다', async () => {
+    setCookie('tok');
+    const { calls } = stubFetch(() => json({}));
+    await customFetch('/api/x');
+    expect(calls[0]?.headers.has('X-XSRF-TOKEN')).toBe(false);
+  });
+
+  it('쿠키가 없으면 GET /api/auth/csrf 로 먼저 받아 온다', async () => {
+    const { calls } = stubFetch((url) => {
+      if (url === '/api/auth/csrf') {
+        setCookie('fresh');
+        return noContent();
+      }
+      return noContent();
+    });
+    await customFetch('/api/auth/logout', { method: 'POST' });
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['GET /api/auth/csrf', 'POST /api/auth/logout']);
+    expect(calls[1]?.headers.get('X-XSRF-TOKEN')).toBe('fresh');
+  });
+
+  it('동시에 여러 요청이 쿠키 없이 시작해도 CSRF 토큰은 한 번만 받는다', async () => {
+    const { calls } = stubFetch((url) => {
+      if (url === '/api/auth/csrf') setCookie('fresh');
+      return noContent();
+    });
+    await Promise.all([1, 2, 3].map(() => customFetch('/api/auth/logout', { method: 'POST' })));
+    expect(calls.filter((c) => c.url === '/api/auth/csrf')).toHaveLength(1);
+  });
+
+  it('403 CSRF_INVALID 면 토큰을 다시 받아 한 번만 다시 보낸다', async () => {
+    setCookie('stale');
+    let posts = 0;
+    const { calls } = stubFetch((url) => {
+      if (url === '/api/auth/csrf') {
+        setCookie('renewed');
+        return noContent();
+      }
+      posts += 1;
+      return posts === 1 ? problem(403, 'CSRF_INVALID') : json({ id: 1 });
+    });
+    await expect(customFetch('/api/auth/login', { method: 'POST', body: '{}' })).resolves.toEqual({ id: 1 });
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      'POST /api/auth/login',
+      'GET /api/auth/csrf',
+      'POST /api/auth/login',
+    ]);
+    expect(calls[2]?.headers.get('X-XSRF-TOKEN')).toBe('renewed');
+  });
+
+  it('다시 보내도 CSRF_INVALID 면 더 시도하지 않고 오류를 던진다', async () => {
+    setCookie('stale');
+    const { calls } = stubFetch((url) => (url === '/api/auth/csrf' ? noContent() : problem(403, 'CSRF_INVALID')));
+    const error = (await customFetch('/api/auth/login', { method: 'POST', body: '{}' }).catch((e: unknown) => e)) as ApiError;
+    expect(error.status).toBe(403);
+    expect(error.problem?.code).toBe('CSRF_INVALID');
+    expect(calls.filter((c) => c.url === '/api/auth/login')).toHaveLength(2);
+  });
+
+  it('CSRF 가 아닌 403(FORBIDDEN, ACCOUNT_PENDING)은 다시 보내지 않는다', async () => {
+    setCookie('tok');
+    const { calls } = stubFetch(() => problem(403, 'ACCOUNT_PENDING'));
+    const error = (await customFetch('/api/auth/login', { method: 'POST', body: '{}' }).catch((e: unknown) => e)) as ApiError;
+    expect(error.problem?.code).toBe('ACCOUNT_PENDING');
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe('silent refresh', () => {
+  it('동시 401 N개는 토큰 회전을 한 번만 하고 각 요청을 한 번씩 다시 보낸다', async () => {
+    setCookie('tok');
+    let rotated = false;
+    const { calls } = stubFetch((url) => {
+      if (url === '/api/auth/refresh') {
+        rotated = true;
+        return noContent();
+      }
+      return rotated ? json({ url }) : problem(401, 'UNAUTHENTICATED');
+    });
+
+    const results = await Promise.all(['/api/a', '/api/b', '/api/c', '/api/d', '/api/e'].map((u) => customFetch(u)));
+
+    expect(results).toEqual(['/api/a', '/api/b', '/api/c', '/api/d', '/api/e'].map((url) => ({ url })));
+    expect(refreshCalls(calls)).toBe(1);
+    for (const u of ['/api/a', '/api/b', '/api/c', '/api/d', '/api/e']) {
+      expect(calls.filter((c) => c.url === u)).toHaveLength(2);
+    }
+    expect(calls.find((c) => c.url === '/api/auth/refresh')?.headers.get('X-XSRF-TOKEN')).toBe('tok');
+  });
+
+  it('회전이 끝난 뒤 도착한, 회전 전에 보낸 요청의 401 은 다시 회전하지 않고 재시도만 한다', async () => {
+    setCookie('tok');
+    let rotated = false;
+    let releaseLate: (() => void) | undefined;
+    const late = new Promise<void>((resolve) => {
+      releaseLate = resolve;
+    });
+    const { calls } = stubFetch(async (url) => {
+      if (url === '/api/auth/refresh') {
+        rotated = true;
+        return noContent();
+      }
+      if (url === '/api/late' && !rotated) {
+        await late;
+        return problem(401, 'UNAUTHENTICATED');
+      }
+      return rotated ? json({ url }) : problem(401, 'UNAUTHENTICATED');
+    });
+
+    const latePromise = customFetch('/api/late');
+    await customFetch('/api/early');
+    releaseLate?.();
+    await expect(latePromise).resolves.toEqual({ url: '/api/late' });
+    expect(refreshCalls(calls)).toBe(1);
+  });
+
+  it('회전이 401(REFRESH_INVALID)이면 비로그인으로 확정하고 원래 401 을 던진다', async () => {
+    setCookie('tok');
+    const expired = vi.fn();
+    onSessionExpired(expired);
+    const { calls } = stubFetch((url) =>
+      url === '/api/auth/refresh' ? problem(401, 'REFRESH_INVALID') : problem(401, 'UNAUTHENTICATED'),
+    );
+
+    const errors = await Promise.all(
+      ['/api/me', '/api/x'].map((u) => customFetch(u).then(() => null, (e: unknown) => e as ApiError)),
+    );
+
+    expect(errors.map((e) => [e?.status, e?.problem?.code])).toEqual([
+      [401, 'UNAUTHENTICATED'],
+      [401, 'UNAUTHENTICATED'],
+    ]);
+    expect(refreshCalls(calls)).toBe(1);
+    expect(expired).toHaveBeenCalled();
+    // 원 요청은 다시 보내지 않는다.
+    expect(calls.filter((c) => c.url === '/api/me')).toHaveLength(1);
+  });
+
+  it('다시 보낸 요청도 401 이면 더 회전하지 않는다(루프 없음)', async () => {
+    setCookie('tok');
+    const { calls } = stubFetch((url) => (url === '/api/auth/refresh' ? noContent() : problem(401, 'UNAUTHENTICATED')));
+    const error = (await customFetch('/api/me').catch((e: unknown) => e)) as ApiError;
+    expect(error.status).toBe(401);
+    expect(refreshCalls(calls)).toBe(1);
+    expect(calls.filter((c) => c.url === '/api/me')).toHaveLength(2);
+  });
+
+  it.each(['/api/auth/login', '/api/auth/signup', '/api/auth/refresh', '/api/auth/logout'])(
+    '인증 API(%s)의 401 은 회전하지 않는다',
+    async (path) => {
+      setCookie('tok');
+      const { calls } = stubFetch(() => problem(401, 'INVALID_CREDENTIALS'));
+      const error = (await customFetch(path, { method: 'POST', body: '{}' }).catch((e: unknown) => e)) as ApiError;
+      expect(error.status).toBe(401);
+      expect(calls).toHaveLength(1);
+    },
+  );
+
+  it('회전이 429·5xx 면 로그인 상태를 바꾸지 않고 그 오류를 던진다', async () => {
+    setCookie('tok');
+    const expired = vi.fn();
+    onSessionExpired(expired);
+    stubFetch((url) => (url === '/api/auth/refresh' ? problem(429, 'RATE_LIMITED') : problem(401, 'UNAUTHENTICATED')));
+    const error = (await customFetch('/api/me').catch((e: unknown) => e)) as ApiError;
+    expect(error.status).toBe(429);
+    expect(error.problem?.code).toBe('RATE_LIMITED');
+    expect(expired).not.toHaveBeenCalled();
+  });
+
+  it('회전 요청이 CSRF_INVALID 면 토큰을 다시 받아 한 번 더 회전한다', async () => {
+    setCookie('stale');
+    let refreshes = 0;
+    stubFetch((url) => {
+      if (url === '/api/auth/csrf') return noContent();
+      if (url === '/api/auth/refresh') {
+        refreshes += 1;
+        return refreshes === 1 ? problem(403, 'CSRF_INVALID') : noContent();
+      }
+      return refreshes >= 2 ? json({ ok: true }) : problem(401, 'UNAUTHENTICATED');
+    });
+    await expect(customFetch('/api/me')).resolves.toEqual({ ok: true });
+    expect(refreshes).toBe(2);
+  });
+
+  it('Web Locks 가 있으면 회전을 탭 사이 락 안에서 하고, 다른 탭이 먼저 회전했으면 회전하지 않는다', async () => {
+    setCookie('tok');
+    const lockNames: string[] = [];
+    // http.ts 는 navigator.locks 만 읽는다.
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: (name: string, _options: LockOptions, task: () => Promise<unknown>) => {
+          lockNames.push(name);
+          // 락을 기다리는 동안 다른 탭이 회전을 마친 상황.
+          localStorage.setItem('auth:lastRefreshAt', String(Date.now() + 1000));
+          return task();
+        },
+      },
+    });
+    let retried = false;
+    const { calls } = stubFetch((url) => {
+      if (url === '/api/me' && retried) return json({ ok: true });
+      if (url === '/api/me') {
+        retried = true;
+        return problem(401, 'UNAUTHENTICATED');
+      }
+      return noContent();
+    });
+
+    await expect(customFetch('/api/me')).resolves.toEqual({ ok: true });
+    expect(lockNames).toEqual(['movierecord-auth-refresh']);
+    expect(refreshCalls(calls)).toBe(0);
+  });
+
+  it('회전 요청에는 시간 제한 signal 을 달고, 시간 초과(TimeoutError)는 비로그인으로 확정하지 않고 실패로 낸다', async () => {
+    setCookie('tok');
+    const expired = vi.fn();
+    onSessionExpired(expired);
+    let refreshSignal: AbortSignal | null | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url === '/api/auth/refresh') {
+          refreshSignal = init.signal;
+          return Promise.reject(new DOMException('signal timed out', 'TimeoutError'));
+        }
+        return Promise.resolve(problem(401, 'UNAUTHENTICATED'));
+      }),
+    );
+    const error = (await customFetch('/api/me').catch((e: unknown) => e)) as ApiError;
+    expect(refreshSignal).toBeInstanceOf(AbortSignal);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.status).toBe(0);
+    expect(expired).not.toHaveBeenCalled();
+  });
+
+  it('회전 요청이 취소(AbortError)돼도 실패로 낸다', async () => {
+    setCookie('tok');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url === '/api/auth/refresh') return Promise.reject(new DOMException('aborted', 'AbortError'));
+        return Promise.resolve(problem(401, 'UNAUTHENTICATED'));
+      }),
+    );
+    const error = (await customFetch('/api/me').catch((e: unknown) => e)) as ApiError;
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.status).toBe(0);
+  });
+
+  it('회전에 성공하면 다른 탭이 볼 수 있게 시각을 남긴다', async () => {
+    setCookie('tok');
+    let rotated = false;
+    stubFetch((url) => {
+      if (url === '/api/auth/refresh') {
+        rotated = true;
+        return noContent();
+      }
+      return rotated ? json({}) : problem(401, 'UNAUTHENTICATED');
+    });
+    await customFetch('/api/me');
+    expect(Number(localStorage.getItem('auth:lastRefreshAt'))).toBeGreaterThan(0);
+  });
+});
+
+/** AbortSignal.timeout 이 없는 브라우저(Safari 16 미만 등)를 흉내 낸다. 테스트가 끝나면 되돌린다. */
+function withoutNativeTimeout() {
+  const original = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout');
+  Object.defineProperty(AbortSignal, 'timeout', { value: undefined, configurable: true, writable: true });
+  return () => {
+    if (original) Object.defineProperty(AbortSignal, 'timeout', original);
+  };
+}
+
+describe('timeoutSignal', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('AbortSignal.timeout 이 없으면 타이머로 같은 시간 뒤 TimeoutError 로 끊는다', () => {
+    const restore = withoutNativeTimeout();
+    vi.useFakeTimers();
+    try {
+      const { signal } = timeoutSignal(1000);
+      vi.advanceTimersByTime(999);
+      expect(signal.aborted).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(signal.aborted).toBe(true);
+      expect((signal.reason as DOMException).name).toBe('TimeoutError');
+    } finally {
+      restore();
+    }
+  });
+
+  it('clear() 하면 타이머를 정리해 끊지 않는다', () => {
+    const restore = withoutNativeTimeout();
+    vi.useFakeTimers();
+    try {
+      const { signal, clear } = timeoutSignal(1000);
+      clear();
+      vi.advanceTimersByTime(5000);
+      expect(signal.aborted).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      restore();
+    }
+  });
+
+  it('AbortSignal.timeout 이 없어도 토큰 회전이 동작한다', async () => {
+    const restore = withoutNativeTimeout();
+    try {
+      setCookie('tok');
+      let rotated = false;
+      const { calls } = stubFetch((url) => {
+        if (url === '/api/auth/refresh') {
+          rotated = true;
+          return noContent();
+        }
+        return rotated ? json({ ok: true }) : problem(401, 'UNAUTHENTICATED');
+      });
+      await expect(customFetch('/api/me')).resolves.toEqual({ ok: true });
+      expect(refreshCalls(calls)).toBe(1);
+      expect(calls.find((c) => c.url === '/api/auth/refresh')).toBeTruthy();
+    } finally {
+      restore();
+    }
+  });
+
+  it('락 안에서 CSRF 쿠키 확보가 시간 제한을 넘기면 회전 실패로 끝낸다(비로그인 확정 아님)', async () => {
+    const restore = withoutNativeTimeout();
+    vi.useFakeTimers();
+    try {
+      const expired = vi.fn();
+      onSessionExpired(expired);
+      // 쿠키가 없어 회전 전에 GET /api/auth/csrf 를 부르는데, 그 응답이 오지 않는다.
+      const { calls } = stubFetch((url) =>
+        url === '/api/auth/csrf' ? new Promise<Response>(() => undefined) : problem(401, 'UNAUTHENTICATED'),
+      );
+      const result = customFetch('/api/me').catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(10_000);
+      const error = (await result) as ApiError;
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(0);
+      expect((error.cause as DOMException).name).toBe('TimeoutError');
+      expect(expired).not.toHaveBeenCalled();
+      expect(refreshCalls(calls)).toBe(0);
+    } finally {
+      restore();
+    }
   });
 });

@@ -77,9 +77,9 @@ class RecordControllerTest {
 
     @Test
     void GET_contents_미인증_로그인_리다이렉트() throws Exception {
-        mockMvc.perform(get("/records").param("filter", "mine"))
+        mockMvc.perform(get("/records").queryParam("filter", "mine"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/auth/login"));
+                .andExpect(redirectedUrl("/auth/login?next=%2Frecords%3Ffilter%3Dmine"));
     }
 
     @Test

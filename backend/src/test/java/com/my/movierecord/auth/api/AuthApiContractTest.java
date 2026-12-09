@@ -22,6 +22,9 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
@@ -389,14 +392,32 @@ class AuthApiContractTest {
                         && c.contains("Path=/api/auth") && c.contains("HttpOnly"));
     }
 
+    /** 비로그인 방문자의 SPA 가 늘 보내는 요청이라 경고 로그를 남기지 않는다(debug). */
     @Test
-    void refresh_쿠키가_없으면_401_REFRESH_INVALID() throws Exception {
+    @ExtendWith(OutputCaptureExtension.class)
+    void refresh_쿠키가_없으면_401_REFRESH_INVALID_이고_경고로그를_남기지_않는다(CapturedOutput output) throws Exception {
         mockMvc.perform(withCsrf(post("/api/auth/refresh")))
                 .andExpect(status().isUnauthorized())
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(jsonPath("$.code").value("REFRESH_INVALID"));
 
         then(tokenService).shouldHaveNoInteractions();
+        assertThat(output.getAll().lines())
+                .noneMatch(line -> line.contains("WARN") && line.contains("Missing refresh token cookie"));
+    }
+
+    /** 폐기·재사용·만료 같은 실패는 지금처럼 경고로 남긴다. */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void refresh_쓸_수_없는_토큰은_경고로그를_남긴다(CapturedOutput output) throws Exception {
+        willThrow(new InvalidRefreshTokenException("Refresh token reuse detected")).given(tokenService).refresh(any());
+
+        mockMvc.perform(withCsrf(post("/api/auth/refresh"))
+                        .cookie(new Cookie(CookieUtil.REFRESH_TOKEN, "reused")))
+                .andExpect(status().isUnauthorized());
+
+        assertThat(output.getAll().lines())
+                .anyMatch(line -> line.contains("WARN") && line.contains("Refresh token reuse detected"));
     }
 
     @Test

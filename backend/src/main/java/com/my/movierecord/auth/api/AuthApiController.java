@@ -47,8 +47,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 /**
  * 인증 API({@code /api/auth/*}, {@code /api/me}). 계약은 {@code api/openapi.yaml}이고 매핑은 생성된 {@link AuthApi}가 갖는다.
  *
- * <p>서버 렌더링 화면의 폼 로그인({@code POST /login}), 회원가입({@code POST /auth/signup}), 로그아웃({@code POST /auth/logout})과
- * 같은 서비스·검증 규칙을 쓴다. 실패 응답은 {@code ApiExceptionHandler}가 {@code Problem}으로 바꾸고, 요청 본문 검증 실패와
+ * <p>아이디·비밀번호 로그인과 회원가입은 이 API 만 받는다(SPA 로그인·회원가입 화면이 부른다). 서버 렌더링 화면의 로그아웃 대체 경로
+ * ({@code POST /auth/logout})와 같은 서비스를 쓴다. 실패 응답은 {@code ApiExceptionHandler}가 {@code Problem}으로 바꾸고, 요청 본문 검증 실패와
  * 토큰 회전 실패만 이 컨트롤러의 {@code @ExceptionHandler}가 맡는다(메시지 원천 통일, 죽은 리프레시 쿠키 삭제).
  */
 @Slf4j
@@ -103,7 +103,7 @@ public class AuthApiController implements AuthApi {
     }
 
     /**
-     * 서버 렌더링 회원가입과 같은 {@link SignupForm} 규칙(메시지 포함)과 비밀번호 확인 검사를 거친다. 검증 규칙은
+     * {@link SignupForm} 규칙(메시지 포함)과 비밀번호 확인 검사를 거친다. 검증 규칙은
      * {@code SignupForm} 한곳에만 있고, 스펙의 {@code SignupRequest}에는 필수 여부만 있다.
      */
     @Override
@@ -121,7 +121,7 @@ public class AuthApiController implements AuthApi {
     @Override
     public ResponseEntity<Void> refreshTokens(@Nullable String refreshToken) {
         if (refreshToken == null || refreshToken.isBlank()) {
-            throw new InvalidRefreshTokenException("Missing refresh token cookie");
+            throw new MissingRefreshTokenException();
         }
         TokenPair tokens = tokenService.refresh(refreshToken);
         return ResponseEntity.noContent().headers(setCookies(cookieUtil.tokenCookies(tokens))).build();
@@ -159,13 +159,25 @@ public class AuthApiController implements AuthApi {
      */
     @ExceptionHandler({InvalidRefreshTokenException.class, ExpiredRefreshTokenException.class})
     public ResponseEntity<ProblemDetail> handleRefreshFailure(RuntimeException ex, HttpServletRequest request) {
-        log.warn("401 Unauthorized at {}: {}", request.getRequestURI(), ex.getMessage());
+        if (ex instanceof MissingRefreshTokenException) {
+            // 비로그인 방문자의 SPA 가 로그인 상태를 확인하며 늘 보내는 요청이다. 정상 흐름이라 경고로 남기지 않는다.
+            log.debug("401 Unauthorized at {}: {}", request.getRequestURI(), ex.getMessage());
+        } else {
+            log.warn("401 Unauthorized at {}: {}", request.getRequestURI(), ex.getMessage());
+        }
         ProblemDetail body = ex instanceof ExpiredRefreshTokenException
                 ? ApiProblems.of(HttpStatus.UNAUTHORIZED, ApiErrorCode.REFRESH_EXPIRED, "로그인이 만료되었습니다. 다시 로그인해주세요.")
                 : ApiProblems.of(HttpStatus.UNAUTHORIZED, ApiErrorCode.REFRESH_INVALID, "다시 로그인해주세요.");
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .headers(setCookies(List.of(cookieUtil.clearingRefreshCookie())))
                 .body(body);
+    }
+
+    /** 리프레시 쿠키 자체가 없는 회전 요청. 응답은 다른 회전 실패와 같고(401 REFRESH_INVALID) 로그 수준만 다르다. */
+    static final class MissingRefreshTokenException extends InvalidRefreshTokenException {
+        MissingRefreshTokenException() {
+            super("Missing refresh token cookie");
+        }
     }
 
     /** 빈 값만 거른다(길이 등은 따지지 않는다). 틀린 값은 인증 실패로 처리한다. */

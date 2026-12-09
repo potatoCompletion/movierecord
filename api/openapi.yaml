@@ -103,7 +103,7 @@ paths:
       summary: 회원가입
       description: |
         가입한 계정은 관리자 승인 전까지 `PENDING`이라 로그인할 수 없다. 자동 로그인하지 않는다.
-        검증 규칙은 서버 렌더링 회원가입 화면과 같다. 비밀번호 확인이 다르면 `passwordConfirm` 필드 오류(`code`=`mismatch`)다.
+        검증 규칙은 아래 `SignupRequest` 설명과 같다. 비밀번호 확인이 다르면 `passwordConfirm` 필드 오류(`code`=`mismatch`)다.
       security:
         - csrfHeader: []
       requestBody:
@@ -432,10 +432,11 @@ components:
     SignupRequest:
       type: object
       description: |
-        검증 규칙은 서버 렌더링 회원가입 화면(`SignupForm`) 한곳에만 있고, 이 API도 그 규칙과 메시지를 그대로 쓴다.
+        검증 규칙은 서버의 `SignupForm` 한곳에만 있고, 이 API는 그 규칙과 메시지를 그대로 쓴다.
         그래서 아래 규칙은 스키마 제약(minLength 등)이 아니라 설명으로만 적는다. 위반하면 400 `VALIDATION_FAILED`이고,
         `errors[].code`는 제약 이름(`NotBlank`, `Size`, `Pattern`, `Utf8MaxBytes`) 또는 `mismatch`,
         `errors[].message`는 요청 언어와 관계없이 한국어 고정 문구다. 공백만 있는 값은 빈 값으로 본다.
+        SPA 회원가입 화면의 즉시 검사는 이 규칙을 옮긴 것이고, 최종 판단은 이 API 의 응답이다.
       required: [name, username, password, passwordConfirm]
       properties:
         name:

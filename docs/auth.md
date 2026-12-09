@@ -2,11 +2,11 @@
 
 > [← README](../README.md)
 
-폼 로그인, JSON 로그인 API, OAuth2 소셜 로그인을 하나의 필터 체인에서 처리하고, HTTP 세션 없이 JWT 액세스 토큰과 서버 보관 리프레시 토큰으로 인증 상태를 유지합니다. 관련 패키지는 `auth/`(api, security, handler, oauth, service, domain)와 `config/SecurityConfig`입니다.
+아이디·비밀번호 로그인(JSON API)과 OAuth2 소셜 로그인을 하나의 필터 체인에서 처리하고, HTTP 세션 없이 JWT 액세스 토큰과 서버 보관 리프레시 토큰으로 인증 상태를 유지합니다. 관련 패키지는 `auth/`(api, security, handler, oauth, service, domain)와 `config/SecurityConfig`입니다.
 
-SPA 전환 중이라 서버 렌더링 로그인·회원가입 화면(폼 로그인 `POST /login`)과 인증 API(`/api/auth/*`, `/api/me`)가 함께 동작합니다. 로그인 화면을 SPA로 옮기면 폼 로그인을 없애고 OAuth2 리다이렉트 설정을 바꿉니다([SPA 전환 설계](spa-migration/README.md)).
+로그인·회원가입 화면은 React SPA(`/auth/login`, `/auth/signup`, nginx 가 서빙)이고 인증 API(`/api/auth/*`, `/api/me`)를 부릅니다. 예전 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면은 없앴습니다. 나머지 화면은 아직 서버 렌더링이라 같은 쿠키로 로그인 상태를 읽습니다([SPA 전환 설계](spa-migration/README.md), SPA 쪽은 [4장](#4-spa-로그인회원가입-화면)).
 
-## 1. Spring Security — 폼 로그인과 OAuth2 이중 인증 체계
+## 1. Spring Security — 아이디·비밀번호 로그인과 OAuth2 이중 인증 체계
 
 **설계 목표**
 
@@ -22,22 +22,20 @@ SPA 전환 중이라 서버 렌더링 로그인·회원가입 화면(폼 로그�
           WITHDRAWN
 ```
 
-**폼 로그인 경로**
+**아이디·비밀번호 로그인 경로**
 
-`UserService`가 `UserDetailsService`를 구현합니다. `loadUserByUsername()`은 계정 상태를 예외로 던지지 않고 `UserDetails`의 `enabled`/`accountNonLocked` 플래그로만 넘깁니다. 상태 검사는 `FormLoginAuthenticationConfig`의 `DaoAuthenticationProvider`가 비밀번호 검증 이후(post-authentication checks, `AccountStatusUserDetailsChecker`)에 수행합니다.
+`UserService`가 `UserDetailsService`를 구현합니다. `loadUserByUsername()`은 계정 상태를 예외로 던지지 않고 `UserDetails`의 `enabled`/`accountNonLocked` 플래그로만 넘깁니다. 상태 검사는 `FormLoginAuthenticationConfig`의 `DaoAuthenticationProvider`가 비밀번호 검증 이후(post-authentication checks, `AccountStatusUserDetailsChecker`)에 수행합니다. 클래스 이름은 폼 로그인이 있던 때의 것입니다.
 
-JSON 로그인(`POST /api/auth/login`)도 같은 provider 인스턴스를 씁니다. `FormLoginAuthenticationConfig`가 이 provider 하나만 감싼 `AuthenticationManager` 빈(`apiAuthenticationManager`)을 따로 등록하고, 로그인 컨트롤러가 이 빈을 주입받습니다. Spring Security 의 전역 매니저는 `AuthenticationProvider` 빈으로 먼저 만들어지므로, 이 빈을 추가해도 폼 로그인이 쓰는 매니저는 바뀌지 않습니다(`FormLoginAuthenticationConfigTest`). 실패 응답은 아래 표처럼 두 경로가 같은 규칙입니다.
+JSON 로그인(`POST /api/auth/login`)이 이 provider 를 씁니다. `FormLoginAuthenticationConfig`가 이 provider 하나만 감싼 `AuthenticationManager` 빈(`apiAuthenticationManager`)을 등록하고, 로그인 컨트롤러가 이 빈을 주입받습니다. Spring Security 의 전역 매니저도 같은 provider 하나로 만들어집니다(`FormLoginAuthenticationConfigTest`).
 
-| 경우 | 폼 로그인 | JSON 로그인 |
-|------|-----------|-------------|
-| 비밀번호가 맞은 `PENDING` (`DisabledException`) | `/auth/login?disabled` | 403 `ACCOUNT_PENDING` |
-| 비밀번호가 맞은 `WITHDRAWN` (`LockedException`) | `/auth/login?withdrawn` | 403 `ACCOUNT_WITHDRAWN` |
-| 그 밖의 실패 | `/auth/login?error` | 401 `INVALID_CREDENTIALS` |
+| 경우 | 응답 |
+|------|------|
+| 비밀번호가 맞은 `PENDING` (`DisabledException`) | 403 `ACCOUNT_PENDING` |
+| 비밀번호가 맞은 `WITHDRAWN` (`LockedException`) | 403 `ACCOUNT_WITHDRAWN` |
+| 그 밖의 실패(없는 아이디, 틀린 비밀번호, OAuth2 전용 계정) | 401 `INVALID_CREDENTIALS` |
 
-- 비밀번호가 맞은 `PENDING` → `DisabledException` → 로그인 실패 핸들러가 `/auth/login?disabled`로 리다이렉트
-- 비밀번호가 맞은 `WITHDRAWN` → `LockedException` → `/auth/login?withdrawn`으로 리다이렉트
-- 없는 아이디, 틀린 비밀번호(계정 상태 무관), OAuth2 전용 계정 → 모두 `/auth/login?error`
-- OAuth2 전용 계정(`provider != null`) → `UsernameNotFoundException`으로 폼 로그인 자체를 차단(없는 아이디와 같은 경로로 처리). 비밀번호 필드에는 `{noop}OAUTH_ACCOUNT_NO_PASSWORD` 센티넬 값을 저장해 실수로 인증이 통과되지 않도록 이중 방어
+- 계정 상태는 비밀번호가 맞을 때만 드러납니다. 모든 실패 경로가 비밀번호 비교를 정확히 한 번 거쳐 응답 시간으로도 구분되지 않습니다(`PasswordLoginFailureTest`).
+- OAuth2 전용 계정(`provider != null`) → `UsernameNotFoundException`으로 아이디·비밀번호 로그인 자체를 차단(없는 아이디와 같은 경로로 처리). 비밀번호 필드에는 `{noop}OAUTH_ACCOUNT_NO_PASSWORD` 센티넬 값을 저장해 실수로 인증이 통과되지 않도록 이중 방어
 - 없는 아이디에 대한 더미 비밀번호 비교와 `hideUserNotFoundExceptions`는 `DaoAuthenticationProvider` 기본 동작을 그대로 사용
 
 **OAuth2 경로**
@@ -52,26 +50,26 @@ if (user.getStatus() == UserStatus.PENDING) {
 }
 ```
 
-`OAuth2LoginFailureHandler`는 `errorCode`를 Java 21 switch expression으로 분기해 설정(`OAuth2RedirectProperties`)의 고정 경로로 보냅니다.
+`OAuth2LoginFailureHandler`는 `errorCode`를 Java 21 switch expression으로 분기해 설정(`OAuth2RedirectProperties`)의 고정 경로로 보냅니다. 기본값은 SPA 로그인 화면의 안내 쿼리이고, 화면이 쿼리별로 정해진 문구를 보여 줍니다(쿼리 값을 화면에 그대로 옮기지 않습니다).
 
 ```java
 url = switch (oae.getError().getErrorCode()) {
     case "account_pending"   -> redirects.pending();    // 기본값 /auth/login?disabled
     case "account_withdrawn" -> redirects.withdrawn();  // 기본값 /auth/login?withdrawn
-    case "access_denied"     -> redirects.cancelled();  // IdP 동의 화면에서 취소. 기본값 /auth/login?error
-    default                  -> redirects.failed();     // 기본값 /auth/login?error
+    case "access_denied"     -> redirects.cancelled();  // IdP 동의 화면에서 취소. 기본값 /auth/login?oauthError
+    default                  -> redirects.failed();     // 기본값 /auth/login?oauthError
 };
 ```
 
-성공 후 리다이렉트(`app.auth.oauth2-redirect.success`, 기본값 `/records`)도 같은 설정에 있습니다. 대상은 설정에서만 오고 요청(쿼리·헤더·Referer)에서 받지 않으며, IdP 가 준 오류 설명은 URL에 넣지 않습니다. 설정 값은 같은 오리진의 경로(`/`로 시작, `//`·`/\`로 시작하지 않음, 공백·제어 문자 없음)만 받고, 어기면 기동이 실패합니다. SPA 로그인 화면으로 바꿀 때는 `application.properties`의 `app.auth.oauth2-redirect.*` 다섯 값만 바꿉니다.
+성공 후 리다이렉트(`app.auth.oauth2-redirect.success`, 기본값 `/records`)도 같은 설정에 있습니다. 토큰 쿠키가 이 리다이렉트 응답에 이미 실리므로 서버 렌더링 화면으로 바로 보내고, 별도 콜백 화면(`/auth/callback`)은 두지 않았습니다. 대상은 설정에서만 오고 요청(쿼리·헤더·Referer)에서 받지 않으며, IdP 가 준 오류 설명은 URL에 넣지 않습니다. 설정 값은 같은 오리진의 경로(`SameOriginPaths`: `/`로 시작, `//`·`/\`로 시작하지 않음, 공백·제어 문자·백슬래시 없음)만 받고, 어기면 기동이 실패합니다.
 
 **핸들러 분리**
 
-성공·실패 후처리 로직을 `LoginSuccessHandler`, `OAuth2LoginSuccessHandler`, `LoginFailureHandler`, `OAuth2LoginFailureHandler` 네 클래스로 분리하고 `SecurityConfig`에 주입했습니다. 로그인 성공 공통 처리(최근 로그인 시각 기록 → 사용자 조회 → 토큰 쌍 발급)는 `AuthSessionService.establish()`에 있고, 두 성공 핸들러와 JSON 로그인 컨트롤러가 함께 씁니다. 쿠키를 응답에 쓰는 방법만 호출하는 쪽마다 다릅니다(핸들러는 `HttpServletResponse`, 컨트롤러는 `ResponseEntity` 헤더).
+OAuth2 성공·실패 후처리는 `OAuth2LoginSuccessHandler`, `OAuth2LoginFailureHandler`로 분리해 `SecurityConfig`에 주입했습니다. 로그인 성공 공통 처리(최근 로그인 시각 기록 → 사용자 조회 → 토큰 쌍 발급)는 `AuthSessionService.establish()`에 있고, OAuth2 성공 핸들러와 JSON 로그인 컨트롤러가 함께 씁니다. 쿠키를 응답에 쓰는 방법만 호출하는 쪽마다 다릅니다(핸들러는 `HttpServletResponse`, 컨트롤러는 `ResponseEntity` 헤더).
 
 **결과**
 
-폼 로그인·소셜 로그인 어느 경로로 시도해도 PENDING·WITHDRAWN 계정은 동일한 안내 메시지 화면으로 리다이렉트됩니다. 폼 로그인에서는 비밀번호가 맞은 경우에만 이 안내가 나오고, 그 밖의 실패는 모두 같은 응답입니다.
+아이디·비밀번호·소셜 로그인 어느 경로로 시도해도 PENDING·WITHDRAWN 계정은 로그인 화면에서 같은 안내 문구를 봅니다. 아이디·비밀번호 로그인에서는 비밀번호가 맞은 경우에만 이 안내가 나오고, 그 밖의 실패는 모두 같은 응답입니다.
 
 **데모 계정**
 
@@ -154,10 +152,10 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 | `POST /api/auth/logout` | 204, 쿠키 삭제 | — |
 | `GET /api/me` | 200 `{id, username, nickname, role, provider}` | 401 `UNAUTHENTICATED` |
 
-- 회원가입 검증 규칙은 `SignupForm` 한곳에만 있습니다. API도 서버 렌더링 화면과 같은 규칙·메시지를 쓰고, 스펙의 `SignupRequest`에는 필수 여부만 두고 길이·패턴은 설명으로만 적었습니다(생성된 모델의 Bean Validation 이 먼저 실패해 검증기 기본 문구·영어 메시지가 나가지 않게). 필수 필드가 빠져 생성 모델 검증이 실패해도 오류 목록은 `SignupForm` 규칙으로 다시 만듭니다. 그래서 `errors[].message`는 요청 언어와 관계없이 한국어 고정 문구이고, `code`는 제약 이름(`NotBlank`, `Size`, `Pattern`, `Utf8MaxBytes`) 또는 `mismatch`(비밀번호 확인 불일치)입니다. 로그인 API의 빈 값도 같은 방식으로 `NotBlank`와 고정 문구입니다.
-- 비밀번호는 글자 수(8~72자)와 함께 UTF-8 72바이트 이내여야 합니다(`@Utf8MaxBytes`). BCrypt 는 72바이트를 넘는 값을 해시하지 못하므로, 한글이 많은 비밀번호는 72자보다 먼저 걸립니다. 화면과 API 모두 필드 오류로 돌려줍니다. 로그인할 때는 BCrypt 가 앞 72바이트만 비교하므로 길이로 실패하지 않습니다.
-- 아이디 중복은 먼저 조회로 거르고, 동시 가입으로 조회를 함께 통과한 경우는 저장 시 유니크 제약(`uk_users_username`) 위반을 같은 "아이디 중복"(화면은 필드 오류, API 는 409 `USERNAME_TAKEN`)으로 바꿉니다. 기본 닉네임은 아이디와 같은데, 다른 사용자가 그 값을 이미 닉네임으로 쓰면 `아이디_1234`처럼 숫자 접미사를 붙입니다. 닉네임은 가입 후 바꿀 수 있으므로 닉네임 때문에 가입을 막지 않습니다.
-- 사용자 조회 중 DB 장애 같은 서버 쪽 오류(`InternalAuthenticationServiceException`)는 JSON 로그인에서 401 이 아니라 500 `INTERNAL_ERROR`입니다. 폼 로그인은 기존대로 `?error`로 보냅니다.
+- 회원가입 검증 규칙은 `SignupForm` 한곳에만 있습니다. API는 그 규칙·메시지를 쓰고, 스펙의 `SignupRequest`에는 필수 여부만 두고 길이·패턴은 설명으로만 적었습니다(생성된 모델의 Bean Validation 이 먼저 실패해 검증기 기본 문구·영어 메시지가 나가지 않게). 필수 필드가 빠져 생성 모델 검증이 실패해도 오류 목록은 `SignupForm` 규칙으로 다시 만듭니다. 그래서 `errors[].message`는 요청 언어와 관계없이 한국어 고정 문구이고, `code`는 제약 이름(`NotBlank`, `Size`, `Pattern`, `Utf8MaxBytes`) 또는 `mismatch`(비밀번호 확인 불일치)입니다. 로그인 API의 빈 값도 같은 방식으로 `NotBlank`와 고정 문구입니다.
+- 비밀번호는 글자 수(8~72자)와 함께 UTF-8 72바이트 이내여야 합니다(`@Utf8MaxBytes`). BCrypt 는 72바이트를 넘는 값을 해시하지 못하므로, 한글이 많은 비밀번호는 72자보다 먼저 걸립니다. API 는 필드 오류(400)로 돌려줍니다. 로그인할 때는 BCrypt 가 앞 72바이트만 비교하므로 길이로 실패하지 않습니다.
+- 아이디 중복은 먼저 조회로 거르고, 동시 가입으로 조회를 함께 통과한 경우는 저장 시 유니크 제약(`uk_users_username`) 위반을 같은 "아이디 중복"(화면은 필드 오류, API 는 409 `USERNAME_TAKEN`)으로 바꿉니다. 기본 닉네임은 아이디와 같은데, 다른 사용자가 그 값을 이미 닉네임으로 쓰면 `아이디_1234`처럼 숫자 접미사를 붙입니다. 닉네임은 가입 후 바꿀 수 있으므로 닉네임 때문에 가입을 막지 않습니다. 닉네임 확인과 저장 사이에 다른 가입이 같은 닉네임을 먼저 저장하면(`uk_users_nickname` 위반) 접미사를 새로 골라 한 번 더 저장합니다. 그래서 가입 저장은 시도마다 별도 트랜잭션입니다(제약 위반으로 실패한 트랜잭션은 롤백 전용).
+- 사용자 조회 중 DB 장애 같은 서버 쪽 오류(`InternalAuthenticationServiceException`)는 401 이 아니라 500 `INTERNAL_ERROR`입니다.
 - `GET /api/me`는 액세스 토큰 클레임이 아니라 DB의 현재 값을 줍니다. 닉네임을 바꾼 직후에도 맞고, 토큰의 사용자가 없거나 `ACTIVE`가 아니면 401입니다.
 - JSON 로그인 요청에 이전 `REFRESH_TOKEN`이 실려 오면 새 쌍을 발급하기 전에 폐기합니다.
 - 서버 렌더링 화면의 로그아웃 폼(헤더, 마이페이지 사이드 메뉴)은 모두 `data-api-logout`을 달고, `/js/logout.js`가 `POST /api/auth/logout`(폼의 `_csrf` 값을 함께 보냄)을 먼저 불러 리프레시 토큰을 서버에서 폐기한 뒤 홈으로 이동합니다. 리프레시 쿠키가 `/auth/logout`으로는 전송되지 않기 때문입니다. API 가 2xx 가 아니거나 네트워크 오류면 원래 폼(`POST /auth/logout`, 인증 쿠키 3개 삭제 후 `redirect:/`)을 제출합니다. `LogoutFormTemplateTest`가 속성 누락을, `backend/src/test/js/logout.test.mjs`(CI `backend-js` 잡)가 대체 경로를 검증합니다.
@@ -176,7 +174,7 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 
 | 상황 | `/api/**` | 서버 렌더링 경로 |
 |------|-----------|------------------|
-| 미인증 | 401 `Problem` `UNAUTHENTICATED` (`Accept`와 무관, 리다이렉트 없음) | `/auth/login`으로 리다이렉트 (JSON만 받는 요청은 기존 401 JSON) |
+| 미인증 | 401 `Problem` `UNAUTHENTICATED` (`Accept`와 무관, 리다이렉트 없음) | SPA 로그인 화면 `/auth/login`으로 리다이렉트. GET 이면 원래 경로를 `?next=`로 넘긴다(같은 오리진 경로만, `SameOriginPaths`). JSON만 받는 요청은 기존 401 JSON |
 | 접근 거부 | 403 `Problem` `FORBIDDEN` | 기본 403 처리 |
 | CSRF 실패 | 403 `Problem` `CSRF_INVALID` | 기본 403 처리 |
 | `Accept`로 줄 형식 없음 / `Content-Type` 미지원 | 406 `NOT_ACCEPTABLE` / 415 `UNSUPPORTED_MEDIA_TYPE` `Problem` | 기존 오류 뷰(상태 코드만 406·415) |
@@ -188,4 +186,30 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 
 **레이트리밋(nginx)**
 
-`POST /api/auth/login`, `POST /api/auth/signup`은 폼 로그인·회원가입과 같은 `auth_post` 존(IP당 5r/m, burst 5, 합산)을 씁니다. `POST /api/auth/refresh`는 별도 `auth_refresh` 존(30r/m, burst 10)입니다. 이 세 API 경로의 429 는 nginx 가 `error_page 429 @api_rate_limited`로 `Problem` JSON(`code=RATE_LIMITED`)을 돌려주고, 폼 경로는 nginx 기본 응답 그대로입니다. CI의 웹 스모크 테스트(`scripts/ci/web-smoke.sh`)가 두 존의 429와 응답 형식을 확인합니다.
+`POST /api/auth/login`, `POST /api/auth/signup`은 `auth_post` 존(IP당 5r/m, burst 5, 합산)을 씁니다. `POST /api/auth/refresh`는 별도 `auth_refresh_session` 존(30r/m, burst 10)인데, 리프레시 쿠키(`REFRESH_TOKEN`, 값이 비지 않은 것)가 실린 POST 만 셉니다(`map "$request_method:$http_cookie"`, 쿠키 이름은 대소문자 구분 없이). 비로그인 방문자는 SPA 화면을 열 때 쿠키 없이 회전을 한 번 시도해 401 을 받는데, 이것까지 세면 같은 IP 뒤의 로그인 사용자 회전이 429 가 되기 때문입니다(쿠키 없는 회전은 서버가 DB 를 보지 않고 401). 키를 바꾸면서 존 이름도 바꿨습니다(예전 `auth_refresh`). `$cookie_` 변수는 이름 대소문자를 구분하지 않을 수 있어 다른 대소문자의 빈 쿠키를 앞에 두면 판단이 흐려지므로 Cookie 헤더 원문을 정규식으로 봅니다. 웹 스모크가 쿠키 없음 14회 → 429 없음, 있음 14회 → 429, 빈 값은 세지 않음, 대소문자가 섞인 쿠키·소문자 이름도 센다는 것을 확인합니다. 이 세 API 경로의 429 는 nginx 가 `error_page 429 @api_rate_limited`로 `Problem` JSON(`code=RATE_LIMITED`)을 돌려줍니다. 본문의 `instance`는 요청 URI 를 그대로 넣지 않고 `map`으로 정한 값만 씁니다. 폼 로그인 경로(`POST /login`)를 없앴으므로 그 경로의 제한도 없앴고, `auth_post` 존의 이름과 키는 그대로입니다(키가 바뀐 존을 같은 이름으로 두면 reload 가 거부됩니다). CI의 웹 스모크 테스트(`scripts/ci/web-smoke.sh`)가 두 존의 429와 응답 형식을 확인합니다.
+
+## 4. SPA 로그인·회원가입 화면
+
+nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`location =`) SPA `index.html`을 주고, 그 밖의 `/auth/*`(서버 렌더링 화면의 로그아웃 대체 경로 `POST /auth/logout` 등)는 Spring 으로 보냅니다. 끝에 `/`가 붙은 주소는 쿼리를 살려 정규 경로로 301, 예전 폼이 보내는 `POST /auth/login`·`/auth/signup`은 같은 화면으로 303(GET) 입니다. Spring 의 `/auth/login`·`/auth/signup`은 열어 둔 채(permitAll) 화면이 없어 404 입니다(로컬처럼 nginx 없이 Spring 까지 와도 리다이렉트가 같은 경로로 돌지 않게).
+
+**fetch 래퍼(`frontend/src/api/http.ts`의 `customFetch`)**
+
+- 같은 출처로 가는 상태 변경 요청(POST·PUT·PATCH·DELETE)에만 `XSRF-TOKEN` 쿠키 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣습니다. 쿠키가 없으면 먼저 `GET /api/auth/csrf`로 받습니다(동시에 여러 요청이 와도 한 번). 403 `CSRF_INVALID`면 토큰을 다시 받아 한 번만 다시 보냅니다.
+- 401 이면 `POST /api/auth/refresh`를 한 번 시도하고, 성공하면 원 요청을 한 번만 다시 보냅니다. 회전은 탭 안에서 진행 중인 Promise 를 공유하고(single-flight), `navigator.locks`가 있으면 탭 사이에서도 락으로 직렬화합니다. 락을 얻은 뒤 다른 탭이 이미 회전했으면(`localStorage`의 `auth:lastRefreshAt`) 회전 없이 다시 보내기만 합니다. 같은 리프레시 토큰을 두 번 내면 서버가 탈취로 보고 그 로그인의 토큰을 모두 폐기하기 때문입니다. 회전(필요하면 그 안의 CSRF 쿠키 확보·재시도 포함)은 10초, 락 대기는 15초 시간 제한이 있고, 시간이 지나면 실패(로그인 상태 유지)로 봅니다. `AbortSignal.timeout`이 없는 브라우저(Safari 16 미만)에서는 `AbortController`와 타이머로 같은 제한을 만듭니다.
+- 한계: Web Locks 를 지원하지 않는 브라우저에서는 탭 안의 single-flight 만 합니다. 두 탭이 거의 동시에 회전하면 서버가 재사용으로 보고 그 로그인을 끊을 수 있습니다(다시 로그인하면 됩니다). 이번에는 다른 수단으로 보완하지 않았습니다.
+- 회전이 401(`REFRESH_INVALID`·`REFRESH_EXPIRED`)이면 비로그인으로 확정하고 `/api/me` 쿼리 캐시를 `null`로 바꿉니다. 회전이 429·5xx·네트워크 오류면 로그인 상태를 바꾸지 않고 그 오류를 냅니다. 인증 API 자체(`csrf`, `login`, `signup`, `refresh`, `logout`)의 401 은 회전하지 않습니다(루프 없음).
+- nginx 의 429 Problem 과 Problem 이 아닌 응답(HTML 502 등)은 `ApiError`의 `status`와 (있으면) `problem.code`로 구분합니다.
+
+**로그인 상태와 헤더**
+
+`GET /api/me`를 react-query 로 앱 시작 때 한 번 확인합니다. 로그인 상태이거나 확인이 실패했으면 창 포커스 때(1분 지난 뒤) 다시 확인하고, 비로그인으로 확정됐으면 포커스 때 다시 확인하지 않습니다(비로그인 확인은 매번 회전 요청까지 가므로). 비로그인 화면 한 번 로드의 인증 요청은 `GET /api/me`, (쿠키가 없을 때) `GET /api/auth/csrf`, `POST /api/auth/refresh` 세 건입니다(개발 서버의 React StrictMode 에서는 `/api/me`가 한 번 더 나갑니다).
+
+헤더는 로그인하면 닉네임·마이페이지·관리자 페이지(ADMIN)·로그아웃을, 비로그인이면 로그인 링크(지금 SPA 화면을 `next`로)를 보입니다. 확인이 실패하면(429·5xx) 상태를 모르므로 둘 다 두지 않습니다. 로그아웃은 `POST /api/auth/logout`이 성공해야 캐시를 비우고 `/`로 전체 이동하고, 실패하면 오류를 알리고 로그인 상태를 그대로 둡니다(쿠키가 남은 채 로그아웃된 척하지 않습니다). 두 번째 실패부터는 서버 렌더링 화면의 대체 경로 `POST /auth/logout`을 fetch 로(CSRF 는 헤더) 불러 브라우저 쿠키라도 지우고 이동합니다. 폼 제출로는 할 수 없습니다: 폼의 `_csrf`는 XOR 마스킹 값만 받는데 SPA 는 쿠키 원문만 갖고 있습니다. 이 경로는 리프레시 쿠키(`Path=/api/auth`)를 받지 못해 서버의 리프레시 토큰을 폐기하지 못합니다(만료까지 남음, logout.js 대체 경로와 같은 한계). 그것도 실패하면 새로고침 후 다시 시도하라고 안내합니다.
+
+서버 렌더링 화면도 로그인 뒤 돌아오도록 `next`를 붙입니다(`LoginRedirects`): 미인증 리다이렉트, `/records?filter=mine`, 헤더 로그인 링크와 영화·TV 상세의 "감상평 남기기"(`LoginLinkAdvice`의 `loginUrl` 모델 속성). GET 의 경로+쿼리만, `SameOriginPaths`를 지키는 값만, 홈과 로그인 화면 자신(`/auth/*`, `/login`)은 넣지 않습니다.
+
+**화면**
+
+- `/auth/login`: 성공하면 `next`나 `/records`로 전체 페이지 이동합니다(서버 렌더링 화면이 새 쿠키로 그리도록). `next`는 같은 오리진 경로만 받습니다: 원문을 검사하고(`//`, `/\`, 스킴, 공백·제어 문자 거절), URL 로 정리한(점 세그먼트 등) 결과를 다시 같은 규칙과 오리진으로 검사해 정리된 경로로 이동합니다. 로그인 화면 자신(`/auth/*`, `/login`)은 `/records`로 바꿉니다. 이미 로그인돼 있으면(서버 화면에서 액세스 토큰 만료로 왔지만 회전이 성공한 경우 등) 폼을 보이지 않고 바로 이동합니다. 오류 코드(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_WITHDRAWN`, `RATE_LIMITED`)마다 정해진 문구를 보이고, 쿼리 `?disabled`, `?withdrawn`, `?oauthError`(소셜 로그인 취소·실패), `?signup=success`와 예전 값 `?error`를 정해진 문구로 보입니다. 소셜 로그인은 `/oauth2/authorization/{google,naver}`로 가는 일반 링크입니다.
+- 알림 방식: 폼 수준 안내·오류는 항상 마운트된 화면 밖 라이브 영역(`Announcer`, 오류는 `role="alert"`, 안내는 `role="status"`)이 읽습니다. 영역을 빈 채로 먼저 그리고 내용은 다음 틱에 넣어, 클라이언트 라우팅으로 막 들어온 화면의 쿼리 안내(가입 완료 등)도 읽힙니다. 보이는 안내는 역할 없이 그리고 포커스도 옮기지 않습니다(두 번 읽히지 않게). 필드 오류는 첫 오류 필드로 포커스를 옮기고, 입력란의 `aria-describedby`로 읽힙니다. 연속 제출(더블 클릭)은 요청 한 건만 보냅니다.
+- `/auth/signup`: 클라이언트는 즉시 피드백용으로 같은 규칙(필수(Java `String.trim` 기준), 아이디 3~20자·`google_`/`naver_` 금지·줄 끝 문자 금지(Java `.`), 비밀번호 8~72자·72바이트, 확인 일치)만 검사하고, 최종 판단은 서버 400 의 `errors[]`를 필드마다 보여 줍니다. 409 `USERNAME_TAKEN`은 아이디 필드 오류입니다. 가입하면 `/auth/login?signup=success`로 갑니다. 손으로 옮긴 규칙이 서버와 어긋나지 않게 같은 경계값 표를 `SignupFormBoundaryTest`(서버)와 `signupRules.test.ts`(프런트)에 둡니다.

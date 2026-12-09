@@ -9,9 +9,10 @@
     border-bottom: 1px solid var(--color-line);
   }
 
+  /* 로고 칸이 먼저 자기 폭을 잡고, 계정 영역은 남은 폭 안에서 줄바꿈한다(로그인 상태 항목이 많아도 로고가 밀려나지 않게). */
   .inner {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
       'brand account'
       'search search'
@@ -137,7 +138,59 @@
   .account {
     grid-area: account;
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: flex-end;
+    gap: var(--space-1) var(--space-2);
+    min-width: 0;
+    /* 확인 중에도 자리를 잡아 헤더 높이가 흔들리지 않게 한다. */
+    min-height: 44px;
+  }
+
+  /* 닉네임은 이름표처럼 메뉴와 구분한다(design-direction 1-2: 닉네임과 메뉴가 같은 무게로 나열되던 문제). */
+  .nickname {
+    max-width: 12em;
+    overflow: hidden;
+    color: var(--color-text);
+    font-size: var(--text-control);
+    font-weight: 700;
+    line-height: var(--leading-control);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .accountLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-height-compact);
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-control);
+    color: var(--color-text-secondary);
+    font-size: var(--text-caption);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color var(--dur-fast) var(--ease-out);
+  }
+
+  .accountLink:hover {
+    color: var(--color-text);
+  }
+
+  /* 좁은 화면에서는 메뉴 줄에 같은 마이페이지 링크가 있으므로 계정 영역의 것은 숨긴다. */
+  @media (max-width: 599px) {
+    .accountLinkDuplicate {
+      display: none;
+    }
+  }
+
+  /* 로그아웃 실패 안내. 라이브 영역은 처음부터 접근성 트리에 있어야 읽히므로 비어 있어도 숨기지 않는다(높이 0). */
+  .accountError {
+    flex-basis: 100%;
+    color: var(--color-danger);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    text-align: end;
   }
 
   @media (min-width: 900px) {
@@ -160,6 +213,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .navLink,
+    .accountLink,
     .search,
     .searchButton {
       transition: none;

@@ -10,8 +10,7 @@ import org.springframework.stereotype.Service;
 /**
  * 로그인 성공 후 공통 처리: 최근 로그인 시각 기록, 토큰 쌍 발급.
  *
- * <p>폼 로그인({@code LoginSuccessHandler}), OAuth2 로그인({@code OAuth2LoginSuccessHandler}), JSON 로그인
- * ({@code POST /api/auth/login})이 함께 쓴다. 쿠키를 응답에 쓰는 방법은 호출하는 쪽마다 달라 여기서 하지 않는다.
+ * <p>OAuth2 로그인({@code OAuth2LoginSuccessHandler})과 JSON 로그인({@code POST /api/auth/login})이 함께 쓴다. 쿠키를 응답에 쓰는 방법은 호출하는 쪽마다 달라 여기서 하지 않는다.
  */
 @Service
 @RequiredArgsConstructor

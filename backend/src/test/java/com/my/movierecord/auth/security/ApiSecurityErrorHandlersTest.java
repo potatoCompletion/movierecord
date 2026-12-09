@@ -47,7 +47,38 @@ class ApiSecurityErrorHandlersTest {
 
         entryPoint.commence(request, response, new InsufficientAuthenticationException("x"));
 
-        assertThat(response.getRedirectedUrl()).isEqualTo("/auth/login");
+        assertThat(response.getRedirectedUrl()).isEqualTo("/auth/login?next=%2Fmy-page");
+    }
+
+    @Test
+    void 화면_경로_리다이렉트는_쿼리까지_next로_넘긴다() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/records/new");
+        request.setQueryString("tmdbId=27205&type=movie");
+
+        assertThat(redirectOf(request)).isEqualTo("/auth/login?next=%2Frecords%2Fnew%3FtmdbId%3D27205%26type%3Dmovie");
+    }
+
+    @Test
+    void GET_이_아니거나_홈이면_next_없이_로그인_화면으로() throws Exception {
+        assertThat(redirectOf(new MockHttpServletRequest("POST", "/records"))).isEqualTo("/auth/login");
+        assertThat(redirectOf(new MockHttpServletRequest("GET", "/"))).isEqualTo("/auth/login");
+    }
+
+    /** 다른 호스트로 해석될 수 있는 경로(//host, /\host)는 next 로 넘기지 않는다(open redirect 방지). */
+    @Test
+    void 같은_오리진_경로가_아니면_next를_붙이지_않는다() throws Exception {
+        assertThat(redirectOf(new MockHttpServletRequest("GET", "//evil.example/x"))).isEqualTo("/auth/login");
+        assertThat(redirectOf(new MockHttpServletRequest("GET", "/\\evil.example/x"))).isEqualTo("/auth/login");
+        MockHttpServletRequest withSpace = new MockHttpServletRequest("GET", "/records");
+        withSpace.setQueryString("q=a b");
+        assertThat(redirectOf(withSpace)).isEqualTo("/auth/login");
+    }
+
+    private String redirectOf(MockHttpServletRequest request) throws Exception {
+        request.addHeader("Accept", "text/html");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        entryPoint.commence(request, response, new InsufficientAuthenticationException("x"));
+        return response.getRedirectedUrl();
     }
 
     @Test

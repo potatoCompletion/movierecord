@@ -7,8 +7,10 @@ export default defineConfig({
   server: {
     port: 5173,
     // 로컬 백엔드(./gradlew bootRun)로 API 를 넘긴다. 같은 오리진처럼 보이므로 CORS 설정이 필요 없다.
+    // /images 는 헤더 로고처럼 Spring 정적 경로를 그대로 쓰는 이미지다(운영에서도 nginx 가 Spring 으로 넘긴다).
     proxy: {
       '/api': { target: 'http://localhost:8080', changeOrigin: false },
+      '/images': { target: 'http://localhost:8080', changeOrigin: false },
     },
   },
   build: {

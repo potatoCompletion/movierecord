@@ -9,6 +9,8 @@ import com.my.movierecord.record.enums.Immersion;
 import com.my.movierecord.record.enums.Story;
 import com.my.movierecord.record.enums.Taste;
 import com.my.movierecord.record.service.WatchRecordService;
+import com.my.movierecord.common.web.LoginRedirects;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.data.domain.Page;
@@ -51,9 +53,10 @@ public class RecordController {
                        @RequestParam(defaultValue = "latest") String sort,
                        @RequestParam(defaultValue = "all") String filter,
                        @AuthenticationPrincipal UserDetails userDetails,
+                       HttpServletRequest request,
                        Model model) {
         if ("mine".equals(filter) && userDetails == null) {
-            return "redirect:/auth/login";
+            return "redirect:" + LoginRedirects.loginUrlReturningTo(request);
         }
 
         SortOption sortOption = SortOption.from(sort);

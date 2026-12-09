@@ -3,6 +3,7 @@ package com.my.movierecord.auth.security;
 import com.my.movierecord.common.api.ApiErrorCode;
 import com.my.movierecord.common.api.ApiProblems;
 import com.my.movierecord.common.exception.ApiErrorResponse;
+import com.my.movierecord.common.web.LoginRedirects;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -20,7 +21,8 @@ import java.io.IOException;
  * <ul>
  *   <li>{@code /api/**}: 항상 401 {@code Problem}({@code code=UNAUTHENTICATED}). {@code Accept}와 관계없고 리다이렉트하지 않는다.
  *   <li>그 밖에서 JSON만 받는 요청: 401 {@link ApiErrorResponse}(기존 형식).
- *   <li>그 밖(서버 렌더링 화면): 로그인 페이지로 리다이렉트.
+ *   <li>그 밖(서버 렌더링 화면): SPA 로그인 화면({@code /auth/login})으로 리다이렉트. 원래 경로를 {@code next}로 넘겨
+ *       로그인 후 돌아오게 한다({@link LoginRedirects}).
  * </ul>
  */
 public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
@@ -50,7 +52,7 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
             response.getWriter().write(objectMapper.writeValueAsString(body));
             return;
         }
-        response.sendRedirect("/auth/login");
+        response.sendRedirect(LoginRedirects.loginUrlReturningTo(request));
     }
 
     private static boolean acceptsOnlyJson(HttpServletRequest request) {

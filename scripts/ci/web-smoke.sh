@@ -65,11 +65,20 @@ for _ in $(seq 1 30); do
 done
 [[ "$ready" == true ]] || fail "web container not ready after 30s ($base/person/1)"
 
-# 헤더를 소문자 이름으로 정리해 파일에 받는다. $1 경로, $2 저장 접두사.
+# 요청 사이 간격. general 존(10r/s, burst 20)을 쓰는 요청이 이 스크립트 전체에서 40개가 넘는다. 간격 없이 빠르게 보내면
+# 인증 존보다 general 존이 먼저 429 를 내서, 아래 레이트리밋 단언이 어느 존 때문인지 흐려지거나 프록시 단언이 깨질 수 있다.
+# 100ms(= general 의 요청 간격) 이상 띄우면 general 존은 초과분이 쌓이지 않는다. 인증 존(분 단위)에는 영향이 없다.
+pace() { sleep 0.1; }
+
+# 회전 레이트리밋은 리프레시 쿠키가 실린 요청만 센다. 쿠키를 실어 보낼 때 쓰는 curl 인자.
+refresh_cookie=(-b 'REFRESH_TOKEN=web-smoke')
+
+# 헤더를 소문자 이름으로 정리해 파일에 받는다. $1 경로, $2 저장 접두사, $3 메서드(기본 GET), 나머지는 curl 에 그대로 넘긴다.
 # 연결 실패도 set -e 로 바로 끝내지 않고 fail() 이 컨테이너 로그를 남기게 한다.
 fetch() {
-    if ! curl -ks -D "$work/$2.headers" -o "$work/$2.body" -w '%{http_code}' "$base$1" > "$work/$2.status"; then
-        fail "$1: request failed"
+    pace
+    if ! curl -ks -X "${3:-GET}" "${@:4}" -D "$work/$2.headers" -o "$work/$2.body" -w '%{http_code}' "$base$1" > "$work/$2.status"; then
+        fail "${3:-GET} $1: request failed"
     fi
     tr -d '\r' < "$work/$2.headers" | tr '[:upper:]' '[:lower:]' > "$work/$2.h"
 }
@@ -92,6 +101,34 @@ expect_header person '^referrer-policy: strict-origin-when-cross-origin$'
 expect_header person "^content-security-policy: .*img-src 'self' data: https://image.tmdb.org"
 expect_header person "^content-security-policy: .*frame-ancestors 'self'"
 
+# 1-1) 로그인·회원가입 화면도 SPA index.html 과 같은 보안 헤더(정확히 그 두 경로만). 쿼리는 SPA 가 읽는다.
+for path in /auth/login /auth/signup '/auth/login?next=%2Fmy-page' '/auth/login?disabled'; do
+    fetch "$path" auth_page
+    expect_status auth_page 200
+    expect_header auth_page '^content-type: text/html'
+    expect_body auth_page '<div id="root">'
+    expect_header auth_page '^cache-control: no-cache$'
+    expect_header auth_page '^x-frame-options: sameorigin$'
+    expect_header auth_page '^x-content-type-options: nosniff$'
+    expect_header auth_page '^strict-transport-security: max-age=31536000; includesubdomains$'
+    expect_header auth_page "^content-security-policy: .*default-src 'self'"
+done
+# 정적 파일이라 POST 는 받지 않는다(폼 회원가입 POST /auth/signup 은 없앴다). 예전 폼이 보내면 같은 화면으로 303(GET).
+# Spring 으로 넘어가지 않는다.
+for path in /auth/signup /auth/login; do
+    fetch "$path" auth_post_page POST
+    expect_status auth_post_page 303
+    expect_header auth_post_page "^location: .*$path\$"
+    reject_header auth_post_page '^content-type: text/plain'
+done
+# 끝에 / 가 붙은 주소는 쿼리를 살려 정규 경로로 301.
+fetch '/auth/login/?next=%2Fmy-page' auth_slash
+expect_status auth_slash 301
+expect_header auth_slash '^location: .*/auth/login?next=%2fmy-page$'
+fetch /auth/signup/ auth_slash
+expect_status auth_slash 301
+expect_header auth_slash '^location: .*/auth/signup$'
+
 # 2) /spa-assets/* 는 장기 캐시. index.html 이 참조하는 실제 자산 하나를 고른다.
 asset="$(grep -o '/spa-assets/[^"]*\.js' "$work/person.body" | head -n 1)"
 [[ -n "$asset" ]] || fail "index.html does not reference /spa-assets/*.js"
@@ -108,18 +145,26 @@ reject_header missing 'immutable'
 expect_header missing '^x-content-type-options: nosniff$'
 
 # 4) 나머지 경로는 Spring(app) 프록시 그대로. SPA 보안 헤더가 덧붙지 않는다.
-for path in / /api/people/1 /api/me /api/auth/csrf /api/auth/refresh /person /index.html /search?q=test /images/murabel_logo.png; do
+# /login 은 더 이상 폼 로그인 경로가 아니라 다른 경로처럼 Spring 으로 간다. 위 두 화면이 아닌 /auth/* 도 Spring 이다.
+for path in / /api/people/1 /api/me /api/auth/csrf /api/auth/refresh /person /index.html /search?q=test \
+    /images/murabel_logo.png /login /auth/other /auth/login/x /login/oauth2/code/google /oauth2/authorization/naver; do
     fetch "$path" proxied
     expect_status proxied 200
     expect_body proxied "^app-stub $path\$"
     reject_header proxied '^content-security-policy:'
 done
+# 서버 렌더링 화면의 로그아웃 대체 경로(logout.js 가 API 로그아웃에 실패하면 제출하는 폼)는 계속 Spring.
+fetch /auth/logout ssr_logout POST
+expect_status ssr_logout 200
+expect_body ssr_logout '^app-stub /auth/logout$'
+reject_header ssr_logout '^content-security-policy:'
 
-# 5) 인증 POST 레이트리밋. 상태 코드를 공백으로 이어 붙여 돌려준다. $1 경로, $2 횟수.
+# 5) 인증 POST 레이트리밋. 상태 코드를 공백으로 이어 붙여 돌려준다. $1 경로, $2 횟수, 나머지는 curl 에 그대로 넘긴다.
 post_codes() {
     local codes=""
     for _ in $(seq 1 "$2"); do
-        codes+="$(curl -ks -X POST -o /dev/null -w '%{http_code}' "$base$1") " || fail "POST $1: request failed"
+        pace
+        codes+="$(curl -ks -X POST "${@:3}" -o /dev/null -w '%{http_code}' "$base$1") " || fail "POST $1: request failed"
     done
     echo "$codes"
 }
@@ -130,26 +175,48 @@ codes="$(post_codes /api/auth/login 8)"
 # 회원가입 API 는 로그인과 같은 auth_post 존(IP 당 합산)이라 이미 소진돼 있다.
 codes="$(post_codes /api/auth/signup 1)"
 [[ "$codes" == "429 " ]] || fail "POST /api/auth/signup: want 429 from shared auth_post zone ($codes)"
-# 토큰 회전은 별도 존(auth_refresh, 30r/m, burst 10)이라 로그인 한도와 무관하게 통과하다가, 한도를 넘으면 429.
+# 토큰 회전은 리프레시 쿠키가 실린 POST 만 센다(auth_refresh_session). 쿠키 없는 회전(비로그인 방문자의 확인)은
+# 같은 횟수를 보내도 회전 한도에 걸리지 않는다.
 codes="$(post_codes /api/auth/refresh 14)"
-[[ "$codes" == 200* ]] || fail "POST /api/auth/refresh: first status not 200 ($codes)"
-[[ "$codes" == *429* ]] || fail "POST /api/auth/refresh: no 429 within 14 requests ($codes)"
+[[ "$codes" != *429* ]] || fail "POST /api/auth/refresh without cookie: must not be rate limited ($codes)"
+# 쿠키가 있으면 별도 존(30r/m, burst 10)이라 로그인 한도와 무관하게 통과하다가, 한도를 넘으면 429.
+codes="$(post_codes /api/auth/refresh 14 "${refresh_cookie[@]}")"
+[[ "$codes" == 200* ]] || fail "POST /api/auth/refresh with cookie: first status not 200 ($codes)"
+[[ "$codes" == *429* ]] || fail "POST /api/auth/refresh with cookie: no 429 within 14 requests ($codes)"
+# 아래 단언은 존이 얼마나 비었는지(시간)에 기대지 않는다. 세지 않는 요청은 몇 번을 보내도 429 가 없고,
+# 세는 요청은 존이 비어 있어도 14회 안에 반드시 429 가 난다(burst 10 + 분당 30).
+# 회전 존이 소진된 뒤에도 쿠키 없는 회전과 값이 빈 리프레시 쿠키는 세지 않는다.
+codes="$(post_codes /api/auth/refresh 14)"
+[[ "$codes" != *429* ]] || fail "POST /api/auth/refresh without cookie after limit: must not be rate limited ($codes)"
+codes="$(post_codes /api/auth/refresh 14 -b 'REFRESH_TOKEN=')"
+[[ "$codes" != *429* ]] || fail "POST /api/auth/refresh with empty cookie: must not be counted ($codes)"
+# 쿠키 이름은 대소문자 구분 없이 센다. 빈 값의 다른 대소문자 쿠키를 앞에 두어도, 소문자 이름만 보내도 센다.
+codes="$(post_codes /api/auth/refresh 14 -b 'refresh_token=; REFRESH_TOKEN=web-smoke')"
+[[ "$codes" == *429* ]] || fail "POST /api/auth/refresh with mixed-case cookies: must be counted ($codes)"
+codes="$(post_codes /api/auth/refresh 14 -b 'refresh_token=web-smoke')"
+[[ "$codes" == *429* ]] || fail "POST /api/auth/refresh with lower-case cookie name: must be counted ($codes)"
 
-# 6) API 경로의 429 는 Problem JSON(code RATE_LIMITED). 폼 경로(/login)는 같은 존을 쓰지만 nginx 기본 응답 그대로다.
-post_fetch() {
-    if ! curl -ks -X POST -D "$work/$2.headers" -o "$work/$2.body" -w '%{http_code}' "$base$1" > "$work/$2.status"; then
-        fail "POST $1: request failed"
-    fi
-    tr -d '\r' < "$work/$2.headers" | tr '[:upper:]' '[:lower:]' > "$work/$2.h"
-}
-post_fetch /api/auth/login limited_api
+# 6) API 경로의 429 는 Problem JSON(code RATE_LIMITED). instance 는 요청 URI 를 반사하지 않고 정해진 값이다.
+# 앞 단계가 길어 auth_post 존도 조금씩 비었을 수 있으므로, 429 가 날 때까지(최대 8회) 보낸 뒤 그 응답을 본다.
+for _ in $(seq 1 8); do
+    fetch /api/auth/login limited_api POST
+    [[ "$(cat "$work/limited_api.status")" == 429 ]] && break
+done
 expect_status limited_api 429
 expect_header limited_api '^content-type: application/problem+json'
 expect_body limited_api '"code":"RATE_LIMITED"'
 expect_body limited_api '"status":429'
 expect_body limited_api '"instance":"/api/auth/login"'
-post_fetch /login limited_form
-expect_status limited_form 429
-reject_header limited_form '^content-type: application/problem+json'
+# 회전 존은 초당 0.5 씩 비므로, 429 가 날 때까지(최대 14회) 보낸 뒤 그 응답을 본다.
+for _ in $(seq 1 14); do
+    fetch /api/auth/refresh limited_refresh POST "${refresh_cookie[@]}"
+    [[ "$(cat "$work/limited_refresh.status")" == 429 ]] && break
+done
+expect_status limited_refresh 429
+expect_body limited_refresh '"instance":"/api/auth/refresh"'
+# 폼 로그인 경로(/login)는 없앴으므로 auth_post 존이 소진돼도 제한받지 않고 Spring 으로 간다.
+fetch /login former_form POST
+expect_status former_form 200
+expect_body former_form '^app-stub /login$'
 
 echo "web smoke test passed: $image"

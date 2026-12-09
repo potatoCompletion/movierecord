@@ -1,0 +1,80 @@
+@layer components {
+  .form {
+    display: grid;
+    gap: var(--space-5);
+  }
+
+  /* 제출 버튼은 폼 폭 전체. 필드와 한 박자 떨어뜨린다. */
+  .form > button[type='submit'] {
+    width: 100%;
+    margin-top: var(--space-2);
+  }
+
+  .social {
+    display: grid;
+    gap: var(--space-4);
+  }
+
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    color: var(--color-text-tertiary);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+  }
+
+  .divider::before,
+  .divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--color-line-strong);
+  }
+
+  .socialList {
+    display: grid;
+    gap: var(--space-2);
+    padding: 0;
+    list-style: none;
+  }
+
+  .socialLink {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
+    min-height: 44px;
+    padding-inline: var(--space-4);
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-size: var(--text-control);
+    font-weight: 600;
+    line-height: var(--leading-control);
+    text-decoration: none;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out);
+  }
+
+  .socialLink:hover {
+    border-color: var(--color-text-tertiary);
+    background: var(--color-surface-overlay);
+  }
+
+  .socialLink:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+
+  .socialMark {
+    flex: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .socialLink {
+      transition: none;
+    }
+  }
+}

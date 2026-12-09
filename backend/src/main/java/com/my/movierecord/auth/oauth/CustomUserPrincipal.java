@@ -36,7 +36,7 @@ public class CustomUserPrincipal implements UserDetails, OAuth2User {
     }
 
     /**
-     * 폼 로그인용 생성자. 계정 상태는 예외 대신 {@code enabled}/{@code accountNonLocked} 로 표현해,
+     * 아이디·비밀번호 로그인용 생성자. 계정 상태는 예외 대신 {@code enabled}/{@code accountNonLocked} 로 표현해,
      * 비밀번호 검증 이후(post-authentication) 단계에서 검사되도록 한다.
      */
     public CustomUserPrincipal(String username, String password, String displayNickname, String role,

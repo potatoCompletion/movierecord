@@ -10,8 +10,8 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
- * 아이디·비밀번호 로그인이 쓰는 {@link DaoAuthenticationProvider}. 폼 로그인({@code SecurityConfig#formLogin})과
- * JSON 로그인({@code POST /api/auth/login})이 같은 provider 인스턴스를 쓰므로 두 경로의 검증 규칙이 항상 같다.
+ * 아이디·비밀번호 로그인({@code POST /api/auth/login})이 쓰는 {@link DaoAuthenticationProvider}. 이름은 폼 로그인이
+ * 있던 때의 것이다(폼 로그인은 SPA 로그인 화면으로 옮기며 없앴다).
  *
  * <p>기본 설정은 계정 상태(잠금·비활성)를 비밀번호 비교 <em>전</em>(pre-authentication)에 검사한다.
  * 그러면 비밀번호를 몰라도 계정 상태별 실패 응답이 달라지므로, 상태 검사를 비밀번호 검증 <em>후</em>
@@ -45,7 +45,7 @@ public class FormLoginAuthenticationConfig {
      * JSON 로그인 컨트롤러가 주입받는 매니저. 위 provider 하나만 감싼다.
      *
      * <p>{@code AuthenticationConfiguration}은 전역 매니저를 {@code AuthenticationProvider} 빈으로 먼저 만들고,
-     * {@code AuthenticationManager} 빈은 그 결과가 없을 때만 쓴다. 그래서 이 빈을 추가해도 폼 로그인이 쓰는 전역 매니저는
+     * {@code AuthenticationManager} 빈은 그 결과가 없을 때만 쓴다. 그래서 이 빈을 추가해도 전역 매니저는 위 provider 하나로
      * 그대로다({@code FormLoginAuthenticationConfigTest}).
      */
     @Bean

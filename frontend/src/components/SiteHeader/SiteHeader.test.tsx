@@ -1,11 +1,40 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { focusManager, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
+import { createQueryClient } from '../../app/queryClient';
+import { bindSessionToQueryClient, currentUserQueryKey } from '../../auth/session';
+import { browserNavigation } from '../../lib/navigation';
+import {
+  adminFixture,
+  jsonResponse,
+  mockAuthApi,
+  noContentResponse,
+  problemResponse,
+  userFixture,
+} from '../../test/mockApi';
 import { renderRoute } from '../../test/renderRoute';
+import { LOGOUT_MESSAGES } from './HeaderAccount';
 import { SiteHeader } from './SiteHeader';
 
-function renderHeader() {
-  render(<SiteHeader />);
-  return screen.getByRole('banner');
+/** 헤더만 실제 QueryClient 설정과 라우터 안에서 그린다. */
+function renderHeader(path = '/person/1') {
+  const queryClient = createQueryClient();
+  bindSessionToQueryClient(queryClient);
+  const router = createMemoryRouter([{ path: '*', element: <SiteHeader /> }], { initialEntries: [path] });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return { header: screen.getByRole('banner'), queryClient };
+}
+
+/** react-query 가 창 포커스를 되찾았다고 보게 한다. */
+function refocusWindow() {
+  focusManager.setFocused(false);
+  focusManager.setFocused(true);
+  focusManager.setFocused(undefined);
 }
 
 function searchParts() {
@@ -16,9 +45,10 @@ function searchParts() {
   return { form, input };
 }
 
-describe('SiteHeader', () => {
+describe('SiteHeader 공통 구성', () => {
   it('로고는 서버 헤더와 같은 이미지이고 홈(/)으로 전체 페이지 이동하는 링크다', () => {
-    const header = renderHeader();
+    mockAuthApi();
+    const { header } = renderHeader();
     const home = within(header).getByRole('link', { name: 'Murabel' });
     expect(home.getAttribute('href')).toBe('/');
     const logo = within(home).getByRole('img', { name: 'Murabel' });
@@ -28,6 +58,7 @@ describe('SiteHeader', () => {
   });
 
   it('서버 헤더와 같은 메뉴 링크를 같은 순서로 둔다', () => {
+    mockAuthApi();
     renderHeader();
     const nav = screen.getByRole('navigation', { name: '사이트 탐색' });
     const links = within(nav).getAllByRole('link');
@@ -38,18 +69,8 @@ describe('SiteHeader', () => {
     ]);
   });
 
-  it('로그인 링크는 서버 로그인 화면으로 간다', () => {
-    const header = renderHeader();
-    expect(within(header).getByRole('link', { name: '로그인' }).getAttribute('href')).toBe('/auth/login');
-  });
-
-  it('로그인 상태 표시(닉네임·로그아웃)는 아직 없다', () => {
-    const header = renderHeader();
-    expect(within(header).queryByRole('button', { name: '로그아웃' })).toBeNull();
-    expect(within(header).queryByRole('link', { name: '관리자 페이지' })).toBeNull();
-  });
-
   it('검색은 서버 검색 화면(GET /search?q=)으로 제출하는 폼이다', () => {
+    mockAuthApi();
     renderHeader();
     const { form, input } = searchParts();
     expect(form.getAttribute('action')).toBe('/search');
@@ -60,6 +81,7 @@ describe('SiteHeader', () => {
   });
 
   it('검색어가 비어 있거나 공백뿐이면 제출하지 않고 입력란에 포커스를 둔다', () => {
+    mockAuthApi();
     renderHeader();
     const { form, input } = searchParts();
 
@@ -71,6 +93,7 @@ describe('SiteHeader', () => {
   });
 
   it('검색어 앞뒤 공백을 지우고 제출한다', () => {
+    mockAuthApi();
     renderHeader();
     const { form, input } = searchParts();
 
@@ -79,10 +102,181 @@ describe('SiteHeader', () => {
     expect(input.value).toBe('기생충');
   });
 
-  it('모든 라우트의 AppShell 에 들어간다', () => {
+  it('모든 라우트의 AppShell 에 들어간다', async () => {
+    mockAuthApi();
     renderRoute('/no-such-page');
     const header = screen.getByRole('banner');
     expect(within(header).getByRole('search')).toBeTruthy();
-    expect(within(header).getByRole('link', { name: '로그인' })).toBeTruthy();
+    expect(await within(header).findByRole('link', { name: '로그인' })).toBeTruthy();
+  });
+});
+
+describe('SiteHeader 로그인 상태', () => {
+  it('비로그인이면 로그인 링크만 두고, 지금 화면을 next 로 넘긴다', async () => {
+    const api = mockAuthApi();
+    const { header } = renderHeader('/person/287?tab=films');
+
+    const login = await within(header).findByRole('link', { name: '로그인' });
+    expect(login.getAttribute('href')).toBe('/auth/login?next=%2Fperson%2F287%3Ftab%3Dfilms');
+    expect(within(header).queryByRole('button', { name: '로그아웃' })).toBeNull();
+    // GET /api/me 401 → 회전 1회(401) → 비로그인 확정. 더 부르지 않는다.
+    expect(api.keys()).toEqual(['GET /api/me', 'GET /api/auth/csrf', 'POST /api/auth/refresh']);
+  });
+
+  it('로그인 화면에서는 로그인 링크를 두지 않는다', async () => {
+    const api = mockAuthApi();
+    const { header } = renderHeader('/auth/login');
+    await waitFor(() => {
+      expect(api.keys()).toContain('POST /api/auth/refresh');
+    });
+    expect(within(header).queryByRole('link', { name: '로그인' })).toBeNull();
+  });
+
+  it('로그인했으면 닉네임·마이페이지·로그아웃을 두고, 관리자 링크는 없다', async () => {
+    mockAuthApi({ user: userFixture });
+    const { header } = renderHeader();
+
+    expect(await within(header).findByText('영사기사')).toBeTruthy();
+    // 메뉴의 마이페이지와 계정 영역의 마이페이지(서버 헤더와 같다).
+    const myPage = within(header).getAllByRole('link', { name: '마이페이지' });
+    expect(myPage.map((link) => link.getAttribute('href'))).toEqual(['/my-page', '/my-page']);
+    expect(within(header).getByRole('button', { name: '로그아웃' })).toBeTruthy();
+    expect(within(header).queryByRole('link', { name: '관리자 페이지' })).toBeNull();
+    expect(within(header).queryByRole('link', { name: '로그인' })).toBeNull();
+  });
+
+  it('ADMIN 이면 관리자 페이지 링크(서버 화면)를 둔다', async () => {
+    mockAuthApi({ user: adminFixture });
+    const { header } = renderHeader();
+    const admin = await within(header).findByRole('link', { name: '관리자 페이지' });
+    expect(admin.getAttribute('href')).toBe('/admin/members');
+  });
+
+  it('액세스 토큰이 만료됐어도 회전에 성공하면 로그인 상태로 보인다', async () => {
+    let rotated = false;
+    const api = mockAuthApi({
+      routes: {
+        'GET /api/me': () => (rotated ? jsonResponse(userFixture) : problemResponse(401, 'UNAUTHENTICATED')),
+        'POST /api/auth/refresh': () => {
+          rotated = true;
+          return noContentResponse();
+        },
+      },
+    });
+    const { header } = renderHeader();
+    expect(await within(header).findByText('영사기사')).toBeTruthy();
+    expect(api.keys().filter((key) => key === 'POST /api/auth/refresh')).toHaveLength(1);
+  });
+
+  it('로그아웃이 성공하면 me 캐시를 비우고 홈으로 전체 페이지 이동한다', async () => {
+    const assign = vi.spyOn(browserNavigation, 'assign').mockImplementation(() => undefined);
+    const api = mockAuthApi({ user: userFixture, routes: { 'POST /api/auth/logout': () => noContentResponse() } });
+    const { header, queryClient } = renderHeader();
+
+    fireEvent.click(await within(header).findByRole('button', { name: '로그아웃' }));
+
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith('/');
+    });
+    expect(queryClient.getQueryData(currentUserQueryKey)).toBeNull();
+    const logout = api.calls.find((call) => call.key === 'POST /api/auth/logout');
+    expect(new Headers(logout?.init.headers).get('X-XSRF-TOKEN')).toBe('test-csrf');
+  });
+
+  it('로그아웃이 실패하면 이동하지 않고 오류를 알린다(로그인 상태 유지)', async () => {
+    const assign = vi.spyOn(browserNavigation, 'assign').mockImplementation(() => undefined);
+    mockAuthApi({ user: userFixture, routes: { 'POST /api/auth/logout': () => problemResponse(500, 'INTERNAL_ERROR') } });
+    const { header } = renderHeader();
+
+    fireEvent.click(await within(header).findByRole('button', { name: '로그아웃' }));
+
+    expect(await within(header).findByText(LOGOUT_MESSAGES.failed)).toBeTruthy();
+    expect(assign).not.toHaveBeenCalled();
+    expect(within(header).getByText('영사기사')).toBeTruthy();
+    expect(within(header).getByRole('button', { name: '로그아웃' })).toBeTruthy();
+  });
+
+  it('로그아웃이 두 번째로 실패하면 서버 화면의 대체 경로(POST /auth/logout, CSRF 헤더)로 쿠키를 지우고 이동한다', async () => {
+    const assign = vi.spyOn(browserNavigation, 'assign').mockImplementation(() => undefined);
+    const api = mockAuthApi({
+      user: userFixture,
+      routes: {
+        'POST /api/auth/logout': () => problemResponse(500, 'INTERNAL_ERROR'),
+        'POST /auth/logout': () => new Response(null, { status: 302, headers: { location: '/' } }),
+      },
+    });
+    const { header } = renderHeader();
+    fireEvent.click(await within(header).findByRole('button', { name: '로그아웃' }));
+    await within(header).findByText(LOGOUT_MESSAGES.failed);
+    expect(api.keys()).not.toContain('POST /auth/logout');
+
+    fireEvent.click(within(header).getByRole('button', { name: '로그아웃' }));
+
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith('/');
+    });
+    const fallback = api.calls.find((call) => call.key === 'POST /auth/logout');
+    expect(new Headers(fallback?.init.headers).get('X-XSRF-TOKEN')).toBe('test-csrf');
+    expect(fallback?.init.redirect).toBe('manual');
+  });
+
+  it('대체 경로까지 실패하면 새로고침을 안내한다', async () => {
+    vi.spyOn(browserNavigation, 'assign').mockImplementation(() => undefined);
+    mockAuthApi({
+      user: userFixture,
+      routes: {
+        'POST /api/auth/logout': () => problemResponse(500, 'INTERNAL_ERROR'),
+        'POST /auth/logout': () => new Response('error', { status: 500 }),
+      },
+    });
+    const { header } = renderHeader();
+    fireEvent.click(await within(header).findByRole('button', { name: '로그아웃' }));
+    await within(header).findByText(LOGOUT_MESSAGES.failed);
+    fireEvent.click(within(header).getByRole('button', { name: '로그아웃' }));
+    expect(await within(header).findByText(LOGOUT_MESSAGES.failedAgain)).toBeTruthy();
+  });
+
+  it.each([
+    ['/api/me 503', { 'GET /api/me': () => problemResponse(503, 'EXTERNAL_UNAVAILABLE') }],
+    ['회전 429', { 'POST /api/auth/refresh': () => problemResponse(429, 'RATE_LIMITED') }],
+  ])('%s 처럼 로그인 상태를 모르면 로그인 링크도 로그아웃 버튼도 두지 않는다', async (_name, routes) => {
+    const api = mockAuthApi({ routes });
+    const { header } = renderHeader();
+    await waitFor(() => {
+      expect(api.calls.length).toBeGreaterThan(0);
+    });
+    // 실패한 확인은 react-query 가 한 번 다시 시도할 수 있다. 끝날 때까지 기다린 뒤 본다.
+    await waitFor(() => {
+      expect(within(header).queryByRole('link', { name: '로그인' })).toBeNull();
+      expect(within(header).queryByRole('button', { name: '로그아웃' })).toBeNull();
+    });
+  });
+
+  it('비로그인 화면 한 번 로드의 인증 요청은 3건이고, 창 포커스로 다시 확인하지 않는다', async () => {
+    const api = mockAuthApi();
+    const { header, queryClient } = renderHeader();
+    await within(header).findByRole('link', { name: '로그인' });
+    expect(api.keys()).toEqual(['GET /api/me', 'GET /api/auth/csrf', 'POST /api/auth/refresh']);
+
+    // 1분(staleTime)이 지난 것처럼 만든 뒤 포커스를 돌려줘도 비로그인이면 다시 부르지 않는다.
+    queryClient.getQueryCache().getAll().forEach((query) => {
+      query.setState({ dataUpdatedAt: 0 });
+    });
+    refocusWindow();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.keys()).toHaveLength(3);
+  });
+
+  it('로그인 상태면 창 포커스 때 다시 확인한다', async () => {
+    const api = mockAuthApi({ user: userFixture });
+    const { header, queryClient } = renderHeader();
+    await within(header).findByText('영사기사');
+    queryClient.getQueryCache().getAll().forEach((query) => {
+      query.setState({ dataUpdatedAt: 0 });
+    });
+    refocusWindow();
+    await waitFor(() => {
+      expect(api.keys().filter((key) => key === 'GET /api/me')).toHaveLength(2);
+    });
   });
 });

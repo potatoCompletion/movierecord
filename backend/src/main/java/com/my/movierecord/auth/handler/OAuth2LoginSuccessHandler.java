@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 
 /**
- * OAuth2 로그인 성공 처리. 폼 로그인과 같은 방식으로 토큰을 발급해 쿠키로 내려주고, 설정의 고정 경로
+ * OAuth2 로그인 성공 처리. JSON 로그인과 같은 방식({@link AuthSessionService})으로 토큰을 발급해 쿠키로 내려주고, 설정의 고정 경로
  * ({@code app.auth.oauth2-redirect.success})로 보낸다. 요청 값으로 리다이렉트 대상을 정하지 않는다.
  */
 @Component
