@@ -25,6 +25,175 @@ export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
 }
 
+/** 오류의 기계 판독용 코드. Problem 본문이 없으면(HTML 502, 네트워크 오류 등) undefined. */
+export function problemCode(error: unknown): string | undefined {
+  return isApiError(error) ? error.problem?.code : undefined;
+}
+
+// ── CSRF ────────────────────────────────────────────────────────────────
+// 서버는 csrf.spa() 다. XSRF-TOKEN 쿠키(HttpOnly 아님) 값을 그대로 X-XSRF-TOKEN 헤더에 넣는다(평문 비교).
+
+export const CSRF_COOKIE = 'XSRF-TOKEN';
+export const CSRF_HEADER = 'X-XSRF-TOKEN';
+const CSRF_URL = '/api/auth/csrf';
+const REFRESH_URL = '/api/auth/refresh';
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * 401 을 받아도 토큰 회전을 시도하지 않는 경로. 회전 자체, 로그인 전에 부르는 요청, 로그아웃이다(무한 루프 방지).
+ */
+const NO_REFRESH_PATHS = new Set([CSRF_URL, REFRESH_URL, '/api/auth/login', '/api/auth/signup', '/api/auth/logout']);
+
+export function readCsrfCookie(): string | null {
+  for (const part of document.cookie.split(';')) {
+    const [name, ...rest] = part.trim().split('=');
+    if (name === CSRF_COOKIE) {
+      const value = rest.join('=');
+      try {
+        return value === '' ? null : decodeURIComponent(value);
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+let csrfInflight: Promise<void> | null = null;
+
+/** 쿠키를 확보한다. 서버는 쿠키가 없을 때만 새로 설정하고, 있으면 그대로 둔다. 동시에 부르면 한 번만 요청한다. */
+function fetchCsrfCookie(): Promise<void> {
+  csrfInflight ??= rawFetch(CSRF_URL, { method: 'GET' })
+    .then(() => undefined)
+    .finally(() => {
+      csrfInflight = null;
+    });
+  return csrfInflight;
+}
+
+async function csrfTokenForRequest(): Promise<string | null> {
+  const existing = readCsrfCookie();
+  if (existing !== null) return existing;
+  await fetchCsrfCookie();
+  return readCsrfCookie();
+}
+
+// ── silent refresh (single-flight) ─────────────────────────────────────
+// 같은 리프레시 토큰을 두 번 내면 서버는 탈취로 보고 그 로그인의 토큰을 모두 폐기한다(docs/auth.md).
+// 그래서 401 이 동시에 여러 개 와도 회전은 탭 안에서 한 번(Promise 공유), 탭 사이에서도 한 번(Web Locks)만 한다.
+
+const REFRESH_LOCK = 'movierecord-auth-refresh';
+const LAST_REFRESH_KEY = 'auth:lastRefreshAt';
+
+type RefreshOutcome =
+  /** 회전에 성공했거나, 이 요청을 보낸 뒤 다른 요청·탭이 이미 회전했다. 원 요청을 한 번 다시 보낸다. */
+  | { kind: 'refreshed' }
+  /** 리프레시 토큰이 없거나 만료·폐기됐다. 비로그인 상태로 확정한다. */
+  | { kind: 'expired' }
+  /** 회전 요청 자체가 실패했다(429, 5xx, 네트워크). 로그인 상태는 알 수 없으므로 그 오류를 그대로 낸다. */
+  | { kind: 'failed'; error: ApiError };
+
+let refreshInflight: Promise<RefreshOutcome> | null = null;
+/** 이 탭에서 회전에 성공한 횟수. 요청을 보낼 때 값과 비교해 "보낸 뒤 이미 회전했는지"를 시계 없이 판단한다. */
+let refreshGeneration = 0;
+
+/** 요청을 보낸 시점. 탭 안은 회전 횟수로, 탭 사이는 localStorage 의 회전 시각으로 비교한다. */
+interface SentMark {
+  generation: number;
+  at: number;
+}
+
+function markSent(): SentMark {
+  return { generation: refreshGeneration, at: Date.now() };
+}
+
+function sharedLastRefreshAt(): number {
+  try {
+    return Number(localStorage.getItem(LAST_REFRESH_KEY) ?? 0) || 0;
+  } catch {
+    // 저장소를 쓸 수 없는 환경(일부 사생활 보호 모드). 탭 안의 기록만 쓴다.
+    return 0;
+  }
+}
+
+function refreshedSince(sent: SentMark): boolean {
+  return refreshGeneration > sent.generation || sharedLastRefreshAt() > sent.at;
+}
+
+function recordRefresh(): void {
+  refreshGeneration += 1;
+  try {
+    localStorage.setItem(LAST_REFRESH_KEY, String(Date.now()));
+  } catch {
+    // 위와 같다.
+  }
+}
+
+/** 탭 사이 직렬화. Web Locks 를 지원하지 않는 브라우저에서는 탭 안의 single-flight 만 한다. */
+function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
+  const locks: LockManager | undefined = (navigator as Partial<Navigator>).locks;
+  if (!locks) return task();
+  return locks.request(REFRESH_LOCK, task);
+}
+
+async function rotateTokens(): Promise<RefreshOutcome> {
+  let response: Response;
+  try {
+    response = await sendWithCsrfRetry(REFRESH_URL, { method: 'POST' });
+  } catch (error) {
+    return { kind: 'failed', error: toApiError(error) };
+  }
+  if (response.ok) {
+    recordRefresh();
+    return { kind: 'refreshed' };
+  }
+  if (response.status === 401) return { kind: 'expired' };
+  return { kind: 'failed', error: await errorFromResponse(response) };
+}
+
+/**
+ * 401 을 받은 요청을 보낸 뒤에 이미 회전했다면 회전 없이 다시 보내기만 한다(새 쿠키는 브라우저에 이미 있다).
+ * 아니면 진행 중인 회전에 합류하거나 새로 시작한다.
+ */
+function recoverSession(sent: SentMark): Promise<RefreshOutcome> {
+  if (refreshedSince(sent)) return Promise.resolve({ kind: 'refreshed' });
+  refreshInflight ??= withRefreshLock(async () => {
+    // 락을 기다리는 동안 다른 탭이 회전했을 수 있다.
+    if (refreshedSince(sent)) return { kind: 'refreshed' } as const;
+    return rotateTokens();
+  }).finally(() => {
+    refreshInflight = null;
+  });
+  return refreshInflight;
+}
+
+// ── 세션 만료 알림 ───────────────────────────────────────────────────────
+
+type SessionExpiredListener = () => void;
+const sessionExpiredListeners = new Set<SessionExpiredListener>();
+
+/** 토큰 회전이 401 로 실패해 비로그인 상태가 확정되면 부른다. 등록 해제 함수를 돌려준다. */
+export function onSessionExpired(listener: SessionExpiredListener): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => {
+    sessionExpiredListeners.delete(listener);
+  };
+}
+
+function notifySessionExpired(): void {
+  for (const listener of sessionExpiredListeners) listener();
+}
+
+/** 테스트 사이에 모듈 상태(진행 중인 요청, 마지막 회전 시각, 리스너)를 지운다. */
+export function resetHttpStateForTests(): void {
+  csrfInflight = null;
+  refreshInflight = null;
+  refreshGeneration = 0;
+  sessionExpiredListeners.clear();
+}
+
+// ── 응답 해석 ───────────────────────────────────────────────────────────
+
 function parseRetryAfter(value: string | null): number | undefined {
   if (value === null) return undefined;
   const seconds = Number(value);
@@ -52,20 +221,81 @@ async function readProblem(response: Response): Promise<Problem | undefined> {
   }
 }
 
-/** 생성 클라이언트가 모든 요청에 쓰는 fetch 래퍼. 같은 오리진 쿠키만 보내고, 2xx 가 아니면 ApiError 를 던진다. */
-export async function customFetch<T>(url: string, options?: RequestInit): Promise<T> {
-  let response: Response;
+async function errorFromResponse(response: Response): Promise<ApiError> {
+  const problem = await readProblem(response);
+  return new ApiError(response.status, problem, parseRetryAfter(response.headers.get('retry-after')));
+}
+
+function toApiError(error: unknown): ApiError {
+  return isApiError(error) ? error : new ApiError<Problem>(0, undefined, undefined, { cause: error });
+}
+
+// ── 전송 ────────────────────────────────────────────────────────────────
+
+function methodOf(options?: RequestInit): string {
+  return (options?.method ?? 'GET').toUpperCase();
+}
+
+function pathOf(url: string): string {
   try {
-    response = await fetch(url, { credentials: 'same-origin', ...options });
+    return new URL(url, window.location.origin).pathname;
+  } catch {
+    return url.split('?')[0] ?? url;
+  }
+}
+
+/** fetch 한 번. 같은 오리진 쿠키만 보낸다. 네트워크 오류는 status 0 인 ApiError 로 바꾸고, 취소(AbortError)는 그대로 던진다. */
+async function rawFetch(url: string, options?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, { credentials: 'same-origin', ...options });
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
     throw new ApiError(0, undefined, undefined, { cause });
   }
+}
 
-  if (!response.ok) {
-    const problem = await readProblem(response);
-    throw new ApiError(response.status, problem, parseRetryAfter(response.headers.get('retry-after')));
+/** 상태를 바꾸는 요청에는 CSRF 헤더를 붙인다. 쿠키가 없으면 먼저 받아 온다. */
+async function send(url: string, options?: RequestInit): Promise<Response> {
+  if (!UNSAFE_METHODS.has(methodOf(options))) return rawFetch(url, options);
+  const headers = new Headers(options?.headers);
+  const token = await csrfTokenForRequest();
+  if (token !== null) headers.set(CSRF_HEADER, token);
+  return rawFetch(url, { ...options, headers });
+}
+
+/** 403 CSRF_INVALID 면 토큰을 다시 확보해 한 번만 다시 보낸다. 두 번째 응답은 그대로 돌려준다. */
+async function sendWithCsrfRetry(url: string, options?: RequestInit): Promise<Response> {
+  const response = await send(url, options);
+  if (response.status !== 403 || !UNSAFE_METHODS.has(methodOf(options))) return response;
+  const problem = await readProblem(response.clone());
+  if (problem?.code !== 'CSRF_INVALID') return response;
+  await fetchCsrfCookie();
+  return send(url, options);
+}
+
+/**
+ * 생성 클라이언트가 모든 요청에 쓰는 fetch 래퍼. 2xx 가 아니면 ApiError 를 던진다.
+ *
+ * - 상태를 바꾸는 요청: XSRF-TOKEN 쿠키 값을 X-XSRF-TOKEN 헤더로 보낸다. 403 CSRF_INVALID 면 한 번 다시 시도한다.
+ * - 401: 토큰 회전(single-flight)을 한 번 시도하고, 성공하면 원 요청을 한 번만 다시 보낸다. 회전이 401 이면 비로그인으로
+ *   확정하고(onSessionExpired) 원래 401 을 던진다. 인증 API 자체(NO_REFRESH_PATHS)는 회전하지 않는다.
+ */
+export async function customFetch<T>(url: string, options?: RequestInit): Promise<T> {
+  const sent = markSent();
+  let response = await sendWithCsrfRetry(url, options);
+
+  if (response.status === 401 && !NO_REFRESH_PATHS.has(pathOf(url))) {
+    const outcome = await recoverSession(sent);
+    if (outcome.kind === 'refreshed') {
+      response = await sendWithCsrfRetry(url, options);
+    } else if (outcome.kind === 'expired') {
+      notifySessionExpired();
+    } else {
+      throw outcome.error;
+    }
   }
+
+  if (!response.ok) throw await errorFromResponse(response);
 
   if (response.status === 204 || response.status === 205) return undefined as T;
 
