@@ -137,7 +137,7 @@ compose가 앱 이미지는 `backend/`, 웹 이미지는 `frontend/`를 빌드 �
 |------|------|
 | `/person/*` | SPA `index.html`(이미지 안 정적 파일, `Cache-Control: no-cache`) |
 | `/spa-assets/*` | 빌드 자산(해시 파일명, 1년 `immutable` 캐시, JS·CSS gzip) |
-| 그 밖의 모든 경로(`/api/` 포함) | 지금처럼 Spring(app:8080)으로 프록시. 로그인·회원가입 POST 레이트리밋도 그대로 |
+| 그 밖의 모든 경로(`/api/` 포함) | 지금처럼 Spring(app:8080)으로 프록시. 로그인·회원가입 POST 레이트리밋도 그대로. 서버 렌더링 화면의 정적 파일(`/css`, `/js`, `/images`)은 Spring이 10분 캐시 + `Last-Modified` 재검증으로 내준다 |
 
 nginx가 직접 주는 SPA 응답에는 [`nginx/snippets/spa-security-headers.conf`](../nginx/snippets/spa-security-headers.conf)의 보안 헤더가 붙습니다. Spring Security가 HTML 응답에 붙이는 것과 같은 값(`X-Content-Type-Options`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection: 0`, HSTS)에 `Referrer-Policy`와 CSP를 더했습니다. 자세한 규칙은 [frontend/README.md](../frontend/README.md#nginx-전환-체크리스트-적용됨)에 있습니다.
 
@@ -151,6 +151,8 @@ nginx가 직접 주는 SPA 응답에는 [`nginx/snippets/spa-security-headers.co
 | `X-Forwarded-Port`, `X-Forwarded-Prefix`, `X-Forwarded-Ssl`, `Forwarded` | 보내지 않음(포트는 Host와 Proto로 정해져 https 기본 443. `Forwarded`는 있으면 `X-Forwarded-*`보다 우선한다) |
 
 nginx가 맨 앞에서 TLS를 종단한다는 전제입니다. 앞에 로드밸런서나 CDN을 두면 `X-Forwarded-For`·`X-Forwarded-Proto`를 다시 정해야 합니다.
+
+**Spring이 내주는 정적 파일의 캐시**: 서버 렌더링 화면의 `static/` 파일(`/css`, `/js`, `/images`)은 `Cache-Control: max-age=600`과 `Last-Modified`로 나갑니다(`spring.web.resources.cache.cachecontrol.max-age=10m`). 파일명에 해시가 없어 배포 직후 새 파일이 보여야 하므로 짧게 두고, 그 뒤에는 재검증해 바뀌지 않았으면 304로 본문을 다시 받지 않습니다. 이 값은 리소스 핸들러가 파일을 내준 응답에만 붙고, Spring Security는 응답에 `Cache-Control`이 이미 있으면 기본값(`no-store`)을 덧씌우지 않습니다. 404·리다이렉트·HTML·API 응답은 지금처럼 `no-store`입니다. nginx에서 경로별로 헤더를 바꾸지 않은 것은 그 경로의 404·리다이렉트 응답까지 `no-store`를 잃기 때문입니다. `local` 프로필은 개발 중 바로 반영되게 `no-store`로 덮습니다.
 
 **운영 설정은 이미지에 굽지 않고 마운트합니다.** `docker-compose.yml`이 `nginx/default.conf`와 `nginx/snippets/`를 서버 저장소에서 마운트합니다(certbot webroot·인증서 마운트도 그대로입니다). 이유는 다음과 같습니다.
 
@@ -167,6 +169,7 @@ nginx 서비스의 이미지 태그(`${IMAGE_TAG}`)가 커밋마다 바뀌므로
 curl -sI https://<도메인>/person/<인물 ID>        # 200, content-type text/html, CSP·X-Frame-Options 등 보안 헤더, cache-control: no-cache
 curl -sI https://<도메인>/spa-assets/<파일명>     # cache-control: public, max-age=31536000, immutable
 curl -sI https://<도메인>/                         # Spring 응답(지금과 같음)
+curl -sI https://<도메인>/css/style.css           # cache-control: max-age=600, last-modified
 docker logs movierecord-nginx 2>&1 | grep -E 'emerg|alert|crit'   # 출력이 없어야 한다
 ```
 
