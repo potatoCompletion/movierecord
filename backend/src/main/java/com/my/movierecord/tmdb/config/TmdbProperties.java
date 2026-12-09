@@ -1,5 +1,6 @@
 package com.my.movierecord.tmdb.config;
 
+import com.my.movierecord.common.client.SecretMask;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -7,4 +8,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * {@code tmdb.image.TmdbImageUrlProvider} 가 직접 바인딩한다.
  */
 @ConfigurationProperties("tmdb.api")
-public record TmdbProperties(String baseUrl, String token) {}
+public record TmdbProperties(String baseUrl, String token) {
+
+    /** 토큰 값은 로그·오류 메시지에 남지 않게 가린다. */
+    @Override
+    public String toString() {
+        return "TmdbProperties[baseUrl=" + baseUrl + ", token=" + SecretMask.mask(token) + "]";
+    }
+}
