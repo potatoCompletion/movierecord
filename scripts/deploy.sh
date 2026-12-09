@@ -23,12 +23,14 @@ WEB_IMAGE="ghcr.io/potatocompletion/movierecord-web"
 # 웹 이미지 도입 전 커밋의 compose 는 모두 nginx 서비스에 nginx:stable 을 쓴다. 배포 커밋의 compose 에서
 # nginx 이미지를 읽지 못하거나(형식 변화) 변수 치환이 든 값이면 이 값으로 검증한다.
 LEGACY_NGINX_IMAGE="nginx:stable"
-KEEP_IMAGES_FOR="168h"      # 이보다 오래된 미사용 이미지는 지운다. 롤백 시 GHCR 에서 다시 받는다.
+# 이보다 오래전에 "빌드된" 미사용 이미지는 지운다(받은 시각이 아니라 이미지 created 기준이라, retag 로 재사용된 이미지는
+# 받은 지 얼마 안 됐어도 지워질 수 있다). 롤백 시 GHCR 에서 다시 받는다.
+KEEP_IMAGES_FOR="168h"
 NGINX_READY_ATTEMPTS=15     # 새로 만든 nginx 컨테이너가 설정을 읽을 때까지 기다리는 횟수
 NGINX_READY_INTERVAL=2      # 초
 # 공식 nginx 이미지의 /etc/nginx/nginx.conf 에 있는 pid 경로(nginx.org 패키지 nginx.conf 의 "pid /run/nginx.pid;").
 # 웹 이미지(FROM nginx:stable)와 웹 이미지 이전 커밋의 nginx:stable 모두 이 파일을 쓴다. nginx 는 설정을 읽고
-# 포트를 연 뒤에 pid 파일을 쓰므로, 이 파일이 있으면 마스터 프로세스가 실제로 떠 있는 것이다.
+# 포트를 연 뒤에 pid 파일을 쓴다. 파일의 pid 가 살아 있으면(kill -0) 마스터 프로세스가 실제로 떠 있는 것이다.
 NGINX_PID_FILE="/run/nginx.pid"
 
 PRECHECK_DIR=""
@@ -78,7 +80,7 @@ precheck_nginx_config() {
 }
 
 # up 으로 nginx 컨테이너가 새로 만들어졌으면 이미 새 app 을 보고 떴으므로 reload 하지 않고 기동만 확인한다.
-# (막 뜬 nginx 는 pid 파일이 아직 없어 reload 가 실패할 수 있다.) 기동 확인은 pid 파일(마스터 프로세스가 실제로 떴는지)과
+# (막 뜬 nginx 는 pid 파일이 아직 없어 reload 가 실패할 수 있다.) 기동 확인은 pid 파일의 프로세스가 살아 있는지(마스터가 실제로 떴는지)와
 # nginx -t(마운트된 설정이 유효한지)를 함께 본다. 그대로면 app 의 IP 를 다시 읽도록 검증 후 reload 한다.
 verify_nginx() {
     local before_id="$1" after_id="$2"
@@ -91,7 +93,7 @@ verify_nginx() {
 
     local attempt
     for ((attempt = 1; attempt <= NGINX_READY_ATTEMPTS; attempt++)); do
-        if docker compose exec -T nginx sh -c 'test -s "$1" && nginx -t' sh "$NGINX_PID_FILE" \
+        if docker compose exec -T nginx sh -c 'p=$(cat "$1") && kill -0 "$p" && nginx -t' sh "$NGINX_PID_FILE" \
             < /dev/null > /dev/null 2>&1; then
             echo "new nginx container is up (attempt $attempt)"
             return
@@ -99,7 +101,7 @@ verify_nginx() {
         if ((attempt < NGINX_READY_ATTEMPTS)); then sleep "$NGINX_READY_INTERVAL"; fi
     done
     echo "new nginx container did not become ready in $((NGINX_READY_ATTEMPTS * NGINX_READY_INTERVAL))s" \
-        "(no $NGINX_PID_FILE or nginx -t failed);" \
+        "(no live process in $NGINX_PID_FILE or nginx -t failed);" \
         "check: docker compose ps nginx, docker logs movierecord-nginx" >&2
     return 1
 }
