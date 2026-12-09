@@ -3,11 +3,14 @@ package com.my.movierecord.common.exception;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Controller;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.client.ResourceAccessException;
 import tools.jackson.databind.ObjectMapper;
@@ -63,10 +66,33 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void 외부API_클라이언트오류는_404_뷰() throws Exception {
-        mockMvc.perform(get("/boom/api-client"))
+    void 외부API_404는_404_뷰() throws Exception {
+        mockMvc.perform(get("/boom/api-client/404"))
                 .andExpect(status().isNotFound())
                 .andExpect(view().name("error/404"));
+    }
+
+    /** 외부 API의 401·403 등은 대상이 없는 것이 아니라 우리 쪽 키·권한이나 업스트림 문제다. /api/** 와 같이 502. */
+    @ParameterizedTest
+    @ValueSource(strings = {"401", "403", "400"})
+    void 외부API_404가_아닌_4xx는_502_외부서비스오류_뷰(String upstreamStatus) throws Exception {
+        mockMvc.perform(get("/boom/api-client/" + upstreamStatus))
+                .andExpect(status().isBadGateway())
+                .andExpect(view().name("error/502"));
+    }
+
+    @Test
+    void 외부API_쓸수없는_응답은_502_뷰() throws Exception {
+        mockMvc.perform(get("/boom/api-invalid"))
+                .andExpect(status().isBadGateway())
+                .andExpect(view().name("error/502"));
+    }
+
+    @Test
+    void 외부API_404가_아닌_4xx_REST_요청은_502_JSON() throws Exception {
+        mockMvc.perform(get("/boom/api-client/401").accept(APPLICATION_JSON))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.status").value(502));
     }
 
     @Test
@@ -120,9 +146,14 @@ class GlobalExceptionHandlerTest {
             throw new EntityNotFoundException("not found");
         }
 
-        @GetMapping("/boom/api-client")
-        String apiClient() {
-            throw new ExternalApiClientException("tmdb", 404, "bad request");
+        @GetMapping("/boom/api-client/{upstreamStatus}")
+        String apiClient(@PathVariable int upstreamStatus) {
+            throw new ExternalApiClientException("tmdb", upstreamStatus, "client error");
+        }
+
+        @GetMapping("/boom/api-invalid")
+        String apiInvalid() {
+            throw new ExternalApiClientException("tmdb", null, "invalid response");
         }
 
         @GetMapping("/boom/illegal-arg")
