@@ -1,11 +1,17 @@
 package com.my.movierecord.config;
 
+import com.my.movierecord.api.generated.model.PersonDetail;
 import com.my.movierecord.booking.dto.CinemaMovie;
+import com.my.movierecord.person.service.PersonDetailService;
 import com.my.movierecord.tmdb.dto.NowPlayingItem;
 import com.my.movierecord.tmdb.dto.UpcomingItem;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.annotation.CachingConfigurer;
 import org.springframework.cache.annotation.EnableCaching;
+import org.springframework.cache.interceptor.CacheErrorHandler;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -17,11 +23,12 @@ import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializ
 import org.springframework.data.redis.serializer.JacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext.SerializationPair;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
+import tools.jackson.databind.JavaType;
 import tools.jackson.databind.ObjectMapper;
 
 @EnableCaching
 @Configuration
-public class CacheConfig {
+public class CacheConfig implements CachingConfigurer {
 
     /**
      * 캐시 키 버전 접두사. 캐시 값은 타입 정보 없이 JSON으로 저장되어 LinkedHashMap 으로 복원되므로,
@@ -33,9 +40,21 @@ public class CacheConfig {
      */
     private static final String CACHE_VERSION = "v4";
 
+    /**
+     * 캐시 저장소 장애를 캐시 미스로 바꿔 원래 호출로 진행하는 캐시. Redis 가 죽어도 API 가 함께 죽지 않게 한다.
+     * 목록에 없는 캐시는 지금처럼 예외가 그대로 전파된다.
+     */
+    static final Set<String> FAIL_OPEN_CACHES = Set.of(PersonDetailService.CACHE);
+
+    @Override
+    public CacheErrorHandler errorHandler() {
+        return new FailOpenCacheErrorHandler(FAIL_OPEN_CACHES);
+    }
+
     @Bean
     @Profile("prod")
-    public RedisCacheManager cacheManager(RedisConnectionFactory connectionFactory, ObjectMapper objectMapper) {
+    public RedisCacheManager cacheManager(RedisConnectionFactory connectionFactory, ObjectMapper objectMapper,
+                                          @Value("${app.cache.person-detail.ttl}") Duration personDetailTtl) {
         GenericJacksonJsonRedisSerializer serializer = GenericJacksonJsonRedisSerializer.builder().build();
 
         RedisCacheConfiguration config = RedisCacheConfiguration.defaultCacheConfig()
@@ -55,6 +74,10 @@ public class CacheConfig {
         RedisCacheConfiguration cinemaMoviesConfig =
                 typedList(config.entryTtl(Duration.ofHours(6)), objectMapper, CinemaMovie.class);
 
+        // 인물 상세(/api/people/{id}): API 응답 모델을 그대로 담는다. 값 크기와 TTL 근거는 application.properties 참고.
+        RedisCacheConfiguration personDetailConfig = typed(config.entryTtl(personDetailTtl), objectMapper,
+                objectMapper.getTypeFactory().constructType(PersonDetail.class));
+
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(config)
                 .withCacheConfiguration("dailyBoxOffice", oneDayConfig)
@@ -63,13 +86,19 @@ public class CacheConfig {
                 .withCacheConfiguration("todaySpotlight", oneDayConfig)
                 .withCacheConfiguration("lotteBookableMovies", cinemaMoviesConfig)
                 .withCacheConfiguration("megaboxBookableMovies", cinemaMoviesConfig)
+                .withCacheConfiguration(PersonDetailService.CACHE, personDetailConfig)
                 .build();
     }
 
     private static RedisCacheConfiguration typedList(RedisCacheConfiguration base, ObjectMapper objectMapper,
                                                      Class<?> elementType) {
-        JacksonJsonRedisSerializer<List<?>> serializer = new JacksonJsonRedisSerializer<>(
-                objectMapper, objectMapper.getTypeFactory().constructCollectionType(List.class, elementType));
+        return typed(base, objectMapper,
+                objectMapper.getTypeFactory().constructCollectionType(List.class, elementType));
+    }
+
+    private static RedisCacheConfiguration typed(RedisCacheConfiguration base, ObjectMapper objectMapper,
+                                                 JavaType valueType) {
+        JacksonJsonRedisSerializer<Object> serializer = new JacksonJsonRedisSerializer<>(objectMapper, valueType);
         return base.serializeValuesWith(SerializationPair.fromSerializer(serializer));
     }
 }

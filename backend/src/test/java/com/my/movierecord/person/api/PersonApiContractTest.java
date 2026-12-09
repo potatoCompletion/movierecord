@@ -5,6 +5,7 @@ import com.my.movierecord.auth.service.CustomOAuth2UserService;
 import com.my.movierecord.common.exception.ExternalApiClientException;
 import com.my.movierecord.common.exception.ExternalApiTransientException;
 import com.my.movierecord.config.SecurityConfig;
+import com.my.movierecord.person.service.PersonDetailService;
 import com.my.movierecord.support.SecurityTestConfig;
 import com.my.movierecord.tmdb.client.TmdbClient;
 import com.my.movierecord.tmdb.dto.TmdbPersonDetail;
@@ -49,7 +50,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 스키마로 표현되지 않는 값(오류 {@code code}, 매핑 결과)은 jsonPath로 따로 확인한다.
  */
 @WebMvcTest(PersonApiController.class)
-@Import({SecurityConfig.class, SecurityTestConfig.class})
+@Import({SecurityConfig.class, SecurityTestConfig.class, PersonDetailService.class})
 @ActiveProfiles("test")
 class PersonApiContractTest {
 

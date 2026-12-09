@@ -15,6 +15,7 @@ import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializ
 import org.springframework.data.redis.serializer.RedisSerializationContext.SerializationPair;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -33,14 +34,15 @@ class CacheConfigTest {
 
     @BeforeEach
     void setUp() {
-        cacheManager = new CacheConfig().cacheManager(mock(RedisConnectionFactory.class), JsonMapper.builder().build());
+        cacheManager = new CacheConfig().cacheManager(mock(RedisConnectionFactory.class), JsonMapper.builder().build(),
+                Duration.ofHours(6));
         // builder().build() 는 캐시를 초기화하지 않으므로 명시적으로 초기화해야 getCacheConfigurations() 가 채워진다.
         cacheManager.initializeCaches();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"dailyBoxOffice", "nowPlaying", "upcomingMovies", "todaySpotlight",
-            "lotteBookableMovies", "megaboxBookableMovies"})
+            "lotteBookableMovies", "megaboxBookableMovies", "personDetail"})
     void 개별_설정된_캐시는_버전_접두사가_붙은_키를_쓴다(String cacheName) {
         Map<String, RedisCacheConfiguration> configs = cacheManager.getCacheConfigurations();
 
