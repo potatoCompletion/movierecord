@@ -19,7 +19,7 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 | Nginx | HTTP → HTTPS 리다이렉트, SSL 종단, 리버스 프록시 |
 | Spring Boot | 애플리케이션 서버 (외부 포트 미노출, Docker 내부 통신만) |
 | MySQL 8.4 | 운영 DB (127.0.0.1 바인딩으로 호스트 외부 접근 차단) |
-| Redis | Spring Cache 백엔드 + 리프레시 토큰 조회 캐시 (127.0.0.1 바인딩) |
+| Redis | Spring Cache 백엔드 (127.0.0.1 바인딩) |
 | Let's Encrypt | Certbot으로 SSL 인증서 발급·갱신 |
 | AWS CloudWatch | 지표·로그 수집, 알람 판정 |
 | AWS SNS | 알람 발생 시 이메일 발송 |
@@ -67,7 +67,7 @@ location / {
 | Language | Java 21 | Record, 패턴 매칭 등 최신 문법으로 DTO·분기 처리를 간결하게 표현 |
 | Framework | Spring Boot 4.0.5 | 의존성 관리와 자동 설정으로 인프라보다 도메인 로직에 집중 |
 | ORM | Spring Data JPA / Hibernate | 객체 중심 모델링, JPA Auditing으로 생성·수정 시각 자동 관리. 스키마는 Flyway가 관리하고 Hibernate는 검증만 수행 |
-| Security | Spring Security + JWT (jjwt) | 아이디·비밀번호 로그인(JSON API)과 OAuth2를 동일한 필터 체인에서 통합 관리. 세션 없는 stateless 인증, 리프레시 토큰은 DB 원장 + Redis 캐시 |
+| Security | Spring Security + JWT (jjwt) | 아이디·비밀번호 로그인(JSON API)과 OAuth2를 동일한 필터 체인에서 통합 관리. 세션 없는 stateless 인증, 리프레시 토큰은 DB 원장(SHA-256 해시) |
 | View | Thymeleaf | 서버 사이드 렌더링, 별도 API 서버 없이 빠른 기능 구현 |
 | DB | H2 (로컬·테스트) / MySQL 8.4 (운영), Flyway | 로컬에서 DB 설치 없이 개발, 운영은 MySQL. 로컬 H2는 MySQL 호환 모드로 같은 마이그레이션을 실행 |
 | Cache | Redis (운영) / Spring Cache | TTL 기반 캐싱으로 응답 속도 개선 및 반복 연산 비용 절감 |

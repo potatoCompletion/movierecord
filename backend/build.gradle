@@ -55,6 +55,9 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     // 계약 테스트: MockMvc 응답을 api/openapi.yaml 로 검증 (Apache-2.0)
     testImplementation 'com.atlassian.oai:openapi-request-validator-mockmvc:3.0.0'
+    // MySQL 격리 수준 그대로의 통합 테스트(Docker 가 없으면 건너뜀). 버전은 Spring Boot BOM (MIT)
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-mysql'
     runtimeOnly 'com.mysql:mysql-connector-j'
     testCompileOnly 'org.projectlombok:lombok'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

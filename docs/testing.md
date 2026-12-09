@@ -2,7 +2,7 @@
 
 > [← README](../README.md)
 
-테스트 클래스 43개, 테스트 215개. `backend/`에서 `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다.
+테스트 클래스 43개, 테스트 215개. `backend/`에서 `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 예외로 `RefreshTokenMySqlRevokeTest`는 Testcontainers 로 운영과 같은 MySQL(`mysql:8.4`)을 띄워 돌고, Docker 가 없으면 건너뜁니다. CI 에서는 `DockerAvailableInCiTest`가 Docker 를 쓸 수 있는지 확인해 이 테스트가 조용히 건너뛰어지지 않게 합니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다.
 
 ## 계층별 구성
 
@@ -24,8 +24,7 @@
 - **OMDb 서킷이 닫혀 있지 않을 때 스포트라이트** — `SpotlightServiceOmdbCircuitTest`: 서킷이 `OPEN`·`FORCED_OPEN`·`HALF_OPEN`이면 TMDB·OMDb를 부르지 않고 폴백하는지, 탐색 중 열리면 멈추는지, 그때의 덜 채워진 결과를 하루짜리 캐시에 넣지 않는지, 같은 날짜 이력을 동시에 저장하려 해도 한 번만 저장하는지 검증합니다.
 - **스포트라이트 날짜** — `SpotlightHistoryRepositoryTest`: 그 날짜 이력만 찾고(23:00 워밍이 저장한 내일 이력 무시), 폴백은 그 날짜보다 앞선 가장 최근 이력에서 고르는지 검증합니다.
 - **Resilience4j 애너테이션이 실제로 동작하는지** — `KobisClientResilienceTest`: 벤더 SDK를 목으로 대체해 재시도 횟수와 최종 fallback을 확인합니다. 프록시 설정이 빠지면 바로 실패합니다.
-- **리프레시 토큰 one-time-use** — `TokenServiceConcurrencyTest`: 같은 토큰으로 스레드 2개를 `CountDownLatch`로 동시에 출발시켜 정확히 하나만 회전에 성공하고 나머지는 재사용 탐지로 실패하는지, 그 결과 family 전체(승자가 받은 새 토큰 포함)가 폐기된 채로 남는지 검증합니다. 회전 실패 경로(재사용, 비활성 사용자, 만료)의 폐기가 오류 응답 뒤에도 확정돼 있는지는 `TokenServiceRevocationIntegrationTest`가 실제 트랜잭션으로 봅니다.
-- **Redis 장애 시 DB 폴백** — `TokenServiceTest.refresh_redisDown_fallsBackToDb`: 캐시 서비스가 예외를 던져도 회전이 DB 원장만으로 완료되는지 확인합니다.
+- **리프레시 토큰 one-time-use** — `TokenServiceConcurrencyTest`: 같은 토큰으로 스레드 2개를 `CountDownLatch`로 동시에 출발시켜 정확히 하나만 회전에 성공하고 나머지는 재사용 탐지로 실패하는지, 그 결과 family 전체(승자가 받은 새 토큰 포함)가 폐기된 채로 남는지 검증합니다. 회전 실패 경로(재사용, 비활성 사용자, 만료)의 폐기가 오류 응답 뒤에도 확정돼 있는지, 로그아웃·회원 탈퇴 폐기가 family·사용자 단위로 되는지(다른 사용자 id 로는 폐기되지 않음)는 `TokenServiceRevocationIntegrationTest`가 실제 트랜잭션으로 봅니다. `RefreshTokenFamilyRevokeIsolationTest`는 family 폐기(조건부 UPDATE)가 트랜잭션 시작 뒤 다른 트랜잭션이 커밋한 토큰까지 폐기하는지 봅니다. 테스트 DB(H2)는 READ COMMITTED 로 둡니다. H2 의 REPEATABLE READ 는 UPDATE 도 스냅샷으로 읽어 운영 MySQL(InnoDB, UPDATE 는 최신 커밋 기준)과 다르므로, REPEATABLE READ 에서의 동작은 `RefreshTokenMySqlRevokeTest`가 MySQL 에서 봅니다(스냅샷 뒤에 커밋된 같은 family 토큰을 일반 조회는 못 보고 조건부 UPDATE 는 폐기하는지, 동시 회전 뒤 family 전체가 폐기되는지).
 - **CSRF 쿠키 회귀** — `SecurityConfigCsrfCookieTest`: JWT 인증 요청이 기존 `XSRF-TOKEN` 쿠키를 삭제하지 않는지 검증합니다.
 - **로그아웃 대체 경로** — `AuthApiIntegrationTest`, `AuthControllerTest`, `JwtProviderTest`: 리프레시 쿠키가 실리지 않는 `POST /auth/logout`이 액세스 토큰의 로그인 id(`sid`)로 그 로그인의 리프레시 토큰을 폐기해 이후 회전이 401 인지, 만료된 지 리프레시 토큰 수명 이내인 액세스 토큰의 `sid`는 읽고 더 오래된 토큰·서명이 틀리거나 없는(`alg=none`) 토큰·클레임 타입이 다른 토큰은 버리는지, 다른 사용자의 family 는 폐기하지 않는지, 폐기가 실패해도 쿠키를 지우는지 확인합니다. 로그아웃과 토큰 회전의 순서(진행 중인 회전 뒤에 보냄, 락 대기 한도, 로그아웃 뒤에 끝난 회전이면 다시 로그아웃)는 `frontend/src/api/http.test.ts`가 봅니다.
 - **서명 쿠키 위변조** — `CookieOAuth2AuthorizationRequestRepositoryTest`: 서명이 변조되거나 다른 키로 서명된 OAuth2 인가 요청 쿠키를 무시하는지 검증합니다.

@@ -103,10 +103,6 @@ Resilience4j 이전에, RestClient 자체에 connect/read 타임아웃을 걸어
 | 롯데시네마·메가박스 | 3s | 5s | `booking/config/CinemaClientConfig` |
 | KOBIS | — | — | 공식 SDK라 전송 타임아웃 제어 불가 → **Bulkhead로 자원 격리**로 대체 방어 |
 
-## Redis 캐시 서킷브레이커
-
-리프레시 토큰 조회 캐시(Redis)는 별도 인스턴스 `refreshTokenCache`로 보호합니다. 외부 API용 기본 설정은 HTTP 예외만 집계하므로 `record-exceptions`를 `java.lang.Exception`으로 재정의했고, open-state 대기를 5초로 짧게 잡았습니다. Redis가 멈추면 호출마다 타임아웃을 기다리므로 실패 두 번이면 열고, half-open 탐침은 한 번만 허용해 탐침 요청도 타임아웃을 한 번만 기다리게 했습니다. 서킷이 열리면 `TokenService`가 DB 원장으로 폴백합니다. 자세한 내용은 [auth.md](auth.md#2-토큰-기반-stateless-인증--jwt-액세스-토큰--서버-보관-리프레시-토큰)에 있습니다.
-
 ## 검증 테스트
 
 - `ExternalClientResilienceTest`: RestClient 빈을 항상 전송 오류를 내는 스텁으로 바꿔, 부가 호출은 빈 결과를 반환하고(TMDB 부가 호출은 재시도 소진 후, OMDb는 전송 오류를 재시도하지 않고 바로) 핵심 호출은 예외를 전파하는지 검증합니다.
