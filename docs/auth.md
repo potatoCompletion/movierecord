@@ -148,16 +148,19 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 | 엔드포인트 | 성공 | 실패 `code` |
 |-----------|------|-------------|
 | `GET /api/auth/csrf` | 204, 쿠키가 없으면 `XSRF-TOKEN` 설정 | — |
-| `POST /api/auth/login` | 200 현재 사용자 + 토큰 쿠키 | 400 `VALIDATION_FAILED`, 401 `INVALID_CREDENTIALS`, 403 `ACCOUNT_PENDING`·`ACCOUNT_WITHDRAWN` |
-| `POST /api/auth/signup` | 201 `{username, status: PENDING}` | 400 `VALIDATION_FAILED`(필드별 `errors`), 409 `USERNAME_TAKEN` |
-| `POST /api/auth/refresh` | 204 + 새 토큰 쿠키 | 401 `REFRESH_INVALID`·`REFRESH_EXPIRED` |
+| `POST /api/auth/login` | 200 현재 사용자 + 토큰 쿠키 | 400 `VALIDATION_FAILED`, 401 `INVALID_CREDENTIALS`, 403 `ACCOUNT_PENDING`·`ACCOUNT_WITHDRAWN`, 415, 429 `RATE_LIMITED`, 500(인증 처리 중 서버 장애) |
+| `POST /api/auth/signup` | 201 `{username, status: PENDING}` | 400 `VALIDATION_FAILED`(필드별 `errors`), 409 `USERNAME_TAKEN`, 415, 429 `RATE_LIMITED` |
+| `POST /api/auth/refresh` | 204 + 새 토큰 쿠키 | 401 `REFRESH_INVALID`·`REFRESH_EXPIRED`(죽은 `REFRESH_TOKEN` 쿠키도 지움), 429 `RATE_LIMITED` |
 | `POST /api/auth/logout` | 204, 쿠키 삭제 | — |
 | `GET /api/me` | 200 `{id, username, nickname, role, provider}` | 401 `UNAUTHENTICATED` |
 
-- 회원가입 API는 서버 렌더링 화면과 같은 `SignupForm` 검증(메시지 포함)과 비밀번호 확인 검사를 거칩니다. 비밀번호 확인이 다르면 `passwordConfirm` 필드 오류 `code=mismatch`입니다.
+- 회원가입 검증 규칙은 `SignupForm` 한곳에만 있습니다. API도 서버 렌더링 화면과 같은 규칙·메시지를 쓰고, 스펙의 `SignupRequest`에는 필수 여부만 두고 길이·패턴은 설명으로만 적었습니다(생성된 모델의 Bean Validation 이 먼저 실패해 검증기 기본 문구·영어 메시지가 나가지 않게). 필수 필드가 빠져 생성 모델 검증이 실패해도 오류 목록은 `SignupForm` 규칙으로 다시 만듭니다. 그래서 `errors[].message`는 요청 언어와 관계없이 한국어 고정 문구이고, `code`는 제약 이름(`NotBlank`, `Size`, `Pattern`, `Utf8MaxBytes`) 또는 `mismatch`(비밀번호 확인 불일치)입니다. 로그인 API의 빈 값도 같은 방식으로 `NotBlank`와 고정 문구입니다.
+- 비밀번호는 글자 수(8~72자)와 함께 UTF-8 72바이트 이내여야 합니다(`@Utf8MaxBytes`). BCrypt 는 72바이트를 넘는 값을 해시하지 못하므로, 한글이 많은 비밀번호는 72자보다 먼저 걸립니다. 화면과 API 모두 필드 오류로 돌려줍니다. 로그인할 때는 BCrypt 가 앞 72바이트만 비교하므로 길이로 실패하지 않습니다.
+- 아이디 중복은 먼저 조회로 거르고, 동시 가입으로 조회를 함께 통과한 경우는 저장 시 유니크 제약(`uk_users_username`) 위반을 같은 "아이디 중복"(화면은 필드 오류, API 는 409 `USERNAME_TAKEN`)으로 바꿉니다. 기본 닉네임은 아이디와 같은데, 다른 사용자가 그 값을 이미 닉네임으로 쓰면 `아이디_1234`처럼 숫자 접미사를 붙입니다. 닉네임은 가입 후 바꿀 수 있으므로 닉네임 때문에 가입을 막지 않습니다.
+- 사용자 조회 중 DB 장애 같은 서버 쪽 오류(`InternalAuthenticationServiceException`)는 JSON 로그인에서 401 이 아니라 500 `INTERNAL_ERROR`입니다. 폼 로그인은 기존대로 `?error`로 보냅니다.
 - `GET /api/me`는 액세스 토큰 클레임이 아니라 DB의 현재 값을 줍니다. 닉네임을 바꾼 직후에도 맞고, 토큰의 사용자가 없거나 `ACTIVE`가 아니면 401입니다.
 - JSON 로그인 요청에 이전 `REFRESH_TOKEN`이 실려 오면 새 쌍을 발급하기 전에 폐기합니다.
-- 서버 렌더링 헤더의 로그아웃 버튼은 `/js/logout.js`가 `POST /api/auth/logout`(폼의 `_csrf` 값을 함께 보냄)을 먼저 불러 리프레시 토큰을 서버에서 폐기한 뒤 홈으로 이동합니다. 리프레시 쿠키가 `/auth/logout`으로는 전송되지 않기 때문입니다. 스크립트가 실패하면 원래 폼(`POST /auth/logout`, 쿠키 삭제 후 `redirect:/`)으로 넘어갑니다.
+- 서버 렌더링 화면의 로그아웃 폼(헤더, 마이페이지 사이드 메뉴)은 모두 `data-api-logout`을 달고, `/js/logout.js`가 `POST /api/auth/logout`(폼의 `_csrf` 값을 함께 보냄)을 먼저 불러 리프레시 토큰을 서버에서 폐기한 뒤 홈으로 이동합니다. 리프레시 쿠키가 `/auth/logout`으로는 전송되지 않기 때문입니다. API 가 2xx 가 아니거나 네트워크 오류면 원래 폼(`POST /auth/logout`, 인증 쿠키 3개 삭제 후 `redirect:/`)을 제출합니다. `LogoutFormTemplateTest`가 속성 누락을, `backend/src/test/js/logout.test.mjs`(CI `backend-js` 잡)가 대체 경로를 검증합니다.
 - 예전 `POST /auth/token/refresh`는 없앴습니다. 리프레시 쿠키가 그 경로로 더 이상 전송되지 않고, 서버 렌더링 화면에서 부르는 코드도 없었습니다.
 
 **CSRF**
@@ -176,11 +179,13 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 | 미인증 | 401 `Problem` `UNAUTHENTICATED` (`Accept`와 무관, 리다이렉트 없음) | `/auth/login`으로 리다이렉트 (JSON만 받는 요청은 기존 401 JSON) |
 | 접근 거부 | 403 `Problem` `FORBIDDEN` | 기본 403 처리 |
 | CSRF 실패 | 403 `Problem` `CSRF_INVALID` | 기본 403 처리 |
+| `Accept`로 줄 형식 없음 / `Content-Type` 미지원 | 406 `NOT_ACCEPTABLE` / 415 `UNSUPPORTED_MEDIA_TYPE` `Problem` | 기존 오류 뷰(상태 코드만 406·415) |
+| 레이트리밋 초과(nginx) | 429 `Problem` `RATE_LIMITED`(인증 API 세 경로) | nginx 기본 응답 |
 
 경로 분기는 `RestAuthenticationEntryPoint`와 `ApiAccessDeniedHandler` 안에서 합니다. `exceptionHandling().accessDeniedHandler(...)`로 등록해야 `CsrfFilter`도 같은 핸들러를 씁니다. `defaultAccessDeniedHandlerFor`는 매핑이 하나뿐이면 경로와 관계없이 모든 요청에 적용되므로 쓰지 않습니다. 이 연결은 `AuthApiIntegrationTest`가 고정합니다.
 
-테스트에서 주의할 점: spring-security-test의 `csrf()` 후처리기는 공유 `CsrfFilter`의 저장소를 세션 기반 테스트 저장소로 바꿔 둡니다. 같은 컨텍스트의 다른 테스트에서 `XSRF-TOKEN` 쿠키가 발급되지 않게 되므로, 쿠키 발급을 확인하는 테스트(`AuthApiContractTest`, `AuthApiIntegrationTest`)는 이 후처리기를 쓰지 않고 실제 경로로 토큰을 얻습니다.
+테스트에서 CSRF 쿠키를 다루는 규칙(`csrf()` 후처리기와 컨텍스트 격리)은 [테스트](testing.md)에 있습니다.
 
 **레이트리밋(nginx)**
 
-`POST /api/auth/login`, `POST /api/auth/signup`은 폼 로그인·회원가입과 같은 `auth_post` 존(IP당 5r/m, burst 5, 합산)을 씁니다. `POST /api/auth/refresh`는 별도 `auth_refresh` 존(30r/m, burst 10)입니다. CI의 웹 스모크 테스트(`scripts/ci/web-smoke.sh`)가 두 존의 429를 확인합니다.
+`POST /api/auth/login`, `POST /api/auth/signup`은 폼 로그인·회원가입과 같은 `auth_post` 존(IP당 5r/m, burst 5, 합산)을 씁니다. `POST /api/auth/refresh`는 별도 `auth_refresh` 존(30r/m, burst 10)입니다. 이 세 API 경로의 429 는 nginx 가 `error_page 429 @api_rate_limited`로 `Problem` JSON(`code=RATE_LIMITED`)을 돌려주고, 폼 경로는 nginx 기본 응답 그대로입니다. CI의 웹 스모크 테스트(`scripts/ci/web-smoke.sh`)가 두 존의 429와 응답 형식을 확인합니다.
