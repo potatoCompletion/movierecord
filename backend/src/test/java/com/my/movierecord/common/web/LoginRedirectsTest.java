@@ -23,6 +23,19 @@ class LoginRedirectsTest {
         assertThat(LoginRedirects.loginUrlReturningTo(new MockHttpServletRequest("GET", path))).isEqualTo("/auth/login");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/error", "/error/", "/error/404"})
+    void 오류_화면은_next_로_넣지_않는다(String path) {
+        assertThat(LoginRedirects.loginUrlReturningTo(new MockHttpServletRequest("GET", path))).isEqualTo("/auth/login");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/errors", "/error-log", "/authors"})
+    void 접두사만_같은_다른_경로는_next_로_넣는다(String path) {
+        assertThat(LoginRedirects.loginUrlReturningTo(new MockHttpServletRequest("GET", path)))
+                .isEqualTo("/auth/login?next=%2F" + path.substring(1));
+    }
+
     @Test
     void GET_이_아니면_next_없이() {
         assertThat(LoginRedirects.loginUrlReturningTo(new MockHttpServletRequest("POST", "/records")))

@@ -52,10 +52,20 @@ function noticeFromQuery(params: URLSearchParams): Notice | null {
   return null;
 }
 
-/** 로그인 화면 자신(/auth/*, 예전 /login)으로 돌아가면 같은 화면이 되풀이되므로 next 로 받지 않는다. */
+/**
+ * next 로 받지 않는 경로. 로그인 화면 자신(/auth/*, 예전 /login)은 같은 화면이 되풀이되고, 서버의 오류 화면(/error, /error/*)은
+ * 원래 화면이 아니라 오류 화면만 다시 보인다. 서버(backend 의 LoginRedirects)가 붙이는 next 와 같은 규칙이다.
+ */
+const EXCLUDED_NEXT_PATHS = ['/login', '/auth', '/error'];
+
+function isExcludedNext(next: string): boolean {
+  const path = next.replace(/[?#].*$/, '');
+  return EXCLUDED_NEXT_PATHS.some((excluded) => path === excluded || path.startsWith(`${excluded}/`));
+}
+
 export function afterLoginTarget(rawNext: string | null): string {
   const next = safeNextPath(rawNext);
-  if (!next || next === '/login' || next.startsWith('/login?') || next.startsWith('/auth/')) return DEFAULT_AFTER_LOGIN;
+  if (!next || isExcludedNext(next)) return DEFAULT_AFTER_LOGIN;
   return next;
 }
 

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { browserNavigation } from '../../lib/navigation';
 import { jsonResponse, mockAuthApi, noContentResponse, problemResponse, userFixture, type Route } from '../../test/mockApi';
 import { renderRoute } from '../../test/renderRoute';
-import { LOGIN_MESSAGES } from './LoginPage';
+import { afterLoginTarget, LOGIN_MESSAGES } from './LoginPage';
 
 function stubNavigation() {
   return vi.spyOn(browserNavigation, 'assign').mockImplementation(() => undefined);
@@ -234,6 +234,20 @@ describe('LoginPage', () => {
       expect(assign).toHaveBeenCalledWith(expected);
     });
   });
+
+  it.each(['/error', '/error?status=500', '/error/404', '/login', '/login?x=1', '/auth', '/auth/signup'])(
+    'afterLoginTarget: next=%s 처럼 오류 화면이나 로그인 화면이면 /records 로 간다',
+    (next) => {
+      expect(afterLoginTarget(next)).toBe('/records');
+    },
+  );
+
+  it.each(['/errors', '/error-log', '/records?q=error', '/authors'])(
+    'afterLoginTarget: next=%s 처럼 접두사만 같은 다른 경로는 그대로 간다',
+    (next) => {
+      expect(afterLoginTarget(next)).toBe(next);
+    },
+  );
 
   it('알 수 없는 쿼리 값은 화면에 그대로 옮기지 않는다', () => {
     mockAuthApi();
