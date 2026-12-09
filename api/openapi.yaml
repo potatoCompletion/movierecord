@@ -21,7 +21,10 @@ paths:
       summary: 인물 상세
       description: |
         TMDB 인물 정보와 필모그래피를 반환한다. 인증 없이 호출할 수 있다.
-        핵심 콘텐츠라 외부 API 장애 시 빈 값으로 대체하지 않고 503을 반환한다.
+        핵심 콘텐츠라 외부 API 오류 시 빈 값으로 대체하지 않고 오류를 반환한다.
+        TMDB가 인물이 없다고 하면 404, 다시 시도해도 같은 오류(인증·권한 등)면 502,
+        일시 장애(429, 5xx, 타임아웃, 서킷 오픈)면 503이다.
+        성공 응답은 서버가 몇 시간 캐시하므로 TMDB 변경이 늦게 반영될 수 있다. 오류는 캐시하지 않는다.
       security: []
       parameters:
         - name: personId
@@ -45,6 +48,14 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '502':
+          description: |
+            외부 API가 다시 시도해도 같은 오류(인증·권한 실패 등 404가 아닌 4xx)를 줌 (`code`=`EXTERNAL_ERROR`).
+            클라이언트가 고칠 수 없는 서버 쪽 문제다
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 components:

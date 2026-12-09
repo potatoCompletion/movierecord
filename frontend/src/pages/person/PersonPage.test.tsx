@@ -1,6 +1,12 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { internalProblem, notFoundProblem, personFixture, unavailableProblem } from '../../test/fixtures';
+import {
+  externalErrorProblem,
+  internalProblem,
+  notFoundProblem,
+  personFixture,
+  unavailableProblem,
+} from '../../test/fixtures';
 import { mockFetch } from '../../test/mockApi';
 import { renderRoute } from '../../test/renderRoute';
 
@@ -95,6 +101,18 @@ describe('PersonPage', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(screen.getByText(internalProblem.detail ?? '')).toBeTruthy();
     expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
+  });
+
+  it('502 EXTERNAL_ERROR: 인물이 없다고 하지 않고, 서버 안내 문구와 재시도 버튼을 보여 준다', async () => {
+    const fetchMock = mockFetch({ status: 502, body: externalErrorProblem });
+    renderRoute(PATH);
+
+    expect(await screen.findByRole('heading', { level: 1, name: '인물 정보를 불러오지 못했어요' })).toBeTruthy();
+    expect(screen.queryByText('인물을 찾을 수 없어요')).toBeNull();
+    expect(screen.getByText(externalErrorProblem.detail ?? '')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
+    // 502 는 nginx 가 앱에 닿지 못할 때도 오므로 다른 5xx 처럼 한 번 자동으로 다시 시도한다.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('네트워크 오류: 연결 확인을 안내한다', async () => {

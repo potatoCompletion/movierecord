@@ -13,8 +13,11 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.time.Duration;
 import java.nio.file.Path;
+import java.net.SocketTimeoutException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -24,6 +27,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.client.ResourceAccessException;
 
 import static com.atlassian.oai.validator.mockmvc.OpenApiValidationMatchers.openApi;
 import static org.hamcrest.Matchers.containsString;
@@ -119,7 +123,7 @@ class PersonApiContractTest {
     }
 
     @Test
-    void TMDB_4xx_404_CONTENT_NOT_FOUND() throws Exception {
+    void TMDB_404_404_CONTENT_NOT_FOUND() throws Exception {
         given(tmdbClient.getPersonDetail(anyLong()))
                 .willThrow(new ExternalApiClientException("tmdb", 404, "not found"));
 
@@ -127,6 +131,53 @@ class PersonApiContractTest {
                 .andExpect(status().isNotFound())
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(jsonPath("$.code").value("CONTENT_NOT_FOUND"));
+    }
+
+    /** 401·403 은 우리 쪽 키·권한 문제라 "인물 없음"이 아니다. 클라이언트가 고칠 수 없으므로 502. */
+    @ParameterizedTest
+    @ValueSource(ints = {400, 401, 403, 422})
+    void TMDB_404가_아닌_4xx_502_EXTERNAL_ERROR(int upstreamStatus) throws Exception {
+        given(tmdbClient.getPersonDetail(anyLong())).willThrow(new ExternalApiClientException("tmdb",
+                upstreamStatus, "tmdb API returned HTTP " + upstreamStatus + " for https://upstream/person/1?k=leak"));
+
+        mockMvc.perform(get("/api/people/1"))
+                .andExpect(status().isBadGateway())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().doesNotExist("Retry-After"))
+                .andExpect(jsonPath("$.code").value("EXTERNAL_ERROR"))
+                .andExpect(jsonPath("$.status").value(502))
+                // 업스트림 상태·URI·원문은 본문에 싣지 않는다.
+                .andExpect(content().string(not(containsString("upstream"))))
+                .andExpect(content().string(not(containsString("leak"))))
+                .andExpect(content().string(not(containsString(String.valueOf(upstreamStatus)))));
+    }
+
+    /** 재시도를 소진한 429·5xx 는 일시 장애로 503. */
+    @ParameterizedTest
+    @ValueSource(ints = {429, 500, 502, 503, 504})
+    void TMDB_429_5xx_503_EXTERNAL_UNAVAILABLE(int upstreamStatus) throws Exception {
+        given(tmdbClient.getPersonDetail(anyLong()))
+                .willThrow(new ExternalApiTransientException("tmdb", upstreamStatus, "transient"));
+
+        mockMvc.perform(get("/api/people/1"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(header().doesNotExist("Retry-After"))
+                .andExpect(jsonPath("$.code").value("EXTERNAL_UNAVAILABLE"));
+    }
+
+    @Test
+    void TMDB_타임아웃_503_EXTERNAL_UNAVAILABLE() throws Exception {
+        given(tmdbClient.getPersonDetail(anyLong())).willThrow(
+                new ResourceAccessException("I/O error: Read timed out", new SocketTimeoutException("Read timed out")));
+
+        mockMvc.perform(get("/api/people/1"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(header().doesNotExist("Retry-After"))
+                .andExpect(jsonPath("$.code").value("EXTERNAL_UNAVAILABLE"))
+                .andExpect(content().string(not(containsString("timed out"))));
     }
 
     @Test
