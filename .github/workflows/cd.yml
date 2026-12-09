@@ -1,6 +1,7 @@
 name: CD
 
-# master 에 push(PR 머지)되어 CI 가 통과하면 ARM64 이미지 두 개(앱, 웹=nginx+SPA)를 빌드해 GHCR 에 올리고, SSH 로 EC2 에 배포한다.
+# master 에 push(PR 머지)되어 CI 가 통과하면 ARM64 이미지 두 개(앱, 웹=nginx+SPA)를 커밋 SHA 태그로 GHCR 에 올리고, SSH 로 EC2 에 배포한다.
+# 입력이 바뀐 이미지만 빌드하고, 바뀌지 않은 이미지는 기준 커밋의 이미지를 새 SHA 태그로 복사한다(scripts/ci/plan-images.sh).
 # 수동 실행(workflow_dispatch, master 에서만)은 이미 올라간 이미지를 다시 배포한다. 롤백에 쓴다.
 on:
   workflow_run:
@@ -52,10 +53,14 @@ jobs:
             echo "latest=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # 빌드 대상 판단(plan-images.sh)이 기준 커밋과 배포 커밋의 트리를 비교하므로 전체 이력을 받는다.
       - if: steps.freshness.outputs.latest == 'true'
         uses: actions/checkout@v7
         with:
           ref: ${{ env.HEAD_SHA }}
+          fetch-depth: 0
+          # 이후 단계는 git 을 로컬에서만 쓴다(push 없음). 토큰을 .git/config 에 남기지 않는다.
+          persist-credentials: false
 
       # GHCR 이미지 이름은 소문자여야 한다. 웹 이미지는 앱 이미지 이름에 -web 을 붙인다(scripts/deploy.sh 의 WEB_IMAGE).
       - name: Set image name
@@ -74,12 +79,37 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # 두 이미지 모두 커밋 SHA 태그로만 올리고, :latest 는 둘 다 성공한 뒤 마지막 단계에서 옮긴다.
-      # 한쪽만 실패했을 때 :latest 가 서로 다른 커밋을 가리키지 않게 하기 위해서다.
+      # 두 이미지 모두 커밋 SHA 태그로만 올리고, :latest 는 둘 다 준비된 뒤 마지막 단계에서 옮긴다.
+      # 한쪽 준비가 실패하면 :latest 는 둘 다 옮기지 않는다.
+
+      # 이미지마다 first-parent 조상 중 GHCR 에 SHA 태그가 있는 가장 가까운 커밋을 기준으로, 그 커밋과 배포 커밋 사이에
+      # 이미지 입력(앱: backend/ api/ .gitattributes cd.yml, 웹: frontend/ api/ cd.yml)이 바뀌었거나 기준 이미지가
+      # 14일보다 오래됐으면 build, 아니면 retag 로 정한다. 이 커밋의 SHA 태그가 이미 있으면(Re-run) keep 으로 그대로 둔다.
+      # 기준 이미지가 없거나 조회에 실패하면 build 한다. 판단 근거는 이 단계 로그와 잡 요약(Summary)에 남는다.
+      # 저장소 변수 CD_FORCE_BUILD 를 1 로 두면 두 이미지 모두 다시 빌드한다(베이스 이미지 긴급 패치용, docs/deploy.md).
+      - name: Plan image builds
+        id: plan
+        if: steps.freshness.outputs.latest == 'true'
+        env:
+          PLAN_FORCE_BUILD: ${{ vars.CD_FORCE_BUILD }}
+        run: bash scripts/ci/plan-images.sh "$HEAD_SHA"
+
+      # retag 는 레지스트리 안에서 기준 커밋의 이미지(매니페스트)를 새 SHA 태그로 복사한다(다시 빌드하지 않는다).
+      # 실패하면(기준 이미지가 그사이 사라짐, 일시적 레지스트리 오류) 아래 빌드 단계가 대신 빌드한다.
+      - name: Retag app image
+        id: app_retag
+        if: steps.freshness.outputs.latest == 'true' && steps.plan.outputs.app_action == 'retag'
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ steps.plan.outputs.app_base }}
+        run: docker buildx imagetools create --tag "$IMAGE:$HEAD_SHA" "$IMAGE:$BASE_SHA"
 
       # 테스트는 CI 에서 끝났다. Dockerfile 은 -x test 로 bootJar 만 만든다.
+      # 두 빌드 단계의 context·build-contexts 를 바꾸면 scripts/ci/plan-images.sh 의 APP_INPUTS·WEB_INPUTS 도 맞춘다.
       - name: Build and push app image
-        if: steps.freshness.outputs.latest == 'true'
+        if: >-
+          steps.freshness.outputs.latest == 'true' &&
+          (steps.plan.outputs.app_action == 'build' || steps.app_retag.outcome == 'failure')
         uses: docker/build-push-action@v7
         with:
           context: backend
@@ -96,11 +126,21 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Retag web image
+        id: web_retag
+        if: steps.freshness.outputs.latest == 'true' && steps.plan.outputs.web_action == 'retag'
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ steps.plan.outputs.web_base }}
+        run: docker buildx imagetools create --tag "$WEB_IMAGE:$HEAD_SHA" "$WEB_IMAGE:$BASE_SHA"
+
       # 웹 이미지: nginx:stable + React SPA 정적 파일. 린트·테스트는 CI 의 frontend 잡에서 끝났다.
       # 운영 nginx 설정은 이미지에 굽지 않고 서버 저장소에서 마운트한다(docker-compose.yml).
       # 캐시는 앱 이미지와 섞이지 않게 scope 를 나눈다.
       - name: Build and push web image
-        if: steps.freshness.outputs.latest == 'true'
+        if: >-
+          steps.freshness.outputs.latest == 'true' &&
+          (steps.plan.outputs.web_action == 'build' || steps.web_retag.outcome == 'failure')
         uses: docker/build-push-action@v7
         with:
           context: frontend

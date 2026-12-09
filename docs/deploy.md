@@ -12,26 +12,76 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 - master는 브랜치 보호 규칙으로 직접 push가 막혀 있고, PR은 CI의 `build` job이 통과해야 머지할 수 있습니다.
 - `backend/Dockerfile`은 `backend/`를 빌드 컨텍스트로 `./gradlew clean bootJar -x test`를 실행해 이미지를 만듭니다. 테스트는 CI에서 이미 끝났다는 전제이므로 CD가 이미지를 빌드할 때 반복하지 않습니다.
 - CI의 `frontend` 잡은 React SPA의 린트·타입 검사·테스트·빌드 뒤 [웹 이미지](#웹-이미지-nginx--spa)(`frontend/Dockerfile`)를 빌드하고, 운영 nginx 설정으로 띄워 라우팅·헤더를 확인합니다([`scripts/ci/web-smoke.sh`](../scripts/ci/web-smoke.sh)). `nginx-config` 잡은 `nginx/default.conf`와 include 파일(`nginx/snippets/`)로 `nginx -t`를 돌립니다.
+- `compose-config` 잡은 compose 파일을 해석해 보고, `docker-compose.yml`의 nginx 마운트 목록과 `scripts/deploy.sh` 배포 전 검증의 마운트 목록이 같은지, 배포 전 검증이 `nginx/` 설정을 배포 커밋에서 푼 임시 디렉터리에서 읽는지 확인합니다([`scripts/ci/check-nginx-mounts.sh`](../scripts/ci/check-nginx-mounts.sh)). `deploy-scripts` 잡은 `scripts/` 셸 스크립트에 `bash -n`과 shellcheck를 돌리고, CD 빌드 대상 판단([`scripts/ci/plan-images.sh`](../scripts/ci/plan-images.sh))을 임시 저장소로 테스트합니다([`plan-images.test.sh`](../scripts/ci/plan-images.test.sh)).
 
 ## CD (자동 배포)
 
 [`.github/workflows/cd.yml`](../.github/workflows/cd.yml)이 master의 CI가 통과하면 배포합니다. PR에서 돈 CI와 실패한 CI로는 배포하지 않습니다. 해당 커밋이 이미 master HEAD가 아니면(그사이 새 커밋이 머지됐거나 예전 CI를 다시 실행한 경우) 빌드와 배포를 건너뜁니다. 새 커밋은 자기 CD가 배포합니다.
 
-CD는 CI 워크플로 전체의 성공을 조건으로 하므로, 같은 워크플로에 있는 `frontend` 잡(React SPA 린트·테스트·빌드, 웹 이미지 빌드·스모크 테스트) 실패도 CD 배포를 막습니다. CD에는 경로 필터가 없어 한쪽만 바꾼 머지도 앱·웹 이미지를 둘 다 다시 빌드해 배포합니다(후속 과제).
+CD는 CI 워크플로 전체의 성공을 조건으로 하므로, 같은 워크플로에 있는 `frontend` 잡(React SPA 린트·테스트·빌드, 웹 이미지 빌드·스모크 테스트) 실패도 CD 배포를 막습니다. 이미지는 입력이 바뀐 쪽(또는 기준 이미지가 14일보다 오래된 쪽)만 빌드하고, 나머지는 이전 이미지를 새 커밋 SHA 태그로 복사합니다([빌드 대상 결정](#빌드-대상-결정-경로-필터)). 배포(deploy)는 문서만 바뀐 머지에도 항상 실행합니다. compose·nginx 설정은 이미지가 아니라 서버 저장소의 배포 커밋에서 읽으므로, 이미지가 같아도 바뀌었을 수 있기 때문입니다.
 
-1. **build-push**: GitHub의 ARM64 러너(`ubuntu-24.04-arm`)에서 이미지 두 개를 빌드해 커밋 SHA 태그로 올립니다. 앱 이미지 `ghcr.io/potatocompletion/movierecord:<커밋 SHA>`(`backend/`)와 웹 이미지 `ghcr.io/potatocompletion/movierecord-web:<커밋 SHA>`(`frontend/`)입니다. 둘 다 `api/`를 named context `api`로 받습니다. 두 이미지가 모두 올라간 뒤에 레지스트리 안에서 `:latest` 태그를 옮기므로, 한쪽 빌드가 실패해도 두 `:latest`가 서로 다른 커밋을 가리키지 않습니다. 운영 서버와 같은 아키텍처에서 네이티브로 빌드하므로 에뮬레이션이 없고, 메모리 2GB인 운영 서버에서 Gradle·Node 빌드를 돌리지 않습니다.
-2. **deploy**: SSH로 서버에 접속해 [`scripts/deploy.sh`](../scripts/deploy.sh)를 실행합니다. 스크립트는 먼저 해당 SHA의 앱 이미지를 받고, 배포 커밋의 `docker-compose.yml`이 웹 이미지를 쓰면 웹 이미지도 받습니다. 어느 이미지든 없으면 서버를 건드리지 않고 멈춥니다(`git fetch`만 한 상태). 이어서 **checkout 전에** 배포 커밋의 `nginx/` 설정을 임시 디렉터리에 풀어, 그 커밋이 쓸 nginx 이미지(웹 이미지, 웹 이전 커밋이면 그 커밋 compose의 `nginx:stable`)로 `nginx -t`를 돌립니다. CI `nginx-config` 잡과 같은 방식(`--network none --add-host app:127.0.0.1`)이라 app 컨테이너가 없거나 멈춰 있어도(최초 배포, 장애 중 롤백) 검증할 수 있고, 실패하면 서버를 건드리지 않고 멈춥니다. 그다음 저장소를 배포 커밋으로 checkout(detached)하고 `docker compose up -d --no-build`로 정의가 바뀐 서비스(보통 app과 nginx)를 다시 만듭니다. 같은 커밋에서 다른 서비스의 compose 정의를 바꿨다면 그 서비스(예: MySQL)도 재시작됩니다. nginx 컨테이너가 이번에 새로 만들어졌으면 새 app을 보고 떴으므로 reload 없이 `nginx -t`가 성공할 때까지(최대 약 30초) 기동을 확인하고, 그대로면 설정을 검증한 뒤 다시 읽힙니다(nginx는 app의 IP를 기동 시 고정해 둡니다). 이 확인까지 성공한 뒤에만 로컬 `:latest`를 배포한 이미지로 옮기고, 7일 넘은 미사용 이미지를 지웁니다.
+1. **build-push**: GitHub의 ARM64 러너(`ubuntu-24.04-arm`)에서 앱 이미지 `ghcr.io/potatocompletion/movierecord:<커밋 SHA>`(`backend/`)와 웹 이미지 `ghcr.io/potatocompletion/movierecord-web:<커밋 SHA>`(`frontend/`)를 준비합니다. 둘 다 `api/`를 named context `api`로 받습니다. 이미지마다 빌드해 올리거나, 입력이 그대로면 기준 커밋의 이미지를 이 커밋의 SHA 태그로 복사(retag)하거나, 이 커밋의 SHA 태그가 이미 있으면(CD 재실행) 그대로 둡니다(keep). 어느 쪽이든 이 단계가 끝나면 **두 이미지 모두 이 커밋의 SHA 태그가 GHCR에 있습니다**(배포가 SHA 태그로 받기 때문입니다). 두 이미지가 모두 준비된 뒤에만 레지스트리 안에서 `:latest`를 옮기므로, 한쪽이 실패하면 어느 `:latest`도 옮기지 않습니다. `:latest` 이동 자체는 이미지마다 최대 3번 시도하는데, 그래도 앱은 옮겨지고 웹은 실패하면 두 `:latest`가 서로 다른 커밋을 가리킬 수 있습니다(잡은 실패로 끝나고 배포하지 않습니다). 배포와 롤백은 SHA 태그만 쓰므로 이 경우에도 영향이 없고, 다음 배포가 둘을 다시 맞춥니다. 운영 서버와 같은 아키텍처에서 네이티브로 빌드하므로 에뮬레이션이 없고, 메모리 2GB인 운영 서버에서 Gradle·Node 빌드를 돌리지 않습니다.
+2. **deploy**: SSH로 서버에 접속해 [`scripts/deploy.sh`](../scripts/deploy.sh)를 실행합니다. 스크립트는 먼저 해당 SHA의 앱 이미지를 받고, 배포 커밋의 `docker-compose.yml`이 웹 이미지를 쓰면 웹 이미지도 받습니다. 어느 이미지든 없으면 서버를 건드리지 않고 멈춥니다(`git fetch`만 한 상태). 이어서 **checkout 전에** 배포 커밋의 `nginx/` 설정을 임시 디렉터리에 풀어, 그 커밋이 쓸 nginx 이미지(웹 이미지, 웹 이전 커밋이면 그 커밋 compose의 `nginx:stable`)로 `nginx -t`를 돌립니다. CI `nginx-config` 잡과 같은 방식(`--network none --add-host app:127.0.0.1`)이라 app 컨테이너가 없거나 멈춰 있어도(최초 배포, 장애 중 롤백) 검증할 수 있고, 실패하면 서버를 건드리지 않고 멈춥니다. 이 검증의 마운트 목록은 `docker-compose.yml`의 nginx `volumes`와 따로 적혀 있으므로, 한쪽을 바꾸면 다른 쪽도 바꿔야 합니다(CI `compose-config` 잡이 어긋나면 실패합니다). 그다음 저장소를 배포 커밋으로 checkout(detached)하고 `docker compose up -d --no-build`로 정의가 바뀐 서비스(보통 app과 nginx)를 다시 만듭니다. 같은 커밋에서 다른 서비스의 compose 정의를 바꿨다면 그 서비스(예: MySQL)도 재시작됩니다. nginx 컨테이너가 이번에 새로 만들어졌으면 새 app을 보고 떴으므로 reload 없이 기동을 확인합니다. 컨테이너 안의 pid 파일(`/run/nginx.pid`, 공식 nginx 이미지의 `nginx.conf` 설정)에 적힌 프로세스가 살아 있고(`kill -0`) `nginx -t`가 성공할 때까지(최대 약 30초) 기다립니다. nginx는 설정을 읽고 포트를 연 뒤에 pid 파일을 쓰므로, `nginx -t`만으로는 알 수 없는 "마스터 프로세스가 실제로 떠 있는지"를 pid 파일과 그 프로세스로 봅니다. 컨테이너가 그대로면 설정을 검증한 뒤 다시 읽힙니다(nginx는 app의 IP를 기동 시 고정해 둡니다). 이 확인까지 성공한 뒤에만 로컬 `:latest`를 배포한 이미지로 옮기고, 미사용 이미지 중 **빌드된 지** 7일이 넘은 것을 지웁니다(`docker image prune --filter until=168h`). 기준은 서버가 받은 시각이 아니라 이미지의 빌드 시각이라, retag로 재사용된 이미지는 받은 지 얼마 안 됐어도 지워질 수 있습니다. 지워진 이미지는 롤백할 때 GHCR에서 다시 받습니다.
 3. **smoke test**: `DEPLOY_HEALTHCHECK_URL`이 3분 안에 2xx를 돌려주는지 확인합니다. 실패하면 job이 실패로 끝나며, 자동 롤백은 하지 않습니다.
 
 배포는 `cd-production` 동시성 그룹으로 한 번에 하나씩만 돕니다. 진행 중인 배포는 취소하지 않고, 대기 중인 배포는 더 새 배포가 들어오면 GitHub가 취소합니다.
 
-**롤백**: Actions → CD → Run workflow(브랜치는 master)에 이전 커밋의 40자 SHA를 넣으면 그 이미지를 다시 배포합니다. GHCR에 이미지가 남아 있어 다시 빌드하지 않습니다. master가 아닌 브랜치에서 실행하면 배포 job이 건너뜁니다. CD 도입 이전 커밋은 GHCR에 이미지가 없어 서버를 건드리기 전에 멈춥니다.
+**롤백**: Actions → CD → Run workflow(브랜치는 master)에 이전 커밋의 40자 SHA를 넣으면 그 이미지를 다시 배포합니다. GHCR에 이미지가 남아 있어 다시 빌드하지 않습니다. master가 아닌 브랜치에서 실행하면 배포 job이 건너뜁니다. CD 도입 이전 커밋은 GHCR에 이미지가 없어 서버를 건드리기 전에 멈춥니다. CD가 건너뛴 커밋(그사이 다음 커밋이 머지되어 master HEAD가 아니었던 커밋)도 이미지가 없으므로, 롤백 대상은 CD가 배포까지 한 커밋(Actions의 CD 실행 목록)에서 고릅니다. retag로 만든 SHA 태그는 기준 커밋의 이미지와 같은 이미지(같은 digest)이고, 입력이 같다는 것을 확인한 뒤에만 만들어지므로 롤백에 그대로 쓸 수 있습니다.
+
+**GHCR 정리는 태그 단위로**: retag된 SHA 태그들은 digest 하나, 곧 GHCR 패키지 버전 하나를 함께 씁니다. GHCR 화면이나 API에서 패키지 버전을 지우면 그 버전에 붙은 SHA 태그가 모두 함께 사라지고, 그 SHA들로는 롤백할 수 없게 됩니다(배포 스크립트가 이미지 pull 단계에서 멈춥니다). 오래된 이미지를 정리할 때는 지우려는 버전에 남겨야 할 SHA 태그가 붙어 있지 않은지 먼저 확인합니다.
 
 롤백도 항상 master의 `scripts/deploy.sh`로 실행되므로, 스크립트는 웹 이미지가 필요한지를 자기 버전이 아니라 **배포 커밋의 `docker-compose.yml`**로 판단합니다(주석이 아닌 `image:` 줄에 `ghcr.io/potatocompletion/movierecord-web:`이 있는지). 그래서 웹 이미지 도입 전 커밋(GHCR에 웹 이미지가 없고 compose가 `nginx:stable` + 설정 마운트를 쓰는 커밋)으로도 롤백할 수 있습니다. 이때는 앱 이미지만 받고, nginx는 그 커밋의 compose대로 `nginx:stable`과 그 커밋의 `nginx/default.conf`로 다시 만들어집니다. 웹 이미지로 바꾼 뒤에는 `nginx:stable`을 쓰는 컨테이너가 없어 이미지 정리(prune)가 서버의 `nginx:stable`을 지울 수 있습니다. 그 경우 롤백할 때 Docker Hub에서 **그 시점의** `nginx:stable`을 다시 받으므로, 예전에 쓰던 nginx와 버전이 다를 수 있습니다(배포 전 검증도 그 이미지로 합니다). `/person/*`도 그 커밋처럼 Spring이 그립니다. 웹 이미지 도입 뒤 커밋인데 웹 이미지가 없으면(빌드 실패 등) 서버를 건드리기 전에 멈춥니다.
 
 롤백한 뒤 서버에서 `IMAGE_TAG` 없이 `docker compose pull`을 실행하면 GHCR의 `:latest`(master 최신)를 받아 롤백이 풀립니다. `docker compose up -d`만 실행하는 것은 안전합니다. 배포 스크립트가 배포와 nginx 확인이 성공한 뒤 로컬 앱·웹 `:latest`를 배포한 이미지로 맞춰 두기 때문입니다. 배포가 중간에 실패하면 로컬 `:latest`는 직전에 성공한 배포의 이미지를 가리킨 채로 남습니다.
 
 **DB 마이그레이션이 포함된 배포**는 CD가 백업을 하지 않으므로, 머지하기 전에 아래 [수동 배포](#수동-배포)의 백업 단계를 먼저 실행합니다.
+
+### 빌드 대상 결정 (경로 필터)
+
+build-push의 `Plan image builds` 단계([`scripts/ci/plan-images.sh`](../scripts/ci/plan-images.sh))가 이미지마다 build, retag, keep 중 하나를 고릅니다.
+
+| 이미지 | 입력(이 경로가 바뀌면 빌드) | 입력이 아닌 것(바뀌어도 retag) |
+|--------|------------------------------|--------------------------------|
+| 앱 `movierecord` | `backend/`, `api/`, `.gitattributes`, `.github/workflows/cd.yml` | `frontend/`, `nginx/`, `docker-compose*.yml`, `scripts/`, 그 밖의 `.github/`, `docs/`, 루트 문서 |
+| 웹 `movierecord-web` | `frontend/`, `api/`, `.github/workflows/cd.yml` | `backend/`, `nginx/`, `docker-compose*.yml`, `scripts/`, 그 밖의 `.github/`, `docs/`, 루트 문서 |
+
+입력은 각 Dockerfile이 실제로 읽을 수 있는 범위, 곧 빌드 컨텍스트(`backend/`, `frontend/`)와 named context `api`(`api/`)가 기본입니다. 여기에 두 가지를 더합니다. 루트 `.gitattributes`는 checkout할 때 `backend/gradlew`의 줄 끝을 정하므로 앱 입력입니다. CD 워크플로(`cd.yml`)는 빌드 설정(`context`, `build-contexts`, platforms 등)을 담고 있어서, 바뀌면 retag로 묻히지 않게 두 이미지 모두 다시 빌드합니다. `nginx/` 운영 설정과 compose 파일은 이미지에 들어가지 않고 서버 저장소에서 읽습니다. 그래서 문서·CI 워크플로·nginx 설정만 바꾼 머지는 두 이미지 모두 retag로 끝나고 배포만 다시 합니다.
+
+판단 순서(이미지마다):
+
+1. 강제 빌드(저장소 변수 `CD_FORCE_BUILD`가 `1`)이면 build.
+2. 이 커밋의 SHA 태그가 GHCR에 이미 있으면 **keep**. 빌드도 retag도 하지 않습니다. CD를 다시 실행(Re-run)해도 이미 배포에 쓴 SHA 태그의 digest가 바뀌지 않습니다.
+3. **기준 커밋**을 찾습니다. 배포 커밋의 first-parent 조상(머지 커밋이면 이전 master 쪽)을 가까운 순서로 최대 20개 보면서, GHCR에 그 이미지의 SHA 태그가 있는 첫 커밋을 고릅니다. 앱과 웹은 따로 찾습니다. 못 찾으면 build합니다.
+4. 기준 커밋과 배포 커밋의 **트리를 입력 경로로 직접 비교**(`git diff <기준> <배포> -- <입력>`)해, 다르면 build합니다.
+5. 기준 이미지의 빌드 시각(이미지 config의 `created`, 멀티 플랫폼이면 `linux/arm64` 항목)이 **14일**을 넘었거나 읽지 못하면 build합니다.
+6. 그 밖에는 기준 이미지를 `docker buildx imagetools create`로 새 SHA 태그에 복사(retag)합니다. retag가 실패하면 빌드 단계가 대신 빌드합니다.
+
+레지스트리 조회가 "태그 없음"이 아닌 이유(인증, 레지스트리 장애 등)로 실패하면 `::warning::`을 남기고 "태그 없음"으로 봅니다. 그래서 더 앞 커밋을 찾거나 빌드합니다. 판단이 애매하면 늘 빌드 쪽으로 갑니다.
+
+직전 master 커밋을 그대로 기준으로 삼지 않는 이유는 다음과 같습니다. 그 커밋에 이미지가 있다는 보장이 없습니다.
+
+- **연달아 머지되어 중간 CD를 건너뛴 경우**: PR A, B가 잇달아 머지되면 A의 CD는 "Check commit is master HEAD"에서 건너뛰므로 A 커밋에는 SHA 태그가 없습니다. B의 CD는 A를 지나 그 전에 배포된 커밋 M을 기준으로 고르고, M과 B의 트리를 비교하므로 A의 변경도 비교 범위에 들어갑니다. A가 `backend/`를 바꿨다면 앱은 빌드됩니다. 중간 커밋이 몇 개 빠져도 같습니다.
+- **중간 CD가 실패한 경우**: 앱만 올리고 웹 빌드에서 실패한 커밋은 앱 태그만 있습니다. 다음 CD에서 앱은 그 커밋을, 웹은 그보다 앞의 커밋을 기준으로 씁니다.
+- **CI가 실패한 커밋**, rebase·squash 머지로 생긴 중간 커밋도 태그가 없으므로 건너뜁니다.
+- CD는 `cd-production` 동시성 그룹으로 한 번에 하나만 돌므로, 다른 실행이 올리는 중인 이미지를 기준으로 고르는 일은 없습니다.
+
+이 방식이 맞으려면 "기준 커밋의 SHA 태그 이미지는 기준 커밋의 입력으로 만들어졌다"만 성립하면 됩니다. 빌드한 이미지는 당연히 그렇고, retag한 이미지도 입력이 같을 때만 만들어지므로 귀납적으로 성립합니다. 비교는 이력이 아니라 두 트리의 차이라서, 기준 커밋이 몇 커밋 앞이든 그 사이 변경이 빠지지 않습니다.
+
+**베이스 이미지 패치**: 베이스 이미지(`nginx:stable`, `node:22-slim`, `eclipse-temurin`)의 새 패치는 그 이미지를 다시 빌드할 때만 들어옵니다. 기준 이미지가 14일보다 오래되면 다시 빌드하므로, 머지가 이어지는 동안에는 운영 이미지의 베이스가 14일보다 오래 묵지 않습니다(머지가 없으면 지금처럼 그대로입니다). 긴급 보안 패치처럼 바로 다시 빌드해야 할 때는 다음처럼 합니다.
+
+1. Settings → Secrets and variables → Actions → Variables에 저장소 변수 `CD_FORCE_BUILD`를 `1`로 만듭니다.
+2. Actions → CI → master HEAD 커밋의 실행 → Re-run all jobs. CI가 통과하면 새 CD 실행이 두 이미지를 다시 빌드해 같은 SHA 태그에 올리고(digest가 바뀝니다) 배포합니다. 다음 머지를 기다려도 됩니다.
+3. 끝나면 `CD_FORCE_BUILD`를 지웁니다. 그대로 두면 머지마다 두 이미지를 모두 빌드합니다.
+
+CD의 수동 실행(Run workflow)은 롤백 전용(`image_tag` 입력)이라 빌드하지 않습니다. 강제 빌드를 위한 별도 입력은 두지 않았습니다. 수동 실행은 지금 build-push를 건너뛰는 구조라, 빌드 경로를 더하면 master HEAD 확인·롤백 입력과의 분리를 새로 짜야 합니다. 14일 상한과 위 절차로 충분하다고 봤습니다.
+
+retag의 영향:
+
+- 이미지 라벨 `org.opencontainers.image.revision`은 **실제로 빌드한 커밋**을 가리킵니다. 배포 커밋 SHA와 다를 수 있습니다.
+- retag된 SHA 태그들은 GHCR 패키지 버전 하나를 함께 씁니다. 패키지 버전을 지울 때 주의할 점은 위 [롤백](#cd-자동-배포)의 "GHCR 정리는 태그 단위로"에 있습니다.
+- 빌드 설정을 바꿀 때는 `plan-images.sh`의 `APP_INPUTS`·`WEB_INPUTS`도 같이 맞춥니다. 입력에 `cd.yml`이 있으므로 설정을 바꾼 머지는 두 이미지를 다시 빌드합니다.
+- 서버의 compose는 이미지 태그(`${IMAGE_TAG}`)가 바뀌므로 retag여도 app·nginx 컨테이너를 다시 만듭니다. 지금까지의 배포와 같은 동작입니다.
+- 판단 결과(이미지별 build/retag/keep, 기준 커밋, 이유)는 CD 실행의 `Plan image builds` 단계 로그와 실행 요약(Summary)의 표에 남습니다. 레지스트리 조회 경고도 이 단계에 붙습니다.
 
 ### 최초 1회 설정
 
