@@ -56,6 +56,8 @@ compose_nginx_image() {
 # 배포 커밋이 쓸 nginx 이미지와 그 커밋의 설정으로 nginx -t 를 돌린다. 작업 트리·실행 중인 컨테이너는 건드리지 않는다.
 # CI 의 nginx-config 잡과 같은 방식이다. 네트워크 없이 app 을 127.0.0.1 로 해석시키므로 app 컨테이너가
 # 없거나 멈춰 있어도(최초 배포, 장애 중 롤백) 검증할 수 있다. compose 를 거치지 않아 awslogs 로그도 남기지 않는다.
+# 아래 -v 목록은 docker-compose.yml 의 nginx volumes 와 같아야 한다(소스 경로·컨테이너 경로 모두).
+# 한쪽을 바꾸면 다른 쪽도 바꾼다. CI compose-config 잡이 scripts/ci/check-nginx-mounts.sh 로 둘을 비교한다.
 precheck_nginx_config() {
     local image_tag="$1" repo_root="$2" nginx_image="$3"
 

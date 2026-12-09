@@ -78,6 +78,8 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    # 이 목록을 바꾸면 scripts/deploy.sh 의 배포 전 검증(precheck_nginx_config)의 -v 목록도 같이 바꾼다.
+    # CI compose-config 잡이 scripts/ci/check-nginx-mounts.sh 로 둘이 같은지 확인한다.
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./nginx/snippets:/etc/nginx/snippets:ro
