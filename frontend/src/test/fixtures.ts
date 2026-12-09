@@ -1,8 +1,8 @@
 import type {
+  BadGatewayResponse,
   InternalErrorResponse,
   NotFoundResponse,
   PersonDetail,
-  Problem,
   ServiceUnavailableResponse,
 } from '../api/generated/model';
 
@@ -55,7 +55,7 @@ export const internalProblem: InternalErrorResponse = {
 };
 
 /** TMDB 가 인증·권한 오류처럼 다시 시도해도 같은 4xx 를 줄 때(서버 쪽 문제). */
-export const externalErrorProblem: Problem = {
+export const externalErrorProblem: BadGatewayResponse = {
   type: 'about:blank',
   title: 'Bad Gateway',
   status: 502,

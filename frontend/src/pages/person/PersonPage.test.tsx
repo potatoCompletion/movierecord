@@ -111,8 +111,8 @@ describe('PersonPage', () => {
     expect(screen.queryByText('인물을 찾을 수 없어요')).toBeNull();
     expect(screen.getByText(externalErrorProblem.detail ?? '')).toBeTruthy();
     expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
-    // 502 는 nginx 가 앱에 닿지 못할 때도 오므로 다른 5xx 처럼 한 번 자동으로 다시 시도한다.
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // EXTERNAL_ERROR 는 다시 보내도 같으므로 자동으로 다시 시도하지 않는다.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('네트워크 오류: 연결 확인을 안내한다', async () => {
