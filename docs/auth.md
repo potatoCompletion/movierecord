@@ -56,8 +56,8 @@ if (user.getStatus() == UserStatus.PENDING) {
 url = switch (oae.getError().getErrorCode()) {
     case "account_pending"   -> redirects.pending();    // 기본값 /auth/login?disabled
     case "account_withdrawn" -> redirects.withdrawn();  // 기본값 /auth/login?withdrawn
-    case "access_denied"     -> redirects.cancelled();  // IdP 동의 화면에서 취소. 기본값 /auth/login?error
-    default                  -> redirects.failed();     // 기본값 /auth/login?error
+    case "access_denied"     -> redirects.cancelled();  // IdP 동의 화면에서 취소. 기본값 /auth/login?oauthError
+    default                  -> redirects.failed();     // 기본값 /auth/login?oauthError
 };
 ```
 
@@ -186,24 +186,30 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 
 **레이트리밋(nginx)**
 
-`POST /api/auth/login`, `POST /api/auth/signup`은 `auth_post` 존(IP당 5r/m, burst 5, 합산)을 씁니다. `POST /api/auth/refresh`는 별도 `auth_refresh` 존(30r/m, burst 10)입니다. 이 세 API 경로의 429 는 nginx 가 `error_page 429 @api_rate_limited`로 `Problem` JSON(`code=RATE_LIMITED`)을 돌려줍니다. 본문의 `instance`는 요청 URI 를 그대로 넣지 않고 `map`으로 정한 값만 씁니다. 폼 로그인 경로(`POST /login`)를 없앴으므로 그 경로의 제한도 없앴고, `auth_post` 존의 이름과 키는 그대로입니다(키가 바뀐 존을 같은 이름으로 두면 reload 가 거부됩니다). CI의 웹 스모크 테스트(`scripts/ci/web-smoke.sh`)가 두 존의 429와 응답 형식을 확인합니다.
+`POST /api/auth/login`, `POST /api/auth/signup`은 `auth_post` 존(IP당 5r/m, burst 5, 합산)을 씁니다. `POST /api/auth/refresh`는 별도 `auth_refresh_session` 존(30r/m, burst 10)인데, 리프레시 쿠키(`REFRESH_TOKEN`)가 실린 POST 만 셉니다(`map "$request_method:$cookie_REFRESH_TOKEN"`). 비로그인 방문자는 SPA 화면을 열 때 쿠키 없이 회전을 한 번 시도해 401 을 받는데, 이것까지 세면 같은 IP 뒤의 로그인 사용자 회전이 429 가 되기 때문입니다(쿠키 없는 회전은 서버가 DB 를 보지 않고 401). 키를 바꾸면서 존 이름도 바꿨습니다(예전 `auth_refresh`). nginx 문서에 `$cookie_` 이름의 대소문자 규칙이 적혀 있지 않아 실제 쿠키 이름 그대로 썼고, 웹 스모크가 쿠키 유무별 동작(쿠키 없음 14회 → 429 없음, 있음 14회 → 429)을 확인합니다. 이 세 API 경로의 429 는 nginx 가 `error_page 429 @api_rate_limited`로 `Problem` JSON(`code=RATE_LIMITED`)을 돌려줍니다. 본문의 `instance`는 요청 URI 를 그대로 넣지 않고 `map`으로 정한 값만 씁니다. 폼 로그인 경로(`POST /login`)를 없앴으므로 그 경로의 제한도 없앴고, `auth_post` 존의 이름과 키는 그대로입니다(키가 바뀐 존을 같은 이름으로 두면 reload 가 거부됩니다). CI의 웹 스모크 테스트(`scripts/ci/web-smoke.sh`)가 두 존의 429와 응답 형식을 확인합니다.
 
 ## 4. SPA 로그인·회원가입 화면
 
-nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`location =`) SPA `index.html`을 주고, 그 밖의 `/auth/*`(서버 렌더링 화면의 로그아웃 대체 경로 `POST /auth/logout` 등)는 Spring 으로 보냅니다. Spring 의 `/auth/login`·`/auth/signup`은 열어 둔 채(permitAll) 화면이 없어 404 입니다(로컬처럼 nginx 없이 Spring 까지 와도 리다이렉트가 같은 경로로 돌지 않게).
+nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`location =`) SPA `index.html`을 주고, 그 밖의 `/auth/*`(서버 렌더링 화면의 로그아웃 대체 경로 `POST /auth/logout` 등)는 Spring 으로 보냅니다. 끝에 `/`가 붙은 주소는 쿼리를 살려 정규 경로로 301, 예전 폼이 보내는 `POST /auth/login`·`/auth/signup`은 같은 화면으로 303(GET) 입니다. Spring 의 `/auth/login`·`/auth/signup`은 열어 둔 채(permitAll) 화면이 없어 404 입니다(로컬처럼 nginx 없이 Spring 까지 와도 리다이렉트가 같은 경로로 돌지 않게).
 
 **fetch 래퍼(`frontend/src/api/http.ts`의 `customFetch`)**
 
-- 상태를 바꾸는 요청(POST·PUT·PATCH·DELETE)은 `XSRF-TOKEN` 쿠키 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣습니다. 쿠키가 없으면 먼저 `GET /api/auth/csrf`로 받습니다(동시에 여러 요청이 와도 한 번). 403 `CSRF_INVALID`면 토큰을 다시 받아 한 번만 다시 보냅니다.
-- 401 이면 `POST /api/auth/refresh`를 한 번 시도하고, 성공하면 원 요청을 한 번만 다시 보냅니다. 회전은 탭 안에서 진행 중인 Promise 를 공유하고(single-flight), `navigator.locks`가 있으면 탭 사이에서도 락으로 직렬화합니다. 락을 얻은 뒤 다른 탭이 이미 회전했으면(`localStorage`의 `auth:lastRefreshAt`) 회전 없이 다시 보내기만 합니다. 같은 리프레시 토큰을 두 번 내면 서버가 탈취로 보고 그 로그인의 토큰을 모두 폐기하기 때문입니다.
+- 같은 출처로 가는 상태 변경 요청(POST·PUT·PATCH·DELETE)에만 `XSRF-TOKEN` 쿠키 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣습니다. 쿠키가 없으면 먼저 `GET /api/auth/csrf`로 받습니다(동시에 여러 요청이 와도 한 번). 403 `CSRF_INVALID`면 토큰을 다시 받아 한 번만 다시 보냅니다.
+- 401 이면 `POST /api/auth/refresh`를 한 번 시도하고, 성공하면 원 요청을 한 번만 다시 보냅니다. 회전은 탭 안에서 진행 중인 Promise 를 공유하고(single-flight), `navigator.locks`가 있으면 탭 사이에서도 락으로 직렬화합니다. 락을 얻은 뒤 다른 탭이 이미 회전했으면(`localStorage`의 `auth:lastRefreshAt`) 회전 없이 다시 보내기만 합니다. 같은 리프레시 토큰을 두 번 내면 서버가 탈취로 보고 그 로그인의 토큰을 모두 폐기하기 때문입니다. 회전 요청은 10초, 락 대기는 15초 시간 제한이 있고, 시간이 지나면 실패(로그인 상태 유지)로 봅니다.
+- 한계: Web Locks 를 지원하지 않는 브라우저에서는 탭 안의 single-flight 만 합니다. 두 탭이 거의 동시에 회전하면 서버가 재사용으로 보고 그 로그인을 끊을 수 있습니다(다시 로그인하면 됩니다). 이번에는 다른 수단으로 보완하지 않았습니다.
 - 회전이 401(`REFRESH_INVALID`·`REFRESH_EXPIRED`)이면 비로그인으로 확정하고 `/api/me` 쿼리 캐시를 `null`로 바꿉니다. 회전이 429·5xx·네트워크 오류면 로그인 상태를 바꾸지 않고 그 오류를 냅니다. 인증 API 자체(`csrf`, `login`, `signup`, `refresh`, `logout`)의 401 은 회전하지 않습니다(루프 없음).
 - nginx 의 429 Problem 과 Problem 이 아닌 응답(HTML 502 등)은 `ApiError`의 `status`와 (있으면) `problem.code`로 구분합니다.
 
 **로그인 상태와 헤더**
 
-`GET /api/me`를 react-query 로 앱 시작 때 한 번, 창 포커스 때(1분 지난 뒤) 다시 확인합니다. 헤더는 로그인하면 닉네임·마이페이지·관리자 페이지(ADMIN)·로그아웃을, 아니면 로그인 링크(지금 SPA 화면을 `next`로)를 보입니다. 로그아웃은 `POST /api/auth/logout`이 성공해야 캐시를 비우고 `/`로 전체 이동하고, 실패하면 오류를 알리고 로그인 상태를 그대로 둡니다(쿠키가 남은 채 로그아웃된 척하지 않습니다).
+`GET /api/me`를 react-query 로 앱 시작 때 한 번 확인합니다. 로그인 상태이거나 확인이 실패했으면 창 포커스 때(1분 지난 뒤) 다시 확인하고, 비로그인으로 확정됐으면 포커스 때 다시 확인하지 않습니다(비로그인 확인은 매번 회전 요청까지 가므로). 비로그인 화면 한 번 로드의 인증 요청은 `GET /api/me`, (쿠키가 없을 때) `GET /api/auth/csrf`, `POST /api/auth/refresh` 세 건입니다(개발 서버의 React StrictMode 에서는 `/api/me`가 한 번 더 나갑니다).
+
+헤더는 로그인하면 닉네임·마이페이지·관리자 페이지(ADMIN)·로그아웃을, 비로그인이면 로그인 링크(지금 SPA 화면을 `next`로)를 보입니다. 확인이 실패하면(429·5xx) 상태를 모르므로 둘 다 두지 않습니다. 로그아웃은 `POST /api/auth/logout`이 성공해야 캐시를 비우고 `/`로 전체 이동하고, 실패하면 오류를 알리고 로그인 상태를 그대로 둡니다(쿠키가 남은 채 로그아웃된 척하지 않습니다). 두 번째 실패부터는 서버 렌더링 화면의 대체 경로 `POST /auth/logout`을 fetch 로(CSRF 는 헤더) 불러 브라우저 쿠키라도 지우고 이동합니다. 폼 제출로는 할 수 없습니다: 폼의 `_csrf`는 XOR 마스킹 값만 받는데 SPA 는 쿠키 원문만 갖고 있습니다. 이 경로는 리프레시 쿠키(`Path=/api/auth`)를 받지 못해 서버의 리프레시 토큰을 폐기하지 못합니다(만료까지 남음, logout.js 대체 경로와 같은 한계). 그것도 실패하면 새로고침 후 다시 시도하라고 안내합니다.
+
+서버 렌더링 화면도 로그인 뒤 돌아오도록 `next`를 붙입니다(`LoginRedirects`): 미인증 리다이렉트, `/records?filter=mine`, 헤더 로그인 링크와 영화·TV 상세의 "감상평 남기기"(`LoginLinkAdvice`의 `loginUrl` 모델 속성). GET 의 경로+쿼리만, `SameOriginPaths`를 지키는 값만, 홈과 로그인 화면 자신(`/auth/*`, `/login`)은 넣지 않습니다.
 
 **화면**
 
-- `/auth/login`: 성공하면 `next`(같은 오리진 경로만. `//`, `/\`, 스킴, 공백·제어 문자를 거절하고 URL 로 해석해 오리진을 한 번 더 확인)나 `/records`로 전체 페이지 이동합니다(서버 렌더링 화면이 새 쿠키로 그리도록). 오류 코드(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_WITHDRAWN`, `RATE_LIMITED`)마다 정해진 문구를 보이고, 쿼리 `?disabled`, `?withdrawn`, `?error`(OAuth2 실패), `?signup=success`, `?logout`은 서버 렌더링 화면에 있던 문구를 그대로 씁니다. 소셜 로그인은 `/oauth2/authorization/{google,naver}`로 가는 일반 링크입니다.
-- `/auth/signup`: 클라이언트는 즉시 피드백용으로 같은 규칙(필수, 아이디 3~20자·`google_`/`naver_` 금지, 비밀번호 8~72자·72바이트, 확인 일치)만 검사하고, 최종 판단은 서버 400 의 `errors[]`를 필드마다 보여 줍니다. 409 `USERNAME_TAKEN`은 아이디 필드 오류입니다. 가입하면 `/auth/login?signup=success`로 갑니다. 손으로 옮긴 규칙이 서버와 어긋나지 않게 같은 경계값 표를 `SignupFormBoundaryTest`(서버)와 `signupRules.test.ts`(프런트)에 둡니다.
+- `/auth/login`: 성공하면 `next`나 `/records`로 전체 페이지 이동합니다(서버 렌더링 화면이 새 쿠키로 그리도록). `next`는 같은 오리진 경로만 받습니다: 원문을 검사하고(`//`, `/\`, 스킴, 공백·제어 문자 거절), URL 로 정리한(점 세그먼트 등) 결과를 다시 같은 규칙과 오리진으로 검사해 정리된 경로로 이동합니다. 로그인 화면 자신(`/auth/*`, `/login`)은 `/records`로 바꿉니다. 이미 로그인돼 있으면(서버 화면에서 액세스 토큰 만료로 왔지만 회전이 성공한 경우 등) 폼을 보이지 않고 바로 이동합니다. 오류 코드(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_WITHDRAWN`, `RATE_LIMITED`)마다 정해진 문구를 보이고, 쿼리 `?disabled`, `?withdrawn`, `?oauthError`(소셜 로그인 취소·실패), `?signup=success`와 예전 값 `?error`를 정해진 문구로 보입니다. 소셜 로그인은 `/oauth2/authorization/{google,naver}`로 가는 일반 링크입니다.
+- 알림 방식: 폼 수준 안내·오류는 항상 마운트된 화면 밖 라이브 영역(`Announcer`, 오류는 `role="alert"`, 안내는 `role="status"`)이 읽습니다. 영역을 빈 채로 먼저 그리고 내용은 다음 틱에 넣어, 클라이언트 라우팅으로 막 들어온 화면의 쿼리 안내(가입 완료 등)도 읽힙니다. 보이는 안내는 역할 없이 그리고 포커스도 옮기지 않습니다(두 번 읽히지 않게). 필드 오류는 첫 오류 필드로 포커스를 옮기고, 입력란의 `aria-describedby`로 읽힙니다. 연속 제출(더블 클릭)은 요청 한 건만 보냅니다.
+- `/auth/signup`: 클라이언트는 즉시 피드백용으로 같은 규칙(필수(Java `String.trim` 기준), 아이디 3~20자·`google_`/`naver_` 금지·줄 끝 문자 금지(Java `.`), 비밀번호 8~72자·72바이트, 확인 일치)만 검사하고, 최종 판단은 서버 400 의 `errors[]`를 필드마다 보여 줍니다. 409 `USERNAME_TAKEN`은 아이디 필드 오류입니다. 가입하면 `/auth/login?signup=success`로 갑니다. 손으로 옮긴 규칙이 서버와 어긋나지 않게 같은 경계값 표를 `SignupFormBoundaryTest`(서버)와 `signupRules.test.ts`(프런트)에 둡니다.

@@ -31,7 +31,7 @@ class OAuth2LoginHandlerRedirectTest {
 
     /** application.properties 의 기본값(SPA 로그인 화면의 안내 쿼리)과 같은 값. */
     private static final OAuth2RedirectProperties CURRENT = new OAuth2RedirectProperties(
-            "/records", "/auth/login?disabled", "/auth/login?withdrawn", "/auth/login?error", "/auth/login?error");
+            "/records", "/auth/login?disabled", "/auth/login?withdrawn", "/auth/login?oauthError", "/auth/login?oauthError");
 
     /** 다른 값(예: 별도 콜백 화면). 설정만 바꾸면 대상이 바뀌는지 본다. */
     private static final OAuth2RedirectProperties SPA = new OAuth2RedirectProperties(
@@ -42,9 +42,9 @@ class OAuth2LoginHandlerRedirectTest {
     @CsvSource({
             "account_pending   , /auth/login?disabled",
             "account_withdrawn , /auth/login?withdrawn",
-            "access_denied     , /auth/login?error",
-            "missing_provider_id, /auth/login?error",
-            "unsupported_provider, /auth/login?error",
+            "access_denied     , /auth/login?oauthError",
+            "missing_provider_id, /auth/login?oauthError",
+            "unsupported_provider, /auth/login?oauthError",
     })
     void 실패_기본값은_현재_동작과_같다(String errorCode, String expected) throws Exception {
         assertThat(failureRedirect(CURRENT, oauthError(errorCode))).isEqualTo(expected);

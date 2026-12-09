@@ -226,6 +226,15 @@ class AuthApiIntegrationTest {
                 .andExpect(redirectedUrl("/auth/login?next=%2Frecords%2Fnew%3FtmdbId%3D1"));
     }
 
+    /** 서버 렌더링 화면 헤더의 로그인 링크도 지금 화면을 next 로 넘긴다(LoginLinkAdvice). */
+    @Test
+    void 서버_렌더링_헤더의_로그인_링크는_지금_화면을_next로_넘긴다() throws Exception {
+        String html = mockMvc.perform(get("/records").queryParam("sort", "latest").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("href=\"/auth/login?next=%2Frecords%3Fsort%3Dlatest\"");
+    }
+
     /** 로그인·회원가입 화면은 SPA 라 운영에서는 nginx 가 서빙한다. Spring 까지 와도 리다이렉트 루프 없이 404 다. */
     @Test
     void 로그인_회원가입_화면은_Spring이_그리지_않는다() throws Exception {
@@ -324,13 +333,14 @@ class AuthApiIntegrationTest {
     }
 
     /**
-     * OAuth2 실패는 SPA 로그인 화면이 그대로 읽는 안내 쿼리(?disabled, ?withdrawn, ?error)로, 성공은 서버 렌더링 화면으로 보낸다.
-     * 서버 렌더링 로그인 화면이 쓰던 쿼리와 같아서, 롤백해도 같은 값이 그대로 동작한다.
+     * OAuth2 실패는 SPA 로그인 화면이 읽는 안내 쿼리(?disabled, ?withdrawn, 취소·실패는 ?oauthError)로, 성공은 서버 렌더링 화면으로
+     * 보낸다. 쿼리 값은 설정에만 있고 요청에서 받지 않는다.
      */
     @Test
     void OAuth2_리다이렉트_기본값은_SPA_로그인_화면의_안내_쿼리다() {
         assertThat(oauth2Redirects).isEqualTo(new OAuth2RedirectProperties(
-                "/records", "/auth/login?disabled", "/auth/login?withdrawn", "/auth/login?error", "/auth/login?error"));
+                "/records", "/auth/login?disabled", "/auth/login?withdrawn", "/auth/login?oauthError",
+                "/auth/login?oauthError"));
     }
 
     // ===== 도우미 =====

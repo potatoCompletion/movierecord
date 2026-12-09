@@ -40,7 +40,7 @@ api/        openapi.yaml
 | refresh grace window (Q1) | 넣지 않음. 동시 회전은 클라이언트 single-flight로 막는다 | 결정 |
 | `ACCESS_TOKEN` Path (Q5) | `/` 유지. 서버 렌더링 화면이 아직 읽는다 | 결정 |
 | `AUTH_HINT` 쿠키 (Q8) | 넣지 않음 | 결정 |
-| OAuth2 리다이렉트 대상 | 설정(`app.auth.oauth2-redirect.*`)의 고정 경로. 실패는 SPA 로그인 화면의 안내 쿼리(서버 렌더링 시절과 같은 값), 성공은 `/records`. `/auth/callback` 없음 | 인증 1·2단계에서 구현 |
+| OAuth2 리다이렉트 대상 | 설정(`app.auth.oauth2-redirect.*`)의 고정 경로. 실패는 SPA 로그인 화면의 안내 쿼리(취소·실패는 `?oauthError`), 성공은 `/records`. `/auth/callback` 없음 | 인증 1·2단계에서 구현 |
 | 코드 생성·린트 도구 | openapi-generator(`spring`, `interfaceOnly`), orval, Redocly CLI | 제안. 시험 생성 후 확정 |
 
 ## 열린 질문
@@ -50,7 +50,7 @@ api/        openapi.yaml
 - Q3 로그인 실패 응답 정책은 별도로 수정할 예정이라 이 설계 범위에서 뺍니다
 - Q7 로컬 OAuth2 개발을 Vite 프록시(5173)로 할지, 8080 직접 접속으로 할지
 - Q9 nginx 레이트리밋 수치. 1단계는 `/api/auth/refresh`에 30r/m(burst 10)을 두고 로그인·회원가입 API는 기존 `auth_post` 존(5r/m)에 묶었습니다. 운영 지표를 보고 조정합니다. OAuth2 시작·콜백 전용 존은 아직 없습니다
-- 인증 2단계(로그인 화면 SPA 전환)는 적용했습니다: 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면 제거, nginx 가 `GET /auth/login`·`/auth/signup`만 SPA 로 서빙, SPA 의 CSRF 래퍼와 silent refresh single-flight, 헤더 로그인 상태. OAuth2 실패 리다이렉트는 기존 값(`/auth/login?disabled|withdrawn|error`)을 SPA 로그인 화면이 그대로 읽으므로 바꾸지 않았고, `/auth/callback`은 만들지 않았습니다(성공 리다이렉트 응답에 토큰 쿠키가 이미 실려 서버 렌더링 화면 `/records`로 바로 갑니다). 자세한 동작은 [auth.md 4장](../auth.md#4-spa-로그인회원가입-화면)
+- 인증 2단계(로그인 화면 SPA 전환)는 적용했습니다: 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면 제거, nginx 가 `GET /auth/login`·`/auth/signup`만 SPA 로 서빙, SPA 의 CSRF 래퍼와 silent refresh single-flight, 헤더 로그인 상태. OAuth2 실패 리다이렉트는 SPA 로그인 화면의 안내 쿼리(`/auth/login?disabled|withdrawn|oauthError`)이고, `/auth/callback`은 만들지 않았습니다(성공 리다이렉트 응답에 토큰 쿠키가 이미 실려 서버 렌더링 화면 `/records`로 바로 갑니다). 자세한 동작은 [auth.md 4장](../auth.md#4-spa-로그인회원가입-화면)
 
 API([api-inventory.md](api-inventory.md) 5장):
 
