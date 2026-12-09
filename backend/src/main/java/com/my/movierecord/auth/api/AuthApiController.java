@@ -121,7 +121,7 @@ public class AuthApiController implements AuthApi {
     @Override
     public ResponseEntity<Void> refreshTokens(@Nullable String refreshToken) {
         if (refreshToken == null || refreshToken.isBlank()) {
-            throw new InvalidRefreshTokenException("Missing refresh token cookie");
+            throw new MissingRefreshTokenException();
         }
         TokenPair tokens = tokenService.refresh(refreshToken);
         return ResponseEntity.noContent().headers(setCookies(cookieUtil.tokenCookies(tokens))).build();
@@ -159,13 +159,25 @@ public class AuthApiController implements AuthApi {
      */
     @ExceptionHandler({InvalidRefreshTokenException.class, ExpiredRefreshTokenException.class})
     public ResponseEntity<ProblemDetail> handleRefreshFailure(RuntimeException ex, HttpServletRequest request) {
-        log.warn("401 Unauthorized at {}: {}", request.getRequestURI(), ex.getMessage());
+        if (ex instanceof MissingRefreshTokenException) {
+            // 비로그인 방문자의 SPA 가 로그인 상태를 확인하며 늘 보내는 요청이다. 정상 흐름이라 경고로 남기지 않는다.
+            log.debug("401 Unauthorized at {}: {}", request.getRequestURI(), ex.getMessage());
+        } else {
+            log.warn("401 Unauthorized at {}: {}", request.getRequestURI(), ex.getMessage());
+        }
         ProblemDetail body = ex instanceof ExpiredRefreshTokenException
                 ? ApiProblems.of(HttpStatus.UNAUTHORIZED, ApiErrorCode.REFRESH_EXPIRED, "로그인이 만료되었습니다. 다시 로그인해주세요.")
                 : ApiProblems.of(HttpStatus.UNAUTHORIZED, ApiErrorCode.REFRESH_INVALID, "다시 로그인해주세요.");
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .headers(setCookies(List.of(cookieUtil.clearingRefreshCookie())))
                 .body(body);
+    }
+
+    /** 리프레시 쿠키 자체가 없는 회전 요청. 응답은 다른 회전 실패와 같고(401 REFRESH_INVALID) 로그 수준만 다르다. */
+    static final class MissingRefreshTokenException extends InvalidRefreshTokenException {
+        MissingRefreshTokenException() {
+            super("Missing refresh token cookie");
+        }
     }
 
     /** 빈 값만 거른다(길이 등은 따지지 않는다). 틀린 값은 인증 실패로 처리한다. */
