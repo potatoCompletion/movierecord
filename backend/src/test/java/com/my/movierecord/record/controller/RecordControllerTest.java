@@ -324,8 +324,12 @@ class RecordControllerTest {
         WatchRecord record = WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg");
         given(watchRecordService.get(1L)).willReturn(record);
 
+        // 수정 폼은 기존 작품의 posterPath 를 숨은 필드로 함께 보낸다(RecordForm.fromEntity).
         org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
         params.set("title", "");
+        params.add("tmdbId", "12345");
+        params.add("mediaType", "movie");
+        params.add("posterPath", "/abc.jpg");
 
         mockMvc.perform(post("/records/1")
                 .with(csrf()).with(user(mockPrincipal()))
@@ -336,6 +340,28 @@ class RecordControllerTest {
                 .andExpect(model().attribute("existingThumbnailUrl", "https://image.tmdb.org/t/p/w342/abc.jpg"));
 
         then(watchRecordService).should().get(1L);
+    }
+
+    @Test
+    void POST_contents_id_수정_검증_실패_다른_작품을_골랐으면_그_작품_썸네일() throws Exception {
+        WatchRecord record = WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg");
+        given(watchRecordService.get(1L)).willReturn(record);
+
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.set("title", "");
+        params.add("tmdbId", "67890");
+        params.add("mediaType", "tv");
+        params.add("posterPath", "/other.jpg");
+
+        mockMvc.perform(post("/records/1")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(params))
+                .andExpect(status().isOk())
+                .andExpect(view().name("records/form"))
+                .andExpect(model().attribute("existingThumbnailUrl", "https://image.tmdb.org/t/p/w342/other.jpg"));
+
+        then(watchRecordService).should(org.mockito.Mockito.never()).update(any(), any());
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -378,7 +404,9 @@ class RecordControllerTest {
                 .params(params))
                 .andExpect(status().isOk())
                 .andExpect(view().name("records/form"))
-                .andExpect(model().attributeHasFieldErrors("movieForm", "posterPath"));
+                .andExpect(model().attributeHasFieldErrors("movieForm", "posterPath"))
+                .andExpect(result ->
+                        assertThat(result.getModelAndView().getModel().get("existingThumbnailUrl")).isNull());
 
         then(watchRecordService).should(org.mockito.Mockito.never()).update(any(), any());
     }
