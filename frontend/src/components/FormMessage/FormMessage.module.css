@@ -11,9 +11,6 @@
     line-height: var(--leading-caption);
   }
 
-  .message:focus-visible {
-    box-shadow: var(--focus-ring);
-  }
 
   .lead {
     flex: none;

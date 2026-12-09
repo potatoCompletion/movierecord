@@ -7,6 +7,7 @@ import { problemCode } from '../../api/http';
 import { AuthCard } from '../../components/AuthCard/AuthCard';
 import { Button } from '../../components/Button/Button';
 import { FormField } from '../../components/FormField/FormField';
+import { Announcer } from '../../components/Announcer/Announcer';
 import { FormMessage } from '../../components/FormMessage/FormMessage';
 import { useFocusAfterRender } from '../../lib/useFocusAfterRender';
 import { fieldErrorsFrom } from './fieldErrors';
@@ -38,7 +39,7 @@ export function SignupPage() {
     password: useRef<HTMLInputElement>(null),
     passwordConfirm: useRef<HTMLInputElement>(null),
   };
-  const messageRef = useRef<HTMLParagraphElement>(null);
+  const submitting = useRef(false);
   const focusAfterRender = useFocusAfterRender();
 
   useEffect(() => {
@@ -59,6 +60,7 @@ export function SignupPage() {
       void navigate('/auth/login?signup=success');
     },
     onError: (error) => {
+      submitting.current = false;
       if (problemCode(error) === 'USERNAME_TAKEN') {
         showFieldErrors({ username: [SIGNUP_MESSAGES.usernameTaken] });
         return;
@@ -68,10 +70,10 @@ export function SignupPage() {
         showFieldErrors(serverErrors);
         return;
       }
+      // 폼 수준 오류는 Announcer 가 읽는다. 포커스는 옮기지 않는다.
       setSubmitError(
         problemCode(error) === 'RATE_LIMITED' ? SIGNUP_FORM_MESSAGES.rateLimited : SIGNUP_FORM_MESSAGES.failed,
       );
-      focusAfterRender(() => messageRef.current);
     },
   });
 
@@ -85,7 +87,8 @@ export function SignupPage() {
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (mutation.isPending) return;
+    // 같은 렌더 안의 연속 제출(더블 클릭, Enter 연타)은 isPending 이 아직 false 라 ref 로 막는다.
+    if (submitting.current) return;
     setSubmitError(null);
     const clientErrors = validateSignup(values);
     if (Object.keys(clientErrors).length > 0) {
@@ -93,6 +96,7 @@ export function SignupPage() {
       return;
     }
     setErrors({});
+    submitting.current = true;
     mutation.mutate(values);
   }
 
@@ -117,13 +121,8 @@ export function SignupPage() {
       }
     >
       <title>회원가입 — 무라벨</title>
-      {submitError && (
-        <div role="alert">
-          <FormMessage tone="error" messageRef={messageRef}>
-            {submitError}
-          </FormMessage>
-        </div>
-      )}
+      <Announcer urgency="assertive" message={submitError} />
+      {submitError && <FormMessage tone="error">{submitError}</FormMessage>}
       <form className={styles.form} noValidate onSubmit={handleSubmit}>
         <FormField label="이름" type="text" autoComplete="name" placeholder="실명을 입력하세요" {...field('name')} />
         <FormField

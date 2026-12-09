@@ -28,6 +28,11 @@ describe('validateSignup 경계값 (backend SignupFormBoundaryTest 와 같은 �
     ['mygoogle_abc', undefined],
     ['google', undefined],
     ['   ', SIGNUP_MESSAGES.usernameRequired],
+    // Java 의 `.` 은 줄 끝 문자와 맞지 않는다.
+    ['ab\ncd', SIGNUP_MESSAGES.usernamePattern],
+    ['abc\u2028', SIGNUP_MESSAGES.usernamePattern],
+    // Java trim 은 NBSP 를 지우지 않으므로 빈 값이 아니다(길이 3).
+    ['\u00a0\u00a0\u00a0', undefined],
   ])('아이디 %j → %s', (username, message) => {
     expect(validateSignup({ ...VALID, username }).username?.[0]).toBe(message);
   });

@@ -10,6 +10,8 @@ import { FormField } from '../../components/FormField/FormField';
 import { FormMessage } from '../../components/FormMessage/FormMessage';
 import { browserNavigation } from '../../lib/navigation';
 import { safeNextPath } from '../../lib/safeNextPath';
+import { useCurrentUser } from '../../auth/session';
+import { Announcer } from '../../components/Announcer/Announcer';
 import { useFocusAfterRender } from '../../lib/useFocusAfterRender';
 import { fieldErrorsFrom } from './fieldErrors';
 import { SocialLoginLinks } from './SocialLoginLinks';
@@ -21,14 +23,15 @@ export const DEFAULT_AFTER_LOGIN = '/records';
 /** 서버 렌더링 로그인 화면(templates/auth/login.html)과 같은 문구. */
 export const LOGIN_MESSAGES = {
   invalidCredentials: '아이디 또는 비밀번호가 올바르지 않습니다.',
+  oauthFailed: '소셜 로그인을 마치지 못했습니다. 다시 시도해주세요.',
   pending: '승인 대기 상태입니다. 관리자가 가입을 승인할 때까지 기다려주세요.',
   withdrawn: '탈퇴 처리된 계정입니다. 이용이 불가합니다.',
-  loggedOut: '로그아웃되었습니다.',
   signupSuccess: '회원가입 신청이 완료되었습니다. 관리자 승인 후 로그인하실 수 있습니다.',
   rateLimited: '로그인 시도가 너무 많습니다. 잠시 후 다시 시도해주세요.',
   failed: '로그인하지 못했습니다. 잠시 후 다시 시도해주세요.',
   usernameRequired: '아이디를 입력해주세요.',
   passwordRequired: '비밀번호를 입력해주세요.',
+  alreadyLoggedIn: '이미 로그인되어 있어요. 이동하고 있어요.',
 } as const;
 
 type Notice = { tone: 'error' | 'info' | 'success'; text: string };
@@ -36,16 +39,24 @@ type LoginField = keyof LoginRequest;
 type LoginFieldErrors = Partial<Record<LoginField, string[]>>;
 
 /**
- * 다른 화면이 보낸 안내 쿼리. OAuth2 실패 리다이렉트(app.auth.oauth2-redirect.*)도 같은 쿼리를 쓴다.
+ * 다른 화면이 보낸 안내 쿼리. OAuth2 실패 리다이렉트(app.auth.oauth2-redirect.*)가 ?disabled, ?withdrawn, ?oauthError 를 쓴다.
+ * ?error 는 서버 렌더링 로그인 화면 시절의 값(예전 북마크 등)이라 그때 문구를 그대로 쓴다.
  * 쿼리 값은 화면에 그대로 보여 주지 않고 정해진 문구만 고른다.
  */
 function noticeFromQuery(params: URLSearchParams): Notice | null {
   if (params.has('disabled')) return { tone: 'error', text: LOGIN_MESSAGES.pending };
   if (params.has('withdrawn')) return { tone: 'error', text: LOGIN_MESSAGES.withdrawn };
+  if (params.has('oauthError')) return { tone: 'error', text: LOGIN_MESSAGES.oauthFailed };
   if (params.has('error')) return { tone: 'error', text: LOGIN_MESSAGES.invalidCredentials };
   if (params.get('signup') === 'success') return { tone: 'success', text: LOGIN_MESSAGES.signupSuccess };
-  if (params.has('logout')) return { tone: 'info', text: LOGIN_MESSAGES.loggedOut };
   return null;
+}
+
+/** 로그인 화면 자신(/auth/*, 예전 /login)으로 돌아가면 같은 화면이 되풀이되므로 next 로 받지 않는다. */
+export function afterLoginTarget(rawNext: string | null): string {
+  const next = safeNextPath(rawNext);
+  if (!next || next === '/login' || next.startsWith('/login?') || next.startsWith('/auth/')) return DEFAULT_AFTER_LOGIN;
+  return next;
 }
 
 function messageForError(error: unknown): string {
@@ -72,12 +83,16 @@ function validateLogin(values: LoginRequest): LoginFieldErrors {
 
 export function LoginPage() {
   const [params] = useSearchParams();
-  const next = safeNextPath(params.get('next'));
+  const target = afterLoginTarget(params.get('next'));
   const queryNotice = noticeFromQuery(params);
+  // 서버 렌더링 화면에서 액세스 토큰이 만료돼 튕겨 왔지만 리프레시 토큰은 살아 있는 경우, 헤더와 같은 /api/me 확인
+  // (silent refresh 포함)이 사용자를 돌려준다. 그때는 폼을 보이지 않고 가려던 곳으로 보낸다.
+  const { data: currentUser } = useCurrentUser();
+  const alreadyLoggedIn = Boolean(currentUser);
 
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
-  const messageRef = useRef<HTMLParagraphElement>(null);
+  const submitting = useRef(false);
   const focusAfterRender = useFocusAfterRender();
 
   const [fieldErrors, setFieldErrors] = useState<LoginFieldErrors>({});
@@ -86,30 +101,33 @@ export function LoginPage() {
   const mutation = useMutation({
     mutationFn: (body: LoginRequest) => login(body),
     onSuccess: () => {
-      browserNavigation.assign(next ?? DEFAULT_AFTER_LOGIN);
+      browserNavigation.assign(target);
     },
     onError: (error) => {
+      submitting.current = false;
       const serverFieldErrors = fieldErrorsFrom<LoginField>(error, ['username', 'password']);
       if (serverFieldErrors) {
         setFieldErrors(serverFieldErrors);
         focusAfterRender(() => (serverFieldErrors.username ? usernameRef.current : passwordRef.current));
         return;
       }
+      // 폼 수준 오류는 Announcer 가 읽는다. 포커스는 옮기지 않는다(제출 버튼에 남는다).
       setSubmitError(messageForError(error));
-      focusAfterRender(() => messageRef.current);
     },
   });
 
-  // 안내 쿼리가 오류(승인 대기, 탈퇴, 소셜 로그인 실패)면 그 안내를 먼저 읽게 하고, 아니면 아이디 입력란에서 시작한다.
-  const startsWithError = queryNotice?.tone === 'error';
   useEffect(() => {
-    if (startsWithError) messageRef.current?.focus();
-    else usernameRef.current?.focus();
-  }, [startsWithError]);
+    if (alreadyLoggedIn) browserNavigation.assign(target);
+  }, [alreadyLoggedIn, target]);
+
+  useEffect(() => {
+    usernameRef.current?.focus();
+  }, []);
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (mutation.isPending) return;
+    // 같은 렌더 안의 연속 제출(더블 클릭, Enter 연타)은 isPending 이 아직 false 라 ref 로 막는다.
+    if (submitting.current) return;
     const values: LoginRequest = {
       username: usernameRef.current?.value ?? '',
       password: passwordRef.current?.value ?? '',
@@ -121,11 +139,22 @@ export function LoginPage() {
       focusAfterRender(() => (errors.username ? usernameRef.current : passwordRef.current));
       return;
     }
+    submitting.current = true;
     mutation.mutate(values);
   }
 
   function clearFieldError(field: LoginField) {
     setFieldErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
+  }
+
+  if (alreadyLoggedIn) {
+    return (
+      <AuthCard title="이미 로그인되어 있어요" subtitle="보던 화면으로 돌아가고 있어요">
+        <title>로그인 — 무라벨</title>
+        <Announcer message={LOGIN_MESSAGES.alreadyLoggedIn} />
+        <FormMessage tone="info">{LOGIN_MESSAGES.alreadyLoggedIn}</FormMessage>
+      </AuthCard>
+    );
   }
 
   return (
@@ -139,19 +168,13 @@ export function LoginPage() {
       }
     >
       <title>로그인 — 무라벨</title>
-      {/* 제출 오류는 role="alert" 로 넣고 포커스도 옮긴다. 쿼리 안내는 처음 그릴 때부터 있는 내용이다. */}
+      {/* 스크린리더 알림은 항상 있는 라이브 영역이 맡고, 보이는 안내는 역할 없이 그린다. */}
+      <Announcer urgency="assertive" message={submitError} />
+      <Announcer message={submitError ? null : queryNotice?.text} />
       {submitError ? (
-        <div role="alert">
-          <FormMessage tone="error" messageRef={messageRef}>
-            {submitError}
-          </FormMessage>
-        </div>
+        <FormMessage tone="error">{submitError}</FormMessage>
       ) : (
-        queryNotice && (
-          <FormMessage tone={queryNotice.tone} messageRef={messageRef}>
-            {queryNotice.text}
-          </FormMessage>
-        )
+        queryNotice && <FormMessage tone={queryNotice.tone}>{queryNotice.text}</FormMessage>
       )}
       <form className={styles.form} noValidate onSubmit={handleSubmit}>
         <FormField

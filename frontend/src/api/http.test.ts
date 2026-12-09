@@ -114,6 +114,13 @@ describe('CSRF', () => {
     expect(readCsrfCookie()).toBe('abc/def');
   });
 
+  it('다른 출처로 가는 요청에는 CSRF 헤더를 붙이지 않는다', async () => {
+    setCookie('tok');
+    const { calls } = stubFetch(() => noContent());
+    await customFetch('https://other.example/api/x', { method: 'POST' });
+    expect(calls[0]?.headers.has('X-XSRF-TOKEN')).toBe(false);
+  });
+
   it('GET 에는 CSRF 헤더를 붙이지 않는다', async () => {
     setCookie('tok');
     const { calls } = stubFetch(() => json({}));
@@ -303,7 +310,7 @@ describe('silent refresh', () => {
     // http.ts 는 navigator.locks 만 읽는다.
     vi.stubGlobal('navigator', {
       locks: {
-        request: (name: string, task: () => Promise<unknown>) => {
+        request: (name: string, _options: LockOptions, task: () => Promise<unknown>) => {
           lockNames.push(name);
           // 락을 기다리는 동안 다른 탭이 회전을 마친 상황.
           localStorage.setItem('auth:lastRefreshAt', String(Date.now() + 1000));
@@ -324,6 +331,44 @@ describe('silent refresh', () => {
     await expect(customFetch('/api/me')).resolves.toEqual({ ok: true });
     expect(lockNames).toEqual(['movierecord-auth-refresh']);
     expect(refreshCalls(calls)).toBe(0);
+  });
+
+  it('회전 요청에는 시간 제한 signal 을 달고, 시간 초과(TimeoutError)는 비로그인으로 확정하지 않고 실패로 낸다', async () => {
+    setCookie('tok');
+    const expired = vi.fn();
+    onSessionExpired(expired);
+    let refreshSignal: AbortSignal | null | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url === '/api/auth/refresh') {
+          refreshSignal = init.signal;
+          return Promise.reject(new DOMException('signal timed out', 'TimeoutError'));
+        }
+        return Promise.resolve(problem(401, 'UNAUTHENTICATED'));
+      }),
+    );
+    const error = (await customFetch('/api/me').catch((e: unknown) => e)) as ApiError;
+    expect(refreshSignal).toBeInstanceOf(AbortSignal);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.status).toBe(0);
+    expect(expired).not.toHaveBeenCalled();
+  });
+
+  it('회전 요청이 취소(AbortError)돼도 실패로 낸다', async () => {
+    setCookie('tok');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url === '/api/auth/refresh') return Promise.reject(new DOMException('aborted', 'AbortError'));
+        return Promise.resolve(problem(401, 'UNAUTHENTICATED'));
+      }),
+    );
+    const error = (await customFetch('/api/me').catch((e: unknown) => e)) as ApiError;
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.status).toBe(0);
   });
 
   it('회전에 성공하면 다른 탭이 볼 수 있게 시각을 남긴다', async () => {

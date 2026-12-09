@@ -22,12 +22,17 @@ export async function fetchCurrentUser(signal?: AbortSignal): Promise<CurrentUse
   }
 }
 
+/**
+ * 비로그인이 확정되면(null) 포커스 때 다시 확인하지 않는다. 비로그인 확인은 매번 토큰 회전 요청(401)까지 가므로
+ * nginx 의 회전 레이트리밋을 쓰지 않게 줄인다. 다른 탭에서 로그인했으면 이 탭은 다음 페이지 이동 때 반영된다.
+ * 로그인 상태이거나 확인이 실패했으면(5xx 등) 포커스 때 다시 확인한다.
+ */
 export function useCurrentUser() {
   return useQuery({
     queryKey: currentUserQueryKey,
     queryFn: ({ signal }) => fetchCurrentUser(signal),
     staleTime: CURRENT_USER_STALE_MS,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: (query) => query.state.data !== null,
   });
 }
 

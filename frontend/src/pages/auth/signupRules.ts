@@ -20,8 +20,13 @@ export const SIGNUP_LIMITS = {
   passwordMaxBytes: 72,
 } as const;
 
-/** SignupForm 의 @Pattern("^(?!(google|naver)_).*"). 소셜 로그인 계정 아이디와 겹치지 않게 한다. 대소문자를 구분한다. */
+/**
+ * SignupForm 의 @Pattern("^(?!(google|naver)_).*"). 소셜 로그인 계정 아이디와 겹치지 않게 한다. 대소문자를 구분한다.
+ * Bean Validation 은 전체 일치(matches)이고 Java 의 `.` 은 줄 끝 문자(\n, \r, \u0085, \u2028, \u2029)와 맞지 않으므로,
+ * 그런 문자가 하나라도 있으면 같은 패턴 위반이다.
+ */
 const RESERVED_USERNAME = /^(google|naver)_/;
+const JAVA_LINE_TERMINATOR = /[\n\r\u0085\u2028\u2029]/;
 
 export const SIGNUP_MESSAGES = {
   nameRequired: '이름을 입력해주세요.',
@@ -37,9 +42,13 @@ export const SIGNUP_MESSAGES = {
   passwordMismatch: '비밀번호가 일치하지 않습니다.',
 } as const;
 
-/** Bean Validation @NotBlank: 공백만 있는 값은 빈 값이다. */
+/**
+ * Bean Validation @NotBlank(Java String.trim 기준): U+0020 이하 문자만 있는 값은 빈 값이다.
+ * JS 의 trim() 은 NBSP 같은 유니코드 공백도 지우므로 쓰지 않는다(서버와 판단이 달라진다).
+ */
 function isBlank(value: string): boolean {
-  return value.trim() === '';
+  // eslint-disable-next-line no-control-regex -- Java String.trim 이 지우는 범위(U+0000~U+0020)다.
+  return /^[\u0000-\u0020]*$/.test(value);
 }
 
 /** Java String.length() 와 같은 UTF-16 코드 단위 길이(@Size 기준). */
@@ -68,7 +77,7 @@ export function validateSignup(values: SignupRequest): SignupErrors {
         length(username) < SIGNUP_LIMITS.usernameMin || length(username) > SIGNUP_LIMITS.usernameMax,
         SIGNUP_MESSAGES.usernameSize,
       ],
-      [RESERVED_USERNAME.test(username), SIGNUP_MESSAGES.usernamePattern],
+      [RESERVED_USERNAME.test(username) || JAVA_LINE_TERMINATOR.test(username), SIGNUP_MESSAGES.usernamePattern],
     ),
     password: check(
       [isBlank(password), SIGNUP_MESSAGES.passwordRequired],

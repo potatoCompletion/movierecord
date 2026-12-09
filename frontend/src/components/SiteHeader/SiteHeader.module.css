@@ -9,9 +9,10 @@
     border-bottom: 1px solid var(--color-line);
   }
 
+  /* 로고 칸이 먼저 자기 폭을 잡고, 계정 영역은 남은 폭 안에서 줄바꿈한다(로그인 상태 항목이 많아도 로고가 밀려나지 않게). */
   .inner {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
       'brand account'
       'search search'
@@ -174,6 +175,13 @@
 
   .accountLink:hover {
     color: var(--color-text);
+  }
+
+  /* 좁은 화면에서는 메뉴 줄에 같은 마이페이지 링크가 있으므로 계정 영역의 것은 숨긴다. */
+  @media (max-width: 599px) {
+    .accountLinkDuplicate {
+      display: none;
+    }
   }
 
   /* 로그아웃 실패 안내. 라이브 영역은 처음부터 접근성 트리에 있어야 읽히므로 비어 있어도 숨기지 않는다(높이 0). */

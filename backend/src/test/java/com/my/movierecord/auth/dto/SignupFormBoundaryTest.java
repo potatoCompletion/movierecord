@@ -47,7 +47,12 @@ class SignupFormBoundaryTest {
                 Arguments.of("Google_abc", null),
                 Arguments.of("mygoogle_abc", null),
                 Arguments.of("google", null),
-                Arguments.of("   ", "아이디를 입력해주세요."));
+                Arguments.of("   ", "아이디를 입력해주세요."),
+                // Java 의 `.` 은 줄 끝 문자와 맞지 않는다.
+                Arguments.of("ab\ncd", "사용할 수 없는 아이디 형식입니다."),
+                Arguments.of("abc\u2028", "사용할 수 없는 아이디 형식입니다."),
+                // String.trim 은 NBSP 를 지우지 않으므로 빈 값이 아니다(길이 3).
+                Arguments.of("\u00a0\u00a0\u00a0", null));
     }
 
     static Stream<Arguments> passwords() {

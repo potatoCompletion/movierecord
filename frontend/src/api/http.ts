@@ -84,6 +84,10 @@ async function csrfTokenForRequest(): Promise<string | null> {
 
 const REFRESH_LOCK = 'movierecord-auth-refresh';
 const LAST_REFRESH_KEY = 'auth:lastRefreshAt';
+/** 회전 요청 한 번의 시간 제한. 응답이 오지 않으면 락을 쥔 채 다른 요청·탭이 모두 기다리게 된다. */
+const REFRESH_TIMEOUT_MS = 10_000;
+/** 다른 탭이 락을 놓지 않을 때(그 탭이 멈춤 등) 기다리는 한도. 넘으면 이번 회전은 실패로 본다. */
+const REFRESH_LOCK_WAIT_MS = 15_000;
 
 type RefreshOutcome =
   /** 회전에 성공했거나, 이 요청을 보낸 뒤 다른 요청·탭이 이미 회전했다. 원 요청을 한 번 다시 보낸다. */
@@ -129,18 +133,27 @@ function recordRefresh(): void {
   }
 }
 
-/** 탭 사이 직렬화. Web Locks 를 지원하지 않는 브라우저에서는 탭 안의 single-flight 만 한다. */
-function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
+/**
+ * 탭 사이 직렬화. Web Locks 를 지원하지 않는 브라우저에서는 탭 안의 single-flight 만 한다(탭 사이 동시 회전은 막지 못한다.
+ * 다른 수단으로 보완하지 않았다. docs/auth.md 4장).
+ */
+async function withRefreshLock(task: () => Promise<RefreshOutcome>): Promise<RefreshOutcome> {
   const locks: LockManager | undefined = (navigator as Partial<Navigator>).locks;
   if (!locks) return task();
-  return locks.request(REFRESH_LOCK, task);
+  try {
+    return await locks.request(REFRESH_LOCK, { signal: AbortSignal.timeout(REFRESH_LOCK_WAIT_MS) }, task);
+  } catch (error) {
+    // 락을 기다리다 시간이 지났다(AbortError·TimeoutError). 로그인 상태는 알 수 없으므로 실패로 본다.
+    return { kind: 'failed', error: toApiError(error) };
+  }
 }
 
 async function rotateTokens(): Promise<RefreshOutcome> {
   let response: Response;
   try {
-    response = await sendWithCsrfRetry(REFRESH_URL, { method: 'POST' });
+    response = await sendWithCsrfRetry(REFRESH_URL, { method: 'POST', signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS) });
   } catch (error) {
+    // 시간 제한(TimeoutError)·취소(AbortError)·네트워크 오류 모두 "회전 실패"다. 비로그인으로 확정하지 않는다.
     return { kind: 'failed', error: toApiError(error) };
   }
   if (response.ok) {
@@ -236,6 +249,14 @@ function methodOf(options?: RequestInit): string {
   return (options?.method ?? 'GET').toUpperCase();
 }
 
+function isSameOrigin(url: string): boolean {
+  try {
+    return new URL(url, window.location.origin).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
 function pathOf(url: string): string {
   try {
     return new URL(url, window.location.origin).pathname;
@@ -254,9 +275,9 @@ async function rawFetch(url: string, options?: RequestInit): Promise<Response> {
   }
 }
 
-/** 상태를 바꾸는 요청에는 CSRF 헤더를 붙인다. 쿠키가 없으면 먼저 받아 온다. */
+/** 같은 출처로 가는 상태 변경 요청에만 CSRF 헤더를 붙인다(토큰을 다른 출처로 흘리지 않는다). 쿠키가 없으면 먼저 받아 온다. */
 async function send(url: string, options?: RequestInit): Promise<Response> {
-  if (!UNSAFE_METHODS.has(methodOf(options))) return rawFetch(url, options);
+  if (!UNSAFE_METHODS.has(methodOf(options)) || !isSameOrigin(url)) return rawFetch(url, options);
   const headers = new Headers(options?.headers);
   const token = await csrfTokenForRequest();
   if (token !== null) headers.set(CSRF_HEADER, token);
@@ -271,6 +292,21 @@ async function sendWithCsrfRetry(url: string, options?: RequestInit): Promise<Re
   if (problem?.code !== 'CSRF_INVALID') return response;
   await fetchCsrfCookie();
   return send(url, options);
+}
+
+/**
+ * 서버 렌더링 화면의 로그아웃 대체 경로(POST /auth/logout). API 로그아웃이 거듭 실패할 때만 쓴다.
+ * 폼 제출이 아니라 fetch 로 보내 CSRF 를 헤더(쿠키 원문)로 낸다. 폼의 _csrf 파라미터는 XOR 마스킹 값만 받으므로
+ * SPA 가 가진 쿠키 원문으로는 폼 제출을 할 수 없다. 서버는 인증 쿠키를 지우고 홈으로 302 를 준다(따라가지 않는다).
+ * 리프레시 쿠키는 Path=/api/auth 라 이 경로로 가지 않으므로 서버의 리프레시 토큰은 폐기되지 않는다(만료까지 남는다).
+ */
+export async function logoutViaServerFallback(): Promise<boolean> {
+  try {
+    const response = await sendWithCsrfRetry('/auth/logout', { method: 'POST', redirect: 'manual' });
+    return response.type === 'opaqueredirect' || response.ok || (response.status >= 300 && response.status < 400);
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -132,16 +132,28 @@ describe('SignupPage', () => {
     [() => problemResponse(429, 'RATE_LIMITED'), SIGNUP_FORM_MESSAGES.rateLimited],
     [() => problemResponse(500, 'INTERNAL_ERROR'), SIGNUP_FORM_MESSAGES.failed],
     [() => new Response('<html>502</html>', { status: 502, headers: { 'content-type': 'text/html' } }), SIGNUP_FORM_MESSAGES.failed],
-  ])('그 밖의 실패는 폼 위에 알린다 (%#)', async (route, message) => {
+  ])('그 밖의 실패는 폼 위에 보이고 처음부터 있던 alert 영역이 읽는다 (%#)', async (route, message) => {
     signupRoute(route);
     renderRoute('/auth/signup');
+    const alert = screen.getByRole('alert');
     fill(VALID);
     submit();
-    const alert = await screen.findByRole('alert');
-    expect(within(alert).getByText(message)).toBeTruthy();
     await waitFor(() => {
-      expect(document.activeElement).toBe(alert.querySelector('p'));
+      expect(alert.textContent).toBe(message);
     });
+    expect(screen.getAllByText(message).filter((el) => !el.closest('[role]'))).toHaveLength(1);
+  });
+
+  it('연속 제출해도 가입 요청은 한 번만 보낸다', async () => {
+    const api = signupRoute(() => jsonResponse({ username: 'newuser', status: 'PENDING' }, 201));
+    renderRoute('/auth/signup');
+    fill(VALID);
+    const form = screen.getByRole('button', { name: '회원가입' }).closest('form');
+    if (!form) throw new Error('form 이 없습니다');
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await screen.findByRole('heading', { name: '다시 돌아오셨군요' });
+    expect(api.keys().filter((key) => key === 'POST /api/auth/signup')).toHaveLength(1);
   });
 
   it('로그인 화면으로 가는 링크가 있다', () => {

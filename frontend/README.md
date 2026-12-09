@@ -22,7 +22,7 @@ npm ci
 npm run dev
 ```
 
-http://localhost:5173/person/287, http://localhost:5173/auth/login 처럼 엽니다. Vite 개발 서버가 `/api` 요청을 `http://localhost:8080`으로 넘기므로 CORS 설정이 필요 없습니다.
+http://localhost:5173/person/287, http://localhost:5173/auth/login 처럼 엽니다. Vite 개발 서버가 `/api`와 `/images`(헤더 로고 등 Spring 정적 이미지) 요청을 `http://localhost:8080`으로 넘기므로 CORS 설정이 필요 없습니다.
 
 - 로그인 쿠키는 5173 에서 받으므로 SPA 화면끼리는 로그인 상태가 이어집니다. 로그인 뒤 이동하는 `/records` 같은 서버 렌더링 화면은 Vite 가 넘기지 않으므로 http://localhost:8080 에서 따로 열어야 합니다(쿠키는 호스트 기준이라 같은 `localhost`면 공유됩니다).
 - 로컬 Spring 은 로그인·회원가입 화면을 그리지 않습니다(`/auth/login`은 404). 서버 렌더링 화면에서 로그인 링크를 누르면 8080 의 404 가 나오므로, 로그인은 5173 에서 합니다.
@@ -92,7 +92,8 @@ bash scripts/ci/web-smoke.sh movierecord-web:local
 
 - 로고(서버와 같은 `/images/murabel_logo.png`, alt `Murabel`, 높이 100px·좁은 화면 70px) → `/`, 메뉴 링크(홈 `/`, 감상평 `/records`, 마이페이지 `/my-page`). 모두 일반 `<a>`(전체 페이지 이동)입니다. 로고는 Spring 정적 경로라 nginx가 Spring으로 넘기고, 같은 출처라 CSP `img-src 'self'`로 허용됩니다.
 - 검색은 서버 검색 화면으로 `GET /search?q=`를 제출하는 폼입니다. 서버 헤더처럼 앞뒤 공백을 지우고 빈 검색어는 보내지 않습니다. 자동완성 드롭다운은 아직 옮기지 않았습니다.
-- 계정 영역은 `GET /api/me`로 정합니다([HeaderAccount](src/components/SiteHeader/HeaderAccount.tsx)). 로그인하면 닉네임, 마이페이지, 관리자 페이지(ADMIN 만, `/admin/members`), 로그아웃 버튼. 아니면 로그인 링크(`/auth/login?next=<지금 화면>`, 로그인 화면에서는 숨김). 확인 중에는 자리만 잡아 둡니다.
+- 좁은 화면(600px 미만)에서는 메뉴 줄에 같은 링크가 있으므로 계정 영역의 마이페이지를 숨기고, 로고 칸이 먼저 폭을 잡은 뒤 계정 영역이 남은 폭에서 줄바꿈합니다.
+- 계정 영역은 `GET /api/me`로 정합니다([HeaderAccount](src/components/SiteHeader/HeaderAccount.tsx)). 로그인하면 닉네임, 마이페이지, 관리자 페이지(ADMIN 만, `/admin/members`), 로그아웃 버튼. 아니면 로그인 링크(`/auth/login?next=<지금 화면>`, 로그인 화면에서는 숨김). 확인 중이거나 확인이 실패했으면(429·5xx) 자리만 잡아 둡니다(로그인 상태를 모르므로 로그인 링크도 두지 않음).
 - 로그아웃은 `POST /api/auth/logout`이 성공해야 `/`로 전체 이동합니다. 실패하면 헤더에 오류를 알리고 로그인 상태를 그대로 둡니다.
 
 서버 헤더와 다른 점:
