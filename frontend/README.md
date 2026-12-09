@@ -84,9 +84,15 @@ bash scripts/ci/web-smoke.sh movierecord-web:local
 
 [SiteHeader](src/components/SiteHeader/SiteHeader.tsx)는 서버 렌더링 화면의 공통 헤더(`backend/src/main/resources/templates/fragments/layout.html`)와 같은 구성·문구를 둡니다.
 
-- 로고 → `/`, 메뉴 링크(홈 `/`, 감상평 `/records`, 마이페이지 `/my-page`), 로그인 링크 `/auth/login`. 모두 일반 `<a>`(전체 페이지 이동)입니다.
+- 로고(서버와 같은 `/images/murabel_logo.png`, alt `Murabel`, 높이 100px·좁은 화면 70px) → `/`, 메뉴 링크(홈 `/`, 감상평 `/records`, 마이페이지 `/my-page`), 로그인 링크 `/auth/login`. 모두 일반 `<a>`(전체 페이지 이동)입니다. 로고는 Spring 정적 경로라 nginx가 Spring으로 넘기고, 같은 출처라 CSP `img-src 'self'`로 허용됩니다.
 - 검색은 서버 검색 화면으로 `GET /search?q=`를 제출하는 폼입니다. 서버 헤더처럼 앞뒤 공백을 지우고 빈 검색어는 보내지 않습니다. 자동완성 드롭다운은 아직 옮기지 않았습니다.
 - 로그인 상태(닉네임·로그아웃)는 표시하지 않습니다. `/api/me`가 생긴 뒤 붙입니다.
+
+서버 헤더와 다른 점:
+
+- 모바일 서랍 메뉴(햄버거 버튼)와 하단 탭 바를 옮기지 않았습니다. 같은 메뉴 링크를 헤더 안에 두고, 좁은 화면에서는 로고·로그인 / 검색 / 메뉴 세 줄로 쌓습니다(헤더는 900px 이상에서만 고정).
+- 로그인 상태에 따른 표시(닉네임, 아바타, 마이페이지·관리자 버튼, 로그아웃)가 없습니다. 로그인한 사용자에게도 "로그인" 링크가 보입니다. `/api/me` 이후 작업입니다.
+- 검색 자동완성 드롭다운이 없습니다. 제출하면 서버 검색 화면으로 이동합니다.
 
 ## nginx 전환 체크리스트 (적용됨)
 

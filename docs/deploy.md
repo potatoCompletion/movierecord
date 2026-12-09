@@ -20,16 +20,16 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 CD는 CI 워크플로 전체의 성공을 조건으로 하므로, 같은 워크플로에 있는 `frontend` 잡(React SPA 린트·테스트·빌드, 웹 이미지 빌드·스모크 테스트) 실패도 CD 배포를 막습니다. CD에는 경로 필터가 없어 한쪽만 바꾼 머지도 앱·웹 이미지를 둘 다 다시 빌드해 배포합니다(후속 과제).
 
 1. **build-push**: GitHub의 ARM64 러너(`ubuntu-24.04-arm`)에서 이미지 두 개를 빌드해 커밋 SHA 태그로 올립니다. 앱 이미지 `ghcr.io/potatocompletion/movierecord:<커밋 SHA>`(`backend/`)와 웹 이미지 `ghcr.io/potatocompletion/movierecord-web:<커밋 SHA>`(`frontend/`)입니다. 둘 다 `api/`를 named context `api`로 받습니다. 두 이미지가 모두 올라간 뒤에 레지스트리 안에서 `:latest` 태그를 옮기므로, 한쪽 빌드가 실패해도 두 `:latest`가 서로 다른 커밋을 가리키지 않습니다. 운영 서버와 같은 아키텍처에서 네이티브로 빌드하므로 에뮬레이션이 없고, 메모리 2GB인 운영 서버에서 Gradle·Node 빌드를 돌리지 않습니다.
-2. **deploy**: SSH로 서버에 접속해 [`scripts/deploy.sh`](../scripts/deploy.sh)를 실행합니다. 스크립트는 먼저 해당 SHA의 앱 이미지를 받고, 배포 커밋의 `docker-compose.yml`이 웹 이미지를 쓰면 웹 이미지도 받습니다. 어느 이미지든 없으면 서버를 건드리지 않고 멈춥니다(`git fetch`만 한 상태). 이어서 저장소를 배포 커밋으로 checkout(detached)해 compose·nginx 설정을 이미지와 같은 버전으로 맞춥니다. nginx 서비스의 이미지 태그가 커밋마다 바뀌어 nginx 컨테이너도 매번 새로 만들어지므로, 바꾸기 전에 같은 이미지·마운트의 일회용 컨테이너(`docker compose run --rm --no-deps nginx nginx -t`)로 설정을 검증합니다. 그다음 `docker compose up -d --no-build`로 정의가 바뀐 서비스(보통 app과 nginx)를 다시 만듭니다. 같은 커밋에서 다른 서비스의 compose 정의를 바꿨다면 그 서비스(예: MySQL)도 재시작됩니다. 마지막으로 실행 중인 nginx에서 설정을 검증한 뒤 다시 읽히고(nginx는 app의 IP를 기동 시 고정해 둡니다), 7일 넘은 미사용 이미지를 지웁니다.
+2. **deploy**: SSH로 서버에 접속해 [`scripts/deploy.sh`](../scripts/deploy.sh)를 실행합니다. 스크립트는 먼저 해당 SHA의 앱 이미지를 받고, 배포 커밋의 `docker-compose.yml`이 웹 이미지를 쓰면 웹 이미지도 받습니다. 어느 이미지든 없으면 서버를 건드리지 않고 멈춥니다(`git fetch`만 한 상태). 이어서 **checkout 전에** 배포 커밋의 `nginx/` 설정을 임시 디렉터리에 풀어, 그 커밋이 쓸 nginx 이미지(웹 이미지, 웹 이전 커밋이면 그 커밋 compose의 `nginx:stable`)로 `nginx -t`를 돌립니다. CI `nginx-config` 잡과 같은 방식(`--network none --add-host app:127.0.0.1`)이라 app 컨테이너가 없거나 멈춰 있어도(최초 배포, 장애 중 롤백) 검증할 수 있고, 실패하면 서버를 건드리지 않고 멈춥니다. 그다음 저장소를 배포 커밋으로 checkout(detached)하고 `docker compose up -d --no-build`로 정의가 바뀐 서비스(보통 app과 nginx)를 다시 만듭니다. 같은 커밋에서 다른 서비스의 compose 정의를 바꿨다면 그 서비스(예: MySQL)도 재시작됩니다. nginx 컨테이너가 이번에 새로 만들어졌으면 새 app을 보고 떴으므로 reload 없이 `nginx -t`가 성공할 때까지(최대 약 30초) 기동을 확인하고, 그대로면 설정을 검증한 뒤 다시 읽힙니다(nginx는 app의 IP를 기동 시 고정해 둡니다). 이 확인까지 성공한 뒤에만 로컬 `:latest`를 배포한 이미지로 옮기고, 7일 넘은 미사용 이미지를 지웁니다.
 3. **smoke test**: `DEPLOY_HEALTHCHECK_URL`이 3분 안에 2xx를 돌려주는지 확인합니다. 실패하면 job이 실패로 끝나며, 자동 롤백은 하지 않습니다.
 
 배포는 `cd-production` 동시성 그룹으로 한 번에 하나씩만 돕니다. 진행 중인 배포는 취소하지 않고, 대기 중인 배포는 더 새 배포가 들어오면 GitHub가 취소합니다.
 
 **롤백**: Actions → CD → Run workflow(브랜치는 master)에 이전 커밋의 40자 SHA를 넣으면 그 이미지를 다시 배포합니다. GHCR에 이미지가 남아 있어 다시 빌드하지 않습니다. master가 아닌 브랜치에서 실행하면 배포 job이 건너뜁니다. CD 도입 이전 커밋은 GHCR에 이미지가 없어 서버를 건드리기 전에 멈춥니다.
 
-롤백도 항상 master의 `scripts/deploy.sh`로 실행되므로, 스크립트는 웹 이미지가 필요한지를 자기 버전이 아니라 **배포 커밋의 `docker-compose.yml`**로 판단합니다(주석이 아닌 `image:` 줄에 `ghcr.io/potatocompletion/movierecord-web:`이 있는지). 그래서 웹 이미지 도입 전 커밋(GHCR에 웹 이미지가 없고 compose가 `nginx:stable` + 설정 마운트를 쓰는 커밋)으로도 롤백할 수 있습니다. 이때는 앱 이미지만 받고, nginx는 그 커밋의 compose대로 `nginx:stable`(서버에 없으면 compose가 Docker Hub에서 받음)과 그 커밋의 `nginx/default.conf`로 다시 만들어집니다. `/person/*`도 그 커밋처럼 Spring이 그립니다. 웹 이미지 도입 뒤 커밋인데 웹 이미지가 없으면(빌드 실패 등) 서버를 건드리기 전에 멈춥니다.
+롤백도 항상 master의 `scripts/deploy.sh`로 실행되므로, 스크립트는 웹 이미지가 필요한지를 자기 버전이 아니라 **배포 커밋의 `docker-compose.yml`**로 판단합니다(주석이 아닌 `image:` 줄에 `ghcr.io/potatocompletion/movierecord-web:`이 있는지). 그래서 웹 이미지 도입 전 커밋(GHCR에 웹 이미지가 없고 compose가 `nginx:stable` + 설정 마운트를 쓰는 커밋)으로도 롤백할 수 있습니다. 이때는 앱 이미지만 받고, nginx는 그 커밋의 compose대로 `nginx:stable`과 그 커밋의 `nginx/default.conf`로 다시 만들어집니다. 웹 이미지로 바꾼 뒤에는 `nginx:stable`을 쓰는 컨테이너가 없어 이미지 정리(prune)가 서버의 `nginx:stable`을 지울 수 있습니다. 그 경우 롤백할 때 Docker Hub에서 **그 시점의** `nginx:stable`을 다시 받으므로, 예전에 쓰던 nginx와 버전이 다를 수 있습니다(배포 전 검증도 그 이미지로 합니다). `/person/*`도 그 커밋처럼 Spring이 그립니다. 웹 이미지 도입 뒤 커밋인데 웹 이미지가 없으면(빌드 실패 등) 서버를 건드리기 전에 멈춥니다.
 
-롤백한 뒤 서버에서 `IMAGE_TAG` 없이 `docker compose pull`을 실행하면 GHCR의 `:latest`(master 최신)를 받아 롤백이 풀립니다. `docker compose up -d`만 실행하는 것은 안전합니다. 배포 스크립트가 로컬 앱·웹 `:latest`를 배포한 이미지로 맞춰 두기 때문입니다.
+롤백한 뒤 서버에서 `IMAGE_TAG` 없이 `docker compose pull`을 실행하면 GHCR의 `:latest`(master 최신)를 받아 롤백이 풀립니다. `docker compose up -d`만 실행하는 것은 안전합니다. 배포 스크립트가 배포와 nginx 확인이 성공한 뒤 로컬 앱·웹 `:latest`를 배포한 이미지로 맞춰 두기 때문입니다. 배포가 중간에 실패하면 로컬 `:latest`는 직전에 성공한 배포의 이미지를 가리킨 채로 남습니다.
 
 **DB 마이그레이션이 포함된 배포**는 CD가 백업을 하지 않으므로, 머지하기 전에 아래 [수동 배포](#수동-배포)의 백업 단계를 먼저 실행합니다.
 
@@ -56,10 +56,10 @@ CD 워크플로가 master에 들어가는 순간부터 머지마다 배포가 �
 
 `.env` 파일에 환경 변수를 작성한 뒤 실행합니다. Nginx가 80 포트를 받아 443으로 리다이렉트하고 앱 서버로 프록시합니다. `DEMO_PASSWORD`를 `.env`에 넣으면 기동 시 체험용 `demo` 계정(ROLE_USER, ACTIVE)이 생성되고, 없으면 건너뜁니다.
 
-CD를 거치지 않고 서버에서 직접 배포할 때도 CD와 같은 스크립트를 씁니다. GHCR에 올라간 이미지를 받으므로 서버에서 빌드하지 않습니다.
+CD를 거치지 않고 서버에서 직접 배포할 때도 CD와 같은 스크립트를 씁니다. GHCR에 올라간 이미지를 받으므로 서버에서 빌드하지 않습니다. 서버 저장소는 마지막 배포 커밋으로 checkout되어 있어서, 롤백한 상태라면 디스크의 `scripts/deploy.sh`가 옛 버전(예: 웹 이미지를 모르는 버전)일 수 있습니다. CD처럼 master의 최신 스크립트를 실행합니다.
 
 ```bash
-bash scripts/deploy.sh <40자 커밋 SHA> "$(pwd)"
+git fetch origin && git show origin/master:scripts/deploy.sh | bash -s -- <40자 커밋 SHA> "$(pwd)"
 ```
 
 GHCR을 쓸 수 없을 때는 서버에서 직접 빌드할 수 있습니다. 빌드 설정은 수동 빌드 전용 override인 `docker-compose.build.yml`에 있으므로 저장소 루트에서 두 파일을 함께 지정합니다.
@@ -98,7 +98,7 @@ nginx가 직접 주는 SPA 응답에는 [`nginx/snippets/spa-security-headers.co
 - 운영 설정은 인증서·`app` 호스트가 있어야 뜨므로, 굽게 되면 이미지를 단독으로 띄워 볼 수 없습니다. 이미지 안에는 단독 확인용 최소 설정(`frontend/nginx.conf`)만 두고 운영에서는 마운트로 덮습니다.
 - 웹 이미지 빌드 컨텍스트(`frontend/`) 밖의 파일을 이미지에 넣으려면 named context가 하나 더 필요합니다.
 
-nginx 서비스의 이미지 태그(`${IMAGE_TAG}`)가 커밋마다 바뀌므로 배포할 때마다 nginx 컨테이너도 새로 만들어집니다. 컨테이너를 바꾸는 1~2초 동안 80·443 연결이 끊길 수 있습니다(app 재시작 동안의 502보다 짧습니다). 새 컨테이너가 설정 오류로 뜨지 못하는 일을 막기 위해 배포 스크립트가 교체 전에 일회용 컨테이너로 `nginx -t`를 돌립니다.
+nginx 서비스의 이미지 태그(`${IMAGE_TAG}`)가 커밋마다 바뀌므로 **배포할 때마다 nginx 컨테이너도 새로 만들어지고, 그동안 80·443 연결이 수 초 끊깁니다**(이전 컨테이너 정지부터 새 컨테이너 기동까지). 같은 배포에서 app 재시작 동안 Spring 경로가 502를 내는 시간보다는 짧습니다. 새 컨테이너가 설정 오류로 뜨지 못하는 일을 막기 위해 배포 스크립트가 checkout 전에 배포 커밋의 설정과 이미지로 `nginx -t`를 먼저 돌립니다.
 
 배포 후 확인(읽기 전용):
 
