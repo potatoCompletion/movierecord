@@ -121,9 +121,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # 프런트와 같은 Node 버전(frontend/.nvmrc)을 쓴다.
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version-file: frontend/.nvmrc
 
       - name: node --test
         run: node --test backend/src/test/js/*.test.mjs
@@ -184,8 +185,9 @@ jobs:
         working-directory: .
         run: docker build --build-context api=api -t movierecord-web:ci frontend
 
-      # 운영 설정(nginx/default.conf + snippets)으로 띄워 /person/* SPA fallback·보안 헤더, /spa-assets/ 캐시,
-      # 나머지 경로의 Spring 프록시를 curl 로 확인한다. Spring 자리는 고정 응답 스텁이다.
+      # 운영 설정(nginx/default.conf + snippets)으로 띄워 /person/*·/auth/login·/auth/signup SPA 응답과 보안 헤더,
+      # /spa-assets/ 캐시, 나머지 경로(POST /auth/logout 포함)의 Spring 프록시, 인증 API 레이트리밋을 curl 로 확인한다.
+      # Spring 자리는 고정 응답 스텁이다.
       - name: Smoke test web image
         working-directory: .
         run: bash scripts/ci/web-smoke.sh movierecord-web:ci
