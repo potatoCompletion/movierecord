@@ -385,7 +385,8 @@ async function sendWithCsrfRetry(url: string, options?: RequestInit): Promise<Re
  * 서버 렌더링 화면의 로그아웃 대체 경로(POST /auth/logout). API 로그아웃이 거듭 실패할 때만 쓴다.
  * 폼 제출이 아니라 fetch 로 보내 CSRF 를 헤더(쿠키 원문)로 낸다. 폼의 _csrf 파라미터는 XOR 마스킹 값만 받으므로
  * SPA 가 가진 쿠키 원문으로는 폼 제출을 할 수 없다. 서버는 인증 쿠키를 지우고 홈으로 302 를 준다(따라가지 않는다).
- * 리프레시 쿠키는 Path=/api/auth 라 이 경로로 가지 않으므로 서버의 리프레시 토큰은 폐기되지 않는다(만료까지 남는다).
+ * 리프레시 쿠키는 Path=/api/auth 라 이 경로로 가지 않는다. 서버는 액세스 토큰 쿠키(Path=/)에 담긴 로그인 id 로
+ * 그 로그인의 리프레시 토큰을 폐기한다(docs/auth.md 3장).
  */
 export async function logoutViaServerFallback(): Promise<boolean> {
   try {

@@ -1,6 +1,7 @@
 package com.my.movierecord.auth.controller;
 
 import com.my.movierecord.auth.security.CookieUtil;
+import com.my.movierecord.auth.security.JwtProvider;
 import com.my.movierecord.auth.service.CustomOAuth2UserService;
 import com.my.movierecord.auth.service.TokenService;
 import com.my.movierecord.auth.service.UserService;
@@ -33,6 +34,9 @@ class AuthControllerTest {
 
     @Autowired
     MockMvc mockMvc;
+
+    @Autowired
+    JwtProvider jwtProvider;
 
     @MockitoBean
     UserService userService;
@@ -109,6 +113,20 @@ class AuthControllerTest {
                 });
 
         then(tokenService).should().revoke("some-refresh");
+    }
+
+    /** 리프레시 쿠키(Path=/api/auth)는 이 경로로 오지 않는다. 액세스 토큰의 로그인 id 로 그 로그인을 서버에서 끝낸다. */
+    @Test
+    void POST_logout_액세스_토큰의_로그인_id로_리프레시_토큰을_폐기한다() throws Exception {
+        String access = jwtProvider.createAccessToken("alice", 1L, "ROLE_USER", "앨리스", "fam-1");
+
+        mockMvc.perform(post("/auth/logout")
+                        .with(csrf())
+                        .cookie(new Cookie(CookieUtil.ACCESS_TOKEN, access)))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/"));
+
+        then(tokenService).should().revokeSession("fam-1");
     }
 
     @Test

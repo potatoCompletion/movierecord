@@ -56,6 +56,29 @@ class JwtProviderTest {
     }
 
     @Test
+    @DisplayName("로그아웃용 로그인 id(sid)는 만료된 토큰에서도 읽는다")
+    void sessionIdForLogout_readsValidAndExpired() {
+        String valid = provider.createAccessToken("erin", 4L, "ROLE_USER", "에린", "fam-1");
+        String expired = new JwtProvider(SECRET, -1).createAccessToken("erin", 4L, "ROLE_USER", "에린", "fam-2");
+
+        assertThat(provider.sessionIdForLogout(valid)).contains("fam-1");
+        assertThat(provider.sessionIdForLogout(expired)).contains("fam-2");
+        assertThat(provider.parseAccessToken(expired)).as("인증에는 여전히 쓰지 않는다").isEmpty();
+    }
+
+    @Test
+    @DisplayName("로그아웃용 로그인 id(sid)는 서명이 틀리거나 클레임이 없으면 빈 값")
+    void sessionIdForLogout_rejectsForgedOrMissing() {
+        String forged = new JwtProvider("another-secret-key-totally-different-9876", -1)
+                .createAccessToken("frank", 5L, "ROLE_USER", "프랭크", "fam-3");
+        String withoutSid = provider.createAccessToken("frank", 5L, "ROLE_USER", "프랭크");
+
+        assertThat(provider.sessionIdForLogout(forged)).isEmpty();
+        assertThat(provider.sessionIdForLogout(withoutSid)).isEmpty();
+        assertThat(provider.sessionIdForLogout("not-a-jwt")).isEmpty();
+    }
+
+    @Test
     @DisplayName("시크릿이 32바이트 미만이면 생성 시 예외로 fail-fast")
     void constructor_shortSecret_throws() {
         assertThatThrownBy(() -> new JwtProvider("too-short", 900))

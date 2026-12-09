@@ -1,10 +1,12 @@
 package com.my.movierecord.auth.security;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -27,6 +29,8 @@ public class JwtProvider {
     private static final String CLAIM_USER_ID = "userId";
     private static final String CLAIM_ROLE = "role";
     private static final String CLAIM_NICKNAME = "nickname";
+    /** 이 액세스 토큰을 발급한 로그인(리프레시 토큰 family)의 id. 리프레시 쿠키가 실리지 않는 로그아웃 경로에서 쓴다. */
+    private static final String CLAIM_SESSION_ID = "sid";
 
     private final SecretKey key;
     private final long accessTokenTtlSeconds;
@@ -47,6 +51,12 @@ public class JwtProvider {
     }
 
     public String createAccessToken(String username, Long userId, String role, String nickname) {
+        return createAccessToken(username, userId, role, nickname, null);
+    }
+
+    /** @param sessionId 리프레시 토큰 family id. null 이면 클레임을 넣지 않는다. */
+    public String createAccessToken(String username, Long userId, String role, String nickname,
+                                    @Nullable String sessionId) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + accessTokenTtlSeconds * 1000);
         return Jwts.builder()
@@ -54,6 +64,7 @@ public class JwtProvider {
                 .claim(CLAIM_USER_ID, userId)
                 .claim(CLAIM_ROLE, role)
                 .claim(CLAIM_NICKNAME, nickname)
+                .claim(CLAIM_SESSION_ID, sessionId)
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(key)
@@ -78,6 +89,25 @@ public class JwtProvider {
             log.debug("액세스 토큰 검증 실패: {}", e.toString());
             return Optional.empty();
         }
+    }
+
+    /**
+     * 로그아웃용: 서명이 유효한 토큰의 로그인 id({@code sid})를 돌려준다. 만료된 토큰도 받는다(서명 검증 뒤에 만료를 검사하므로
+     * 만료 예외의 클레임은 검증된 값이다). 액세스 토큰이 만료된 뒤 로그아웃해도 그 로그인을 끝낼 수 있게 하려는 것이고,
+     * 인증에는 쓰지 않는다. 변조·형식 오류이거나 클레임이 없으면(이 클레임 도입 전 토큰) 빈 값이다.
+     */
+    public Optional<String> sessionIdForLogout(String token) {
+        Claims claims;
+        try {
+            claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+        } catch (ExpiredJwtException e) {
+            claims = e.getClaims();
+        } catch (JwtException | IllegalArgumentException e) {
+            log.debug("로그아웃용 액세스 토큰 검증 실패: {}", e.toString());
+            return Optional.empty();
+        }
+        String sessionId = claims.get(CLAIM_SESSION_ID, String.class);
+        return sessionId == null || sessionId.isBlank() ? Optional.empty() : Optional.of(sessionId);
     }
 
     public record AccessTokenClaims(String username, Long userId, String role, String nickname) {

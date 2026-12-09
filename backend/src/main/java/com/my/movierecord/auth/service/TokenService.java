@@ -117,6 +117,9 @@ public class TokenService {
         });
     }
 
+    /**
+     * 로그아웃: 이 리프레시 토큰이 속한 로그인(family)을 끝낸다. 토큰 자체와 같은 family 의 남은 토큰을 모두 폐기한다.
+     */
     @Transactional
     public void revoke(String rawRefreshToken) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
@@ -124,14 +127,28 @@ public class TokenService {
         }
         String hash = sha256(rawRefreshToken);
         refreshTokenRepository.findByTokenHash(hash).ifPresent(token -> {
-            token.revoke(LocalDateTime.now());
+            LocalDateTime now = LocalDateTime.now();
+            token.revoke(now);
             evictCache(hash);
+            revokeFamily(token.getFamilyId(), now);
         });
+    }
+
+    /**
+     * 로그아웃: 로그인 id(액세스 토큰의 {@code sid} = family id)로 그 로그인의 리프레시 토큰을 모두 폐기한다. 리프레시 쿠키가
+     * 실리지 않는 경로({@code POST /auth/logout})에서 쓴다.
+     */
+    @Transactional
+    public void revokeSession(String familyId) {
+        if (familyId == null || familyId.isBlank()) {
+            return;
+        }
+        revokeFamily(familyId, LocalDateTime.now());
     }
 
     private TokenPair issue(User user, String familyId) {
         String accessToken = jwtProvider.createAccessToken(
-                user.getUsername(), user.getId(), user.getRole(), user.getDisplayNickname());
+                user.getUsername(), user.getId(), user.getRole(), user.getDisplayNickname(), familyId);
 
         String rawRefreshToken = generateRawRefreshToken();
         String hash = sha256(rawRefreshToken);

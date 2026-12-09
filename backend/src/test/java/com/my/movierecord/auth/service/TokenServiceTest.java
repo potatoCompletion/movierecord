@@ -53,7 +53,7 @@ class TokenServiceTest {
     @DisplayName("issueTokenPair: 액세스 토큰 발급 + 리프레시 해시 DB 저장 + 캐시 write-through")
     void issueTokenPair_persistsAndCaches() {
         User user = activeUser(1L, "alice");
-        given(jwtProvider.createAccessToken(anyString(), any(), anyString(), any())).willReturn("access-jwt");
+        given(jwtProvider.createAccessToken(anyString(), any(), anyString(), any(), any())).willReturn("access-jwt");
 
         TokenPair pair = tokenService.issueTokenPair(user);
 
@@ -72,7 +72,7 @@ class TokenServiceTest {
         given(refreshTokenRepository.findByTokenHash(anyString())).willReturn(Optional.of(current));
         given(refreshTokenRepository.revokeIfActive(anyString(), any())).willReturn(1);
         given(userRepository.findById(1L)).willReturn(Optional.of(user));
-        given(jwtProvider.createAccessToken(anyString(), any(), anyString(), any())).willReturn("new-access");
+        given(jwtProvider.createAccessToken(anyString(), any(), anyString(), any(), any())).willReturn("new-access");
 
         TokenPair pair = tokenService.refresh("raw-refresh");
 
@@ -174,7 +174,7 @@ class TokenServiceTest {
         given(refreshTokenRepository.findByTokenHash(anyString())).willReturn(Optional.of(current));
         given(refreshTokenRepository.revokeIfActive(anyString(), any())).willReturn(1);
         given(userRepository.findById(1L)).willReturn(Optional.of(user));
-        given(jwtProvider.createAccessToken(anyString(), any(), anyString(), any())).willReturn("new-access");
+        given(jwtProvider.createAccessToken(anyString(), any(), anyString(), any(), any())).willReturn("new-access");
 
         TokenPair pair = tokenService.refresh("raw-refresh");
 
@@ -183,15 +183,51 @@ class TokenServiceTest {
     }
 
     @Test
-    @DisplayName("revoke: 로그아웃 시 DB 폐기 + 캐시 삭제")
+    @DisplayName("revoke: 로그아웃 시 DB 폐기 + 캐시 삭제, 같은 family 의 남은 토큰도 폐기")
     void revoke_marksRevokedAndEvicts() {
         RefreshToken current = validToken(1L, "fam-1");
+        RefreshToken sibling = validToken(1L, "fam-1");
         given(refreshTokenRepository.findByTokenHash(anyString())).willReturn(Optional.of(current));
+        given(refreshTokenRepository.findAllByFamilyIdAndRevokedAtIsNull("fam-1")).willReturn(List.of(sibling));
 
         tokenService.revoke("raw-refresh");
 
         assertThat(current.isRevoked()).isTrue();
-        verify(cacheService).evict(anyString());
+        assertThat(sibling.isRevoked()).isTrue();
+        verify(cacheService, org.mockito.Mockito.atLeastOnce()).evict(anyString());
+    }
+
+    @Test
+    @DisplayName("revokeSession: 로그인 id(family)로 그 로그인의 리프레시 토큰을 모두 폐기")
+    void revokeSession_revokesFamily() {
+        RefreshToken active = validToken(1L, "fam-9");
+        given(refreshTokenRepository.findAllByFamilyIdAndRevokedAtIsNull("fam-9")).willReturn(List.of(active));
+
+        tokenService.revokeSession("fam-9");
+
+        assertThat(active.isRevoked()).isTrue();
+        verify(cacheService).evict("hash-fam-9");
+    }
+
+    @Test
+    @DisplayName("revokeSession: 빈 값이면 아무것도 하지 않는다")
+    void revokeSession_blank_noop() {
+        tokenService.revokeSession(" ");
+
+        verify(refreshTokenRepository, never()).findAllByFamilyIdAndRevokedAtIsNull(anyString());
+    }
+
+    @Test
+    @DisplayName("발급하는 액세스 토큰에 그 로그인의 id(family)를 넣는다")
+    void issue_putsFamilyIdIntoAccessToken() {
+        User user = activeUser(1L, "alice");
+        given(jwtProvider.createAccessToken(anyString(), any(), anyString(), any(), any())).willReturn("access-jwt");
+
+        tokenService.issueTokenPair(user);
+
+        ArgumentCaptor<RefreshToken> saved = ArgumentCaptor.forClass(RefreshToken.class);
+        verify(refreshTokenRepository).save(saved.capture());
+        verify(jwtProvider).createAccessToken("alice", 1L, "ROLE_USER", "alice", saved.getValue().getFamilyId());
     }
 
     // ─── helpers ─────────────────────────────────────────────────────────────
