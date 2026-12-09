@@ -9,6 +9,7 @@ import com.my.movierecord.record.repository.WatchRecordRepository;
 import com.my.movierecord.tmdb.client.TmdbClient;
 import com.my.movierecord.tmdb.dto.TmdbMovieDetail;
 import com.my.movierecord.tmdb.dto.TmdbTvDetail;
+import jakarta.persistence.EntityNotFoundException;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -28,8 +29,13 @@ public class ContentDetailController {
     private final OmdbClient omdbClient;
     private final BookingLinkService bookingLinkService;
 
+    /** TMDB 의 영화·TV id 범위. 밖이면 있을 수 없는 작품이라 TMDB 를 부르지 않고 404 로 끝낸다. */
+    private static final long MIN_TMDB_ID = 1L;
+    private static final long MAX_TMDB_ID = Integer.MAX_VALUE;
+
     @GetMapping("/movie/{id}")
     public String movieDetail(@PathVariable Long id, Model model) {
+        requireTmdbId(id);
         TmdbMovieDetail detail = tmdbClient.getMovieDetail(id);
         if (detail == null) {
             return "redirect:/search";
@@ -52,6 +58,12 @@ public class ContentDetailController {
         return "content/movie-detail";
     }
 
+    private static void requireTmdbId(long id) {
+        if (id < MIN_TMDB_ID || id > MAX_TMDB_ID) {
+            throw new EntityNotFoundException("TMDB id out of range: " + id);
+        }
+    }
+
     /** 예매 링크는 부가 기능이라, 캐시(Redis) 장애 등으로 실패해도 버튼만 숨기고 상세 페이지는 그린다. */
     private List<BookingLink> bookingLinks(TmdbMovieDetail detail) {
         try {
@@ -64,6 +76,7 @@ public class ContentDetailController {
 
     @GetMapping("/tv/{id}")
     public String tvDetail(@PathVariable Long id, Model model) {
+        requireTmdbId(id);
         TmdbTvDetail detail = tmdbClient.getTvDetail(id);
         if (detail == null) {
             return "redirect:/search";
