@@ -23,8 +23,8 @@ public List<TmdbSearchItem> searchMulti(String query) { ... }
 |------|------|----------|
 | Bulkhead | 외부 API별 동시 호출 수를 제한해 자원을 격리 | tmdbApi 20 / omdbApi 10 / kobisApi 5 / lotteCinemaApi·megaboxApi 각 2 |
 | RateLimiter | API 제공사 쿼터를 넘지 않도록 호출량 제한 | tmdbApi 40 req/s, omdbApi 900 req/day |
-| CircuitBreaker | 최근 20건 중 실패율 50% 초과 시 OPEN, 10초 후 Half-Open으로 자동 복구 | slow-call 4s 초과도 실패로 집계. 영화관 목록은 최근 5건(최소 3건), OPEN 10분 |
-| Retry | 일시적 오류를 지수 백오프로 재시도 | 최대 3회(영화관 목록은 2회), 300ms → 2배 증가 |
+| CircuitBreaker | 최근 20건 중 실패율 50% 초과 시 OPEN, 10초 후 Half-Open으로 자동 복구 | slow-call 4s 초과도 실패로 집계(OMDb는 1.5s). 영화관 목록은 최근 5건(최소 3건), OPEN 10분 |
+| Retry | 일시적 오류를 지수 백오프로 재시도 | 최대 3회(영화관 목록은 2회, OMDb는 타임아웃 제외 2회), 300ms → 2배 증가 |
 
 ## 중요도별 장애 대응 정책
 
@@ -55,6 +55,19 @@ public List<TmdbSearchItem> searchMulti(String query) { ... }
 
 서킷이 열린 동안은 `CallNotPermittedException`이 기존 fallback을 타서 경고 한 줄을 남기고 빈 목록을 돌려줍니다. 빈 목록은 캐시하지 않으므로 서킷이 닫히면 다음 요청이 바로 다시 읽습니다. 재시도는 기본과 같이 일시 장애만 대상으로 하고(4xx·파싱 오류는 재시도하지 않음), 상세 페이지 지연을 줄이려 `max-attempts=2`로 한 번만 다시 시도합니다.
 
+## OMDb 평점 — 짧은 타임아웃, 타임아웃은 재시도하지 않음
+
+영화·TV 상세 화면과 스포트라이트 품질 필터는 OMDb 평점을 동기로 기다립니다. 기본 설정(연결 3s·읽기 5s, 타임아웃 포함 최대 3회 재시도)으로는 OMDb가 응답하지 않을 때 상세 화면이 약 3×5s + 0.3s + 0.6s ≈ 16초 동안 멈췄습니다. 평점 배지는 부가 정보라 빨리 포기하고 배지 없이 렌더하는 편이 낫습니다. 평점은 바뀔 수 있어 캐시하지 않습니다.
+
+| 설정 | 값 | 이유 |
+|------|-----|------|
+| 연결 / 읽기 타임아웃 (`OmdbConfig`) | 1s / 2s | 응답하지 않는 OMDb를 기다리는 상한 |
+| `retry.instances.omdbApi.retry-exceptions` | `ExternalApiTransientException`만 | 타임아웃·연결 실패(`ResourceAccessException`)는 다시 시도해도 같은 시간만 더 기다림 |
+| `retry.instances.omdbApi.max-attempts` | 2 | 5xx·429는 한 번만 다시 시도 |
+| `circuitbreaker.instances.omdbApi.slow-call-duration-threshold` | 1.5s | 기본 4s는 2s에서 끊기는 호출이 넘을 수 없어 느린 호출 판정이 꺼짐. 최근 20건 중 80%가 1.5s를 넘으면 서킷을 열어 상세 화면이 OMDb를 기다리지 않게 함 |
+
+응답이 없을 때 한 번의 `getRatings` 최악 대기는 연결 1s 또는 읽기 2s 한 번입니다. 5xx가 이어지면 두 번 호출하고 300ms를 쉽니다. 인스턴스에서 `retry-exceptions`를 지정하면 `base-config`의 목록과 합쳐지지 않고 바뀝니다(resilience4j 2.4.0 `CommonRetryConfigurationProperties.buildConfig` → `RetryConfig.Builder.retryExceptions`가 배열을 교체). `ignore-exceptions`(4xx 무시)는 지정하지 않아 기본값을 그대로 상속합니다.
+
 ## 영화관 목록 — 병렬 조회·대기 상한
 
 영화관 목록은 상세 페이지 요청 중에 캐시 미스가 나면 호출되므로, 장애가 페이지 지연으로 번지지 않도록 몇 겹을 더 둡니다.
@@ -72,7 +85,7 @@ Resilience4j 이전에, RestClient 자체에 connect/read 타임아웃을 걸어
 | 클라이언트 | Connect | Read | 비고 |
 |-----------|---------|------|------|
 | TMDB API | 3s | 5s | `config/TmdbConfig` |
-| OMDb | 3s | 5s | `omdb/config/OmdbConfig` |
+| OMDb | 1s | 2s | `omdb/config/OmdbConfig`. 상세 화면이 동기로 기다리므로 짧게 둠 |
 | 롯데시네마·메가박스 | 3s | 5s | `booking/config/CinemaClientConfig` |
 | KOBIS | — | — | 공식 SDK라 전송 타임아웃 제어 불가 → **Bulkhead로 자원 격리**로 대체 방어 |
 
@@ -85,4 +98,5 @@ Resilience4j 이전에, RestClient 자체에 connect/read 타임아웃을 걸어
 - `ExternalClientResilienceTest`: RestClient 빈을 항상 전송 오류를 내는 스텁으로 바꿔, 부가 호출은 재시도 소진 후 빈 결과를 반환하고 핵심 호출은 예외를 전파하는지 검증합니다.
 - `KobisClientResilienceTest`: 벤더 SDK를 목으로 대체해 재시도 횟수와 최종 fallback을 확인합니다. 프록시 설정이 빠지면 바로 실패합니다.
 - `CinemaClientResilienceTest`: 영화관 클라이언트에 `MockRestServiceServer`를 붙여, 응답 구조 오류와 4xx는 재시도 없이 빈 목록으로 degrade하면서 서킷에 실패로 집계되고, 5xx는 한 번만 다시 시도하는지, 403이나 파싱할 수 없는 본문이 최소 호출 수만큼 반복되면 서킷이 열려 이후 호출이 외부로 나가지 않고(요청 수를 셈) 빈 목록을 받는지 검증합니다.
+- `OmdbClientResilienceTest`: OMDb 클라이언트에 `MockRestServiceServer`를 붙여, 읽기 타임아웃은 한 번만 호출하고 빈 목록으로 degrade하면서 서킷에 실패로 집계되는지, 5xx는 최대 2회 호출하는지, 다른 API의 재시도 설정과 서킷 느린 호출 기준은 그대로인지 검증합니다.
 - `BookingLinkServiceTest`: 두 체인 병렬 조회, 대기 시간 초과·예외 시 그 체인만 빈 목록으로 보는지 검증합니다.
