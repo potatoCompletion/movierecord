@@ -81,12 +81,16 @@ jobs:
       # 한쪽 준비가 실패하면 :latest 는 둘 다 옮기지 않는다.
 
       # 이미지마다 first-parent 조상 중 GHCR 에 SHA 태그가 있는 가장 가까운 커밋을 기준으로, 그 커밋과 배포 커밋 사이에
-      # 이미지 입력(앱: backend/ api/, 웹: frontend/ api/)이 바뀌었으면 build, 아니면 retag 로 정한다.
+      # 이미지 입력(앱: backend/ api/ .gitattributes cd.yml, 웹: frontend/ api/ cd.yml)이 바뀌었거나 기준 이미지가
+      # 14일보다 오래됐으면 build, 아니면 retag 로 정한다. 이 커밋의 SHA 태그가 이미 있으면(Re-run) keep 으로 그대로 둔다.
       # 기준 이미지가 없거나 조회에 실패하면 build 한다. 판단 근거는 이 단계 로그와 잡 요약(Summary)에 남는다.
+      # 저장소 변수 CD_FORCE_BUILD 를 1 로 두면 두 이미지 모두 다시 빌드한다(베이스 이미지 긴급 패치용, docs/deploy.md).
       - name: Plan image builds
         id: plan
         if: steps.freshness.outputs.latest == 'true'
-        run: bash scripts/ci/plan-images.sh "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+        env:
+          PLAN_FORCE_BUILD: ${{ vars.CD_FORCE_BUILD }}
+        run: bash scripts/ci/plan-images.sh "$HEAD_SHA"
 
       # retag 는 레지스트리 안에서 기준 커밋의 이미지(매니페스트)를 새 SHA 태그로 복사한다(다시 빌드하지 않는다).
       # 실패하면(기준 이미지가 그사이 사라짐, 일시적 레지스트리 오류) 아래 빌드 단계가 대신 빌드한다.
