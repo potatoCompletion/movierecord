@@ -43,14 +43,18 @@ public class AuthController {
      */
     @PostMapping("/logout")
     public String logout(HttpServletRequest request, HttpServletResponse response) {
+        // 두 폐기는 따로 시도한다. DB 장애 등으로 실패해도 브라우저 쿠키는 지우고 이동한다(대체 경로의 마지막 수단).
         try {
             cookieUtil.readRefreshToken(request).ifPresent(tokenService::revoke);
+        } catch (RuntimeException e) {
+            log.warn("로그아웃 대체 경로에서 리프레시 쿠키의 토큰 폐기 실패", e);
+        }
+        try {
             cookieUtil.readAccessToken(request)
                     .flatMap(jwtProvider::logoutSession)
                     .ifPresent(session -> tokenService.revokeSession(session.sessionId(), session.userId()));
         } catch (RuntimeException e) {
-            // DB 장애 등으로 서버 쪽 폐기가 실패해도 브라우저 쿠키는 지우고 이동한다(대체 경로의 마지막 수단).
-            log.warn("로그아웃 대체 경로에서 리프레시 토큰 폐기 실패, 쿠키만 지움: {}", e.toString());
+            log.warn("로그아웃 대체 경로에서 로그인 id 로 리프레시 토큰 폐기 실패", e);
         }
         cookieUtil.clearTokens(response);
         return "redirect:/";
