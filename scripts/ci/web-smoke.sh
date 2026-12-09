@@ -195,6 +195,13 @@ codes="$(post_codes /api/auth/refresh 14 -b 'refresh_token=; REFRESH_TOKEN=web-s
 [[ "$codes" == *429* ]] || fail "POST /api/auth/refresh with mixed-case cookies: must be counted ($codes)"
 codes="$(post_codes /api/auth/refresh 14 -b 'refresh_token=web-smoke')"
 [[ "$codes" == *429* ]] || fail "POST /api/auth/refresh with lower-case cookie name: must be counted ($codes)"
+# 이름과 = 사이, = 와 값 사이에 공백이 있어도 센다. 공백뿐인 값과 이름이 다른 쿠키(접두사가 붙은 이름)는 세지 않는다.
+codes="$(post_codes /api/auth/refresh 14 -H 'Cookie: theme=dark; REFRESH_TOKEN = web-smoke')"
+[[ "$codes" == *429* ]] || fail "POST /api/auth/refresh with spaces around '=': must be counted ($codes)"
+codes="$(post_codes /api/auth/refresh 14 -H 'Cookie: REFRESH_TOKEN=  ; theme=dark')"
+[[ "$codes" != *429* ]] || fail "POST /api/auth/refresh with blank cookie value: must not be counted ($codes)"
+codes="$(post_codes /api/auth/refresh 14 -H 'Cookie: X_REFRESH_TOKEN=web-smoke')"
+[[ "$codes" != *429* ]] || fail "POST /api/auth/refresh with other cookie name: must not be counted ($codes)"
 
 # 6) API 경로의 429 는 Problem JSON(code RATE_LIMITED). instance 는 요청 URI 를 반사하지 않고 정해진 값이다.
 # 앞 단계가 길어 auth_post 존도 조금씩 비었을 수 있으므로, 429 가 날 때까지(최대 8회) 보낸 뒤 그 응답을 본다.
