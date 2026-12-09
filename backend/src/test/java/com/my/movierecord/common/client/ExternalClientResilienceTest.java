@@ -24,7 +24,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * TMDB/OMDB 클라이언트의 하이브리드 degradation 계약을 실제 컨텍스트에서 검증한다.
  * RestClient 빈을 항상 전송 오류(IOException → ResourceAccessException)를 내는 스텁으로
- * 오버라이드해, resilience4j 재시도 소진 후의 동작을 확인한다.
+ * 오버라이드해, resilience4j 를 거친 최종 동작을 확인한다(TMDB 부가 호출은 재시도 소진 후, OMDb 는 전송 오류를
+ * 재시도하지 않고 바로 fallback).
  *
  * <ul>
  *   <li>부가 호출(홈 캐러셀, OMDB 평점)은 fallback 으로 빈 결과를 반환한다.</li>

@@ -26,7 +26,8 @@ import org.springframework.web.client.RestClient;
 @Slf4j
 public class OmdbClient {
 
-    private static final String INSTANCE = "omdbApi";
+    /** resilience4j 인스턴스 이름. 호출 전에 서킷 상태를 보는 쪽(SpotlightService)도 쓴다. */
+    public static final String INSTANCE = "omdbApi";
 
     private final RestClient restClient;
     private final OmdbProperties omdbProperties;

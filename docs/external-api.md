@@ -12,7 +12,7 @@ TMDB(작품·인물 정보, 포스터), KOBIS(박스오피스), OMDb(다중 평�
 
 **연동**
 
-Spring Framework의 `RestClient`를 `@Qualifier("omdbRestClient")`로 등록하고 `OmdbClient`에 주입했습니다. `imdbId`를 파라미터로 넘기면 `Ratings` 배열을 파싱해 출처별로 CSS 클래스를 계산해 반환합니다.
+Spring Framework의 `RestClient`를 `@Qualifier("omdbRestClient")`로 등록하고 `OmdbClient`에 주입했습니다. `imdbId`를 파라미터로 넘기면 `Ratings` 배열을 파싱해 출처별로 CSS 클래스를 계산해 반환합니다. 상세 화면이 응답을 동기로 기다리므로 타임아웃을 연결 1s·읽기 2s로 짧게 두고 타임아웃은 재시도하지 않습니다([resilience.md](resilience.md#omdb-평점--짧은-타임아웃-타임아웃은-재시도하지-않음)).
 
 ```java
 // OmdbClient.java — 소스 정규화 및 배지 클래스 계산

@@ -13,8 +13,11 @@ import org.springframework.web.client.RestClient;
 @EnableConfigurationProperties(OmdbProperties.class)
 public class OmdbConfig {
 
-    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
-    private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
+    // 평점 배지는 부가 정보라 상세 화면을 오래 붙잡지 않도록 다른 API(3s/5s)보다 짧게 둔다.
+    // 타임아웃은 재시도하지 않으므로(application.properties 의 omdbApi retry) OMDb 가 응답하지 않을 때 최악 대기는
+    // 연결 ≤1s + 응답 대기 ≤2s(소켓 읽기 1회 기준, DNS 제외) ≈ 3s 다.
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(1);
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(2);
 
     @Bean
     public RestClient omdbRestClient(OmdbProperties props) {
