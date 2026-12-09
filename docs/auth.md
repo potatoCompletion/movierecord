@@ -92,23 +92,9 @@ HTTP 세션 없이 인증 상태를 유지합니다. 서버가 세션을 들고 
 
 리프레시 쿠키의 이전 Path는 `/auth`였습니다. 이전 쿠키는 새 경로로 전송되지 않으므로, 배포 시점에 로그인해 있던 사용자는 액세스 토큰이 만료되면(최대 15분) 한 번 다시 로그인합니다. 이전 경로를 잇는 브리지는 두지 않았습니다. 로그아웃은 두 Path의 리프레시 쿠키를 모두 `Max-Age=0`으로 지웁니다. 이전 쿠키의 토큰은 서버에서 폐기할 수 없고 14일 뒤 만료됩니다. 서명 시크릿(`APP_JWT_SECRET`)은 환경 변수로만 주입하며, 누락되거나 32바이트 미만이면 기동 시 fail-fast 합니다.
 
-**리프레시 토큰 원장과 Redis 캐시**
+**리프레시 토큰 원장**
 
-리프레시 토큰은 원문을 저장하지 않고 SHA-256 해시만 `refresh_tokens` 테이블에 보관합니다. DB가 유출돼도 원문을 복원할 수 없습니다. Redis에는 해시 → userId 조회 캐시를 write-through로 함께 기록하되, DB가 유일한 원장(source of truth)이고 Redis는 best-effort입니다.
-
-Redis 접근은 별도 서킷브레이커(`refreshTokenCache`)로 감쌌습니다. 외부 API용 기본 설정은 HTTP 예외만 집계하므로 이 인스턴스는 `record-exceptions`를 재정의해 Redis 장애가 집계되도록 했고, Redis 호출은 외부 API보다 훨씬 빨라야 하므로 open-state 대기를 5초로 짧게 잡았습니다. 회전 한 번이 Redis를 여러 번(조회·삭제·저장) 부르고 Redis가 멈추면 호출마다 타임아웃(1초)을 기다리므로, 실패 두 번이면 열고(`minimum-number-of-calls=2`) half-open 탐침은 한 번만 허용합니다(`permitted-number-of-calls-in-half-open-state=1`). 탐침이 실패하면 그 요청의 나머지 Redis 호출은 바로 거절되어, 탐침 요청도 타임아웃을 한 번만 기다립니다. 서킷이 열리거나 Redis가 죽으면 `TokenService`가 예외를 삼키고 DB 원장으로 폴백해 로그인 유지에는 영향이 없습니다.
-
-```java
-// TokenService — Redis 캐시는 best-effort, 실패 시 DB 원장으로 폴백
-private Optional<Long> lookupCache(String hash) {
-    try {
-        return cacheService.findUserId(hash);
-    } catch (Exception e) {
-        log.warn("Redis 리프레시 캐시 조회 실패 → DB 폴백: {}", e.toString());
-        return Optional.empty();
-    }
-}
-```
+리프레시 토큰은 원문을 저장하지 않고 SHA-256 해시만 `refresh_tokens` 테이블에 보관합니다. DB가 유출돼도 원문을 복원할 수 없습니다. 회전·폐기 판정은 DB 만으로 합니다. 예전에는 Redis 에 해시 → userId 조회 캐시를 함께 기록했지만, 판정에 쓰이지 않아 없앴습니다(회전마다 Redis 를 부르지 않습니다). Redis 는 Spring Cache 용으로만 씁니다.
 
 **회전(rotation)과 재사용 탐지**
 
@@ -116,7 +102,7 @@ private Optional<Long> lookupCache(String hash) {
 
 같은 리프레시 토큰으로 두 요청이 동시에 들어오면 "조회 후 폐기" 방식은 둘 다 통과시킵니다(TOCTOU). `WHERE revoked_at IS NULL` 조건부 UPDATE 하나로 소비를 원자화해, 정확히 한 요청만 1행을 갱신하고 나머지는 0행을 받아 재사용 탐지로 흘러갑니다. 이 동작은 `TokenServiceConcurrencyTest`로 검증합니다.
 
-family·사용자 단위 폐기(재사용 탐지, 로그아웃, 회원 탈퇴)도 조회한 뒤 엔티티별로 바꾸지 않고 조건부 UPDATE 한 번으로 합니다(`revokeFamilyIfActive`, `revokeFamilyOfUserIfActive`, `revokeAllOfUserIfActive`). UPDATE 는 트랜잭션의 읽기 스냅샷이 아니라 최신 커밋 기준으로 행을 고르므로(MySQL InnoDB 의 기본 격리 수준 REPEATABLE READ 에서도), 같은 family 에 다른 트랜잭션이 막 커밋한 토큰도 함께 폐기됩니다. 폐기한 토큰의 Redis 캐시 항목은 지우지 않고 TTL 에 맡깁니다(캐시는 판정에 쓰지 않고, 지울 목록을 다시 조회하면 같은 스냅샷 문제가 생깁니다). 로그아웃에서 제출된 토큰 자신의 항목은 지웁니다.
+family·사용자 단위 폐기(재사용 탐지, 로그아웃, 회원 탈퇴)도 조회한 뒤 엔티티별로 바꾸지 않고 조건부 UPDATE 한 번으로 합니다(`revokeFamilyIfActive`, `revokeFamilyOfUserIfActive`, `revokeAllOfUserIfActive`). UPDATE 는 트랜잭션의 읽기 스냅샷이 아니라 최신 커밋 기준으로 행을 고르므로(MySQL InnoDB 의 기본 격리 수준 REPEATABLE READ 에서도), 같은 family 에 다른 트랜잭션이 막 커밋한 토큰도 함께 폐기됩니다.
 
 회전이 실패로 끝나는 경로(재사용·동시 회전 패배·비활성 사용자는 family 폐기, 만료는 그 토큰 폐기)는 폐기한 뒤 401 예외를 던집니다. 이 폐기가 오류 응답과 함께 확정되도록 `refresh()`는 두 예외(`InvalidRefreshTokenException`, `ExpiredRefreshTokenException`)로 롤백하지 않습니다(`noRollbackFor`). 새 토큰 발급은 성공 경로에서만 하므로 예외 경로에서 확정되는 변경은 폐기뿐이고, 그 밖의 예외는 그대로 롤백합니다. `TokenServiceRevocationIntegrationTest`가 실제 트랜잭션으로 확인합니다.
 

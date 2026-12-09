@@ -89,7 +89,7 @@ services:
   redis:
     image: redis:8.6.3-alpine
     container_name: movie-redis
-    # 캐시 전용 Redis. 저장하는 값은 모두 다시 만들 수 있다(Spring 캐시, 리프레시 토큰 조회 캐시 — 원본은 MySQL).
+    # 캐시 전용 Redis. 저장하는 값은 모두 다시 만들 수 있다(Spring 캐시 — 원본은 외부 API·MySQL).
     # 그래서 디스크 영속성(RDB·AOF)을 끄고, 메모리가 차면 오래 안 쓴 키부터 지운다(allkeys-lru).
     # noeviction 은 쓰지 않는다: 쓰기가 실패하면 오류를 건너뛰지 않는 캐시를 쓰는 SSR 화면이 500 이 된다.
     # 설정 파일 경로에 기대지 않도록 여기서 인자로 준다.
