@@ -32,30 +32,34 @@ api/        openapi.yaml
 | 저장소 구조 | `backend/` + `frontend/` + `api/` 모노레포. 백엔드 이동은 PR #15 | 결정 |
 | SPA 정적 파일 위치 | nginx 이미지에 포함. Spring jar에 넣지 않고, 별도 Node 서버도 두지 않음 | 결정 |
 | 디자인 방향 | "영사실"([design-direction.md](design-direction.md)) | 결정 |
-| 리프레시 쿠키 Path | `/auth`에서 `/api/auth`로 변경. 기존 로그인 사용자는 배포 후 한 번 다시 로그인 (auth-design Q2) | 결정 |
+| 리프레시 쿠키 Path | `/auth`에서 `/api/auth`로 변경. 기존 로그인 사용자는 배포 후 한 번 다시 로그인, 이전 경로 브리지 없음 (auth-design Q2) | 결정, 인증 1단계에서 구현 |
+| 인증 API 경로 | `GET /api/me`, `GET /api/auth/csrf`, `POST /api/auth/login`, `POST /api/auth/signup`, `POST /api/auth/refresh`, `POST /api/auth/logout`로 통일 | 결정, 인증 1단계에서 구현 |
+| 현재 사용자 (Q4) | `GET /api/me`는 DB를 조회해 최신 닉네임 등을 준다. 닉네임 변경 때 토큰을 다시 발급하지 않는다 | 결정, 인증 1단계에서 구현 |
+| CSRF 부트스트랩 (Q6) | 전용 `GET /api/auth/csrf`(비로그인도 204, `XSRF-TOKEN` 쿠키 발급). CSRF 설정은 `csrf.spa()` | 결정, 인증 1단계에서 구현 |
+| 인증 오류 본문 | 다른 API와 같은 RFC 9457 `Problem` + `code`. 코드 값은 기존 규칙대로 대문자 snake_case(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_WITHDRAWN`, `VALIDATION_FAILED`, `USERNAME_TAKEN`, `REFRESH_INVALID`, `REFRESH_EXPIRED`, `UNAUTHENTICATED`, `FORBIDDEN`, `CSRF_INVALID`) | 결정, 인증 1단계에서 구현 |
+| refresh grace window (Q1) | 넣지 않음. 동시 회전은 클라이언트 single-flight로 막는다 | 결정 |
+| `ACCESS_TOKEN` Path (Q5) | `/` 유지. 서버 렌더링 화면이 아직 읽는다 | 결정 |
+| `AUTH_HINT` 쿠키 (Q8) | 넣지 않음 | 결정 |
+| OAuth2 리다이렉트 대상 | 설정(`app.auth.oauth2-redirect.*`)의 고정 경로. 기본값은 현재 동작, 로그인 화면을 SPA로 옮길 때 설정만 바꾼다 | 인증 1단계에서 구현 |
 | 코드 생성·린트 도구 | openapi-generator(`spring`, `interfaceOnly`), orval, Redocly CLI | 제안. 시험 생성 후 확정 |
 
 ## 열린 질문
 
-인증([auth-design.md](auth-design.md) 10장):
+인증([auth-design.md](auth-design.md) 10장). Q1·Q2·Q4·Q5·Q6·Q8은 위 결정 표로 옮겼습니다.
 
-- Q1 서버 측 refresh grace window를 1차 범위에 넣을지 (권장: 넣지 않음)
 - Q3 로그인 실패 응답 정책은 별도로 수정할 예정이라 이 설계 범위에서 뺍니다
-- Q4 `/api/me`를 DB 조회로 할지, 닉네임 변경 시 액세스 토큰을 재발급할지
-- Q5 `ACCESS_TOKEN` Path를 `/api`로 좁힐지
-- Q6 CSRF 쿠키 부트스트랩을 `/api/me`로 할지, 전용 `GET /api/auth/csrf`를 둘지
 - Q7 로컬 OAuth2 개발을 Vite 프록시(5173)로 할지, 8080 직접 접속으로 할지
-- Q8 `AUTH_HINT` 쿠키 도입 여부
-- Q9 nginx 레이트리밋 수치(refresh, oauth zone)
+- Q9 nginx 레이트리밋 수치. 1단계는 `/api/auth/refresh`에 30r/m(burst 10)을 두고 로그인·회원가입 API는 기존 `auth_post` 존(5r/m)에 묶었습니다. 운영 지표를 보고 조정합니다. OAuth2 시작·콜백 전용 존은 아직 없습니다
+- 인증 2단계(로그인 화면 SPA 전환): 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면 제거, `app.auth.oauth2-redirect.*`를 SPA 라우트(예: `/auth/callback`)로 변경, nginx가 `/auth/*`를 SPA로 서빙, SPA의 CSRF 래퍼와 silent refresh single-flight
 
 API([api-inventory.md](api-inventory.md) 5장):
 
 - booking-links에서 제목을 얻는 방식, 헤더 자동완성의 장애 처리(503 또는 빈 결과), home 섹션 분리 여부, 일시 직렬화(`LocalDateTime`, `OffsetDateTime`, `YearMonth`), rating 0.5 단위 강제 여부
-- 두 문서의 표기를 스펙 작성 때 하나로 맞춰야 합니다: 현재 사용자 경로(`/api/auth/me`, `/api/me`), refresh 경로(`/api/auth/token/refresh`, `/api/auth/refresh`), 관리자 경로(`/api/admin/users`, `/api/admin/members`), 오류 본문(RFC 9457 `Problem`, `ApiErrorResponse` + `code`)과 오류 코드 대소문자
+- 두 문서의 표기를 스펙 작성 때 하나로 맞춰야 합니다: 관리자 경로(`/api/admin/users`, `/api/admin/members`). 현재 사용자·refresh 경로와 오류 본문·코드 대소문자는 위 결정 표대로 맞췄습니다(설계 문서 본문은 작성 당시 표기 그대로입니다)
 
 그 밖의 "확인 필요":
 
 - 도구: `cleanupOutput` 옵션과 `requestMappingMode=api_interface` 조합, OpenAPI 3.0.3과 3.1 중 선택, `openapi-request-validator-mockmvc`의 Boot 4 호환성
-- 인증: CSP에 넣을 실제 origin, `navigator.locks` 지원 범위, CSRF 실패에 커스텀 `AccessDeniedHandler`가 쓰이는지(7.0.4 통합 테스트로 고정)
+- 인증: CSP에 넣을 실제 origin, `navigator.locks` 지원 범위. CSRF 실패에 커스텀 `AccessDeniedHandler`가 쓰이는지는 `AuthApiIntegrationTest`로 고정했습니다(7.0.4에서 `accessDeniedHandler(...)`로 등록하면 쓰입니다)
 - 디자인: 서체(Hahmlet, MaruBuri)와 UI 패키지의 라이선스, `color-mix()`·OKLCH·View Transitions 브라우저 지원, TMDB 이미지 CORS 헤더
 - 외부 패키지는 설치 전에 공식 배포처, 최신 버전, 라이선스를 다시 확인합니다
