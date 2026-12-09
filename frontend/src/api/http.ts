@@ -32,7 +32,8 @@ export function problemCode(error: unknown): string | undefined {
 
 // ── CSRF ────────────────────────────────────────────────────────────────
 // 서버는 csrf.spa() 다. CSRF 쿠키(HttpOnly 아님) 값을 그대로 X-XSRF-TOKEN 헤더에 넣는다(평문 비교).
-// 쿠키 이름은 운영(Secure 쿠키)이 __Host-XSRF-TOKEN, 로컬 http 가 XSRF-TOKEN 이다. 둘 다 있으면 __Host- 를 쓴다.
+// 쿠키 이름은 두 단계로 바꾼다(docs/auth.md 3장). 지금 서버는 XSRF-TOKEN 이고, 다음 릴리스부터 운영은 __Host-XSRF-TOKEN 이다.
+// 그래서 __Host-XSRF-TOKEN 을 먼저, 없으면 XSRF-TOKEN 을 읽는다.
 
 export const CSRF_COOKIE_SECURE = '__Host-XSRF-TOKEN';
 export const CSRF_COOKIE = 'XSRF-TOKEN';

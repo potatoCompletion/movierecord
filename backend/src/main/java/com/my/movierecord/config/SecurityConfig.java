@@ -5,7 +5,6 @@ import com.my.movierecord.auth.handler.OAuth2LoginSuccessHandler;
 import com.my.movierecord.auth.security.ApiAccessDeniedHandler;
 import com.my.movierecord.auth.security.CookieOAuth2AuthorizationRequestRepository;
 import com.my.movierecord.auth.security.CookieUtil;
-import com.my.movierecord.auth.security.HostPrefixedCsrfTokenRepository;
 import com.my.movierecord.auth.security.JwtAuthenticationFilter;
 import com.my.movierecord.auth.security.JwtProvider;
 import com.my.movierecord.auth.security.RestAuthenticationEntryPoint;
@@ -25,6 +24,7 @@ import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequ
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import tools.jackson.databind.ObjectMapper;
@@ -33,8 +33,8 @@ import tools.jackson.databind.ObjectMapper;
  * 토큰(JWT 액세스 + 서버 보관 리프레시) 기반 stateless 보안 설정.
  *
  * <p>세션을 생성하지 않고({@link SessionCreationPolicy#STATELESS}), {@link JwtAuthenticationFilter}가
- * 매 요청 {@code ACCESS_TOKEN} 쿠키를 검증해 인증을 재구성한다. CSRF 는 {@code csrf.spa()}로 세션 비의존 쿠키 저장소를 쓴다
- * (운영은 {@code __Host-XSRF-TOKEN}, 로컬 http 는 {@code XSRF-TOKEN} 쿠키, {@link HostPrefixedCsrfTokenRepository}). SPA 는 쿠키 값을 그대로 {@code X-XSRF-TOKEN} 헤더로,
+ * 매 요청 {@code ACCESS_TOKEN} 쿠키를 검증해 인증을 재구성한다. CSRF 는 {@code csrf.spa()}로 세션 비의존
+ * {@link CookieCsrfTokenRepository}({@code XSRF-TOKEN} 쿠키)를 쓴다. SPA 는 쿠키 값을 그대로 {@code X-XSRF-TOKEN} 헤더로,
  * 서버 렌더링 폼은 지금처럼 {@code _csrf} 숨은 필드(XOR 마스킹 값)로 보낸다. 두 방식 모두 통과한다.
  *
  * <p>{@code /api/**}의 미인증·접근 거부·CSRF 실패는 {@code Problem} JSON(401/403)이고, 서버 렌더링 경로는 지금처럼
@@ -90,8 +90,7 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            AuthorizationRequestRepository<OAuth2AuthorizationRequest> authorizationRequestRepository,
-            @Value("${app.cookie.secure:false}") boolean cookieSecure)
+            AuthorizationRequestRepository<OAuth2AuthorizationRequest> authorizationRequestRepository)
             throws Exception {
         RestAuthenticationEntryPoint entryPoint = new RestAuthenticationEntryPoint(objectMapper, API_REQUESTS);
         ApiAccessDeniedHandler accessDeniedHandler = new ApiAccessDeniedHandler(objectMapper, API_REQUESTS);
@@ -136,9 +135,6 @@ public class SecurityConfig {
                         // = CookieCsrfTokenRepository.withHttpOnlyFalse() + SPA 용 요청 핸들러. 핸들러는 헤더 값은 원문 그대로,
                         // 폼 파라미터(_csrf)는 XOR 마스킹 값으로 비교하고, 토큰을 매 요청 불러와 쿠키가 없으면 새로 설정한다.
                         .spa()
-                        // spa() 가 정한 저장소를 바꾼다(호출 순서 중요). Secure 쿠키를 쓰는 환경(운영)은 쿠키 이름을
-                        // __Host-XSRF-TOKEN 으로, 로컬 http 는 기존 XSRF-TOKEN 그대로. 나머지 동작은 spa() 의 저장소와 같다.
-                        .csrfTokenRepository(HostPrefixedCsrfTokenRepository.forCookieSecure(cookieSecure))
                         // 기본 CsrfAuthenticationStrategy 는 "인증 시" 기존 XSRF-TOKEN 쿠키를 삭제하고
                         // 새 토큰은 지연 생성으로 남긴다. 그런데 sessionCreationPolicy 를 지정하면
                         // SessionManagementFilter 가 등록되어, JWT 필터가 인증을 채운 매 요청마다 이 전략이

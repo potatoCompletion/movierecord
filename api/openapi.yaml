@@ -12,8 +12,7 @@ info:
     로그인·토큰 회전 응답의 `Set-Cookie`로 받고, 브라우저가 알아서 보낸다. 같은 오리진이라 CORS 설정은 없다.
 
     상태를 바꾸는 요청(POST·PUT·PATCH·DELETE)은 CSRF 토큰이 필요하다. `GET /api/auth/csrf`(또는 어떤 응답이든)가 내려 주는
-    CSRF 쿠키(HttpOnly 아님)의 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣는다. 없거나 틀리면 403 `CSRF_INVALID`이다.
-    쿠키 이름은 운영(Secure 쿠키)에서 `__Host-XSRF-TOKEN`, 로컬 http 에서 `XSRF-TOKEN`이다.
+    `XSRF-TOKEN` 쿠키(HttpOnly 아님)의 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣는다. 없거나 틀리면 403 `CSRF_INVALID`이다.
     로그인 CSRF를 막기 위해 로그인·회원가입·토큰 회전·로그아웃도 예외가 아니다.
 
     `Accept` 헤더는 보내지 않거나(`*/*`) `application/json, application/problem+json`을 보낸다. 성공 응답에 본문이 없는
@@ -33,12 +32,12 @@ paths:
       operationId: getCsrfToken
       summary: CSRF 토큰 쿠키 발급
       description: |
-        CSRF 쿠키가 없으면 새로 발급한다(이미 있으면 그대로 둔다). 로그인하지 않아도 호출할 수 있다.
+        `XSRF-TOKEN` 쿠키가 없으면 새로 발급한다(이미 있으면 그대로 둔다). 로그인하지 않아도 호출할 수 있다.
         SPA는 시작할 때, 또는 상태를 바꾸는 요청 전에 쿠키가 없으면 한 번 호출한다.
       security: []
       responses:
         '204':
-          description: 성공. 쿠키가 없던 경우 CSRF 쿠키를 설정한다
+          description: 성공. 쿠키가 없던 경우 `XSRF-TOKEN` 쿠키를 설정한다
           headers:
             Set-Cookie:
               $ref: '#/components/headers/SetCsrfCookie'
@@ -271,8 +270,7 @@ components:
       in: header
       name: X-XSRF-TOKEN
       description: |
-        CSRF 토큰. CSRF 쿠키(운영 `__Host-XSRF-TOKEN`, 로컬 http `XSRF-TOKEN`) 값을 그대로(디코딩만 해서) 넣는다.
-        쿠키는 `GET /api/auth/csrf`로 받을 수 있다.
+        CSRF 토큰. `XSRF-TOKEN` 쿠키 값을 그대로(디코딩만 해서) 넣는다. 쿠키는 `GET /api/auth/csrf`로 받을 수 있다.
         로그인 여부와 관계없이 상태를 바꾸는 모든 요청에 필요하다
   parameters:
     RefreshTokenCookie:
@@ -289,10 +287,7 @@ components:
       schema:
         type: string
     SetCsrfCookie:
-      description: |
-        운영은 `__Host-XSRF-TOKEN`(Secure, Path=/, Domain 없음), 로컬 http 는 `XSRF-TOKEN`(Path=/). 둘 다 HttpOnly 아님.
-        쿠키가 이미 있으면 보내지 않는다. 운영에서 예전 이름(`XSRF-TOKEN`) 쿠키만 실려 오면 그 값을 새 이름으로 옮기고
-        예전 쿠키를 지운다(전환 중)
+      description: '`XSRF-TOKEN`(Path=/, HttpOnly 아님). 쿠키가 이미 있으면 보내지 않는다'
       schema:
         type: string
   responses:
