@@ -1,8 +1,15 @@
-// 헤더 로그아웃 버튼: 리프레시 토큰을 서버에서 폐기하려면 POST /api/auth/logout 을 불러야 한다.
+// 로그아웃 버튼(헤더, 마이페이지 사이드 메뉴): 리프레시 토큰을 서버에서 폐기하려면 POST /api/auth/logout 을 불러야 한다.
 // 리프레시 쿠키는 Path=/api/auth 라 폼 대상인 POST /auth/logout 으로는 전송되지 않기 때문이다.
-// 폼의 _csrf 숨은 필드를 그대로 보내므로 CSRF 검사도 폼 제출과 같다. API 호출이 네트워크 오류로 실패하면
-// 원래 폼 제출(쿠키 삭제 후 홈으로 이동)로 넘어간다.
+// 폼의 _csrf 숨은 필드를 그대로 보내므로 CSRF 검사도 폼 제출과 같다.
+//
+// API 가 성공(2xx)하면 홈으로 간다. 네트워크 오류이거나 2xx 가 아니면(CSRF 403, 레이트리밋 429, 5xx 등) 원래 폼 제출
+// (POST /auth/logout: 인증 쿠키 3개를 지우고 홈으로)로 넘어가 적어도 브라우저의 로그인 상태는 끝낸다.
+// form.submit() 은 submit 이벤트를 다시 발생시키지 않으므로 이 핸들러가 다시 불리지 않는다(루프 없음).
 (function () {
+    function fallback(form) {
+        form.submit();
+    }
+
     document.querySelectorAll('form[data-api-logout]').forEach(form => {
         form.addEventListener('submit', event => {
             event.preventDefault();
@@ -11,8 +18,14 @@
                 body: new URLSearchParams(new FormData(form)),
                 credentials: 'same-origin'
             })
-                .then(() => window.location.assign('/'))
-                .catch(() => form.submit());
+                .then(response => {
+                    if (response.ok) {
+                        window.location.assign('/');
+                    } else {
+                        fallback(form);
+                    }
+                })
+                .catch(() => fallback(form));
         });
     });
 })();

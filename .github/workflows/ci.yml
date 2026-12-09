@@ -114,6 +114,20 @@ jobs:
       - name: Test plan-images.sh
         run: bash scripts/ci/plan-images.test.sh
 
+  # 서버 렌더링 화면의 정적 JS(backend/src/main/resources/static/js) 단위 테스트. Node 내장 테스트 러너만 쓴다(npm 설치 없음).
+  backend-js:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: node --test
+        run: node --test backend/src/test/js/*.test.mjs
+
   # OpenAPI 스펙 린트. build 잡과 독립적으로 돈다(설정: 저장소 루트 redocly.yaml).
   spec-lint:
     runs-on: ubuntu-latest
