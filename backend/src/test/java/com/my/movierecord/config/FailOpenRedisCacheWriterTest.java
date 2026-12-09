@@ -2,8 +2,16 @@ package com.my.movierecord.config;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.QueryTimeoutException;
@@ -115,5 +123,107 @@ class FailOpenRedisCacheWriterTest {
 
         verify(delegate, times(2)).get(OTHER, KEY);
         verify(delegate).put(FAIL_OPEN, KEY, VALUE, TTL);
+    }
+
+    @Test
+    void cooldown_이_끝나면_동시에_들어온_요청_중_하나만_Redis_를_써_보고_나머지는_계속_건너뛴다() throws Exception {
+        willThrow(new QueryTimeoutException("timeout")).given(delegate).put(FAIL_OPEN, KEY, VALUE, TTL);
+        assertThatThrownBy(() -> writer.put(FAIL_OPEN, KEY, VALUE, TTL)).isInstanceOf(QueryTimeoutException.class);
+        now.addAndGet(COOLDOWN.toNanos());
+
+        // 써 보는 호출은 Redis 응답을 기다리는 중이다.
+        CountDownLatch probeStarted = new CountDownLatch(1);
+        CountDownLatch releaseProbe = new CountDownLatch(1);
+        given(delegate.get(FAIL_OPEN, KEY)).willAnswer(invocation -> {
+            probeStarted.countDown();
+            releaseProbe.await(5, TimeUnit.SECONDS);
+            return VALUE;
+        });
+
+        int requests = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(requests);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<byte[]>> results = new ArrayList<>();
+            for (int i = 0; i < requests; i++) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    return writer.get(FAIL_OPEN, KEY);
+                }));
+            }
+            start.countDown();
+            assertThat(probeStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+            // 써 보는 호출 하나를 뺀 나머지는 Redis 를 기다리지 않고 미스로 끝난다.
+            List<Future<byte[]>> finished = waitUntilDone(results, requests - 1);
+            assertThat(finished).hasSize(requests - 1).allSatisfy(f -> assertThat(f.get()).isNull());
+            verify(delegate, times(1)).get(FAIL_OPEN, KEY);
+
+            releaseProbe.countDown();
+            for (Future<byte[]> result : results) {
+                result.get(5, TimeUnit.SECONDS);
+            }
+        } finally {
+            releaseProbe.countDown();
+            pool.shutdownNow();
+        }
+
+        // 써 본 호출이 성공했으므로 평소대로 돌아간다.
+        assertThat(writer.get(FAIL_OPEN, KEY)).isEqualTo(VALUE);
+        verify(delegate, times(2)).get(FAIL_OPEN, KEY);
+    }
+
+    @Test
+    void 써_본_호출이_실패하면_cooldown_을_다시_시작한다() {
+        willThrow(new QueryTimeoutException("timeout")).given(delegate).get(FAIL_OPEN, KEY);
+        assertThatThrownBy(() -> writer.get(FAIL_OPEN, KEY)).isInstanceOf(QueryTimeoutException.class);
+        now.addAndGet(COOLDOWN.toNanos());
+
+        assertThatThrownBy(() -> writer.get(FAIL_OPEN, KEY)).isInstanceOf(QueryTimeoutException.class);
+        now.addAndGet(COOLDOWN.toNanos() - 1);
+
+        assertThat(writer.get(FAIL_OPEN, KEY)).isNull();
+        verify(delegate, times(2)).get(FAIL_OPEN, KEY);
+    }
+
+    @Test
+    void valueLoader_의_예외는_cooldown_을_시작하지_않는다() {
+        given(delegate.get(eq(FAIL_OPEN), eq(KEY), any(), eq(TTL), eq(false)))
+                .willAnswer(invocation -> invocation.<Supplier<byte[]>>getArgument(2).get());
+        IllegalStateException loaderFailure = new IllegalStateException("TMDB down");
+
+        assertThatThrownBy(() -> writer.get(FAIL_OPEN, KEY, () -> {
+            throw loaderFailure;
+        }, TTL, false)).isSameAs(loaderFailure);
+
+        given(delegate.get(FAIL_OPEN, KEY)).willReturn(VALUE);
+        assertThat(writer.get(FAIL_OPEN, KEY)).isEqualTo(VALUE);
+    }
+
+    @Test
+    void valueLoader_오버로드에서도_Redis_오류는_cooldown_을_시작한다() {
+        willThrow(new QueryTimeoutException("timeout"))
+                .given(delegate).get(eq(FAIL_OPEN), eq(KEY), any(), eq(TTL), eq(false));
+
+        assertThatThrownBy(() -> writer.get(FAIL_OPEN, KEY, () -> VALUE, TTL, false))
+                .isInstanceOf(QueryTimeoutException.class);
+
+        assertThat(writer.get(FAIL_OPEN, KEY)).isNull();
+        verify(delegate, never()).get(FAIL_OPEN, KEY);
+    }
+
+    /** 완료된 Future 가 {@code expected} 개가 될 때까지 기다린다(최대 5초). */
+    private static List<Future<byte[]>> waitUntilDone(List<Future<byte[]>> futures, int expected)
+            throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        List<Future<byte[]>> done = List.of();
+        while (System.nanoTime() < deadline) {
+            done = futures.stream().filter(Future::isDone).toList();
+            if (done.size() >= expected) {
+                return done;
+            }
+            Thread.sleep(10);
+        }
+        return done;
     }
 }
