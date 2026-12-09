@@ -651,6 +651,116 @@ describe('로그아웃과 토큰 회전의 순서', () => {
     }
   });
 
+  it('되살린 회전은 회전 시각을 남기지 않는다(다른 탭이 새 쿠키로 착각하지 않게)', async () => {
+    setCookie('tok');
+    let releaseRefresh: (() => void) | undefined;
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    const { calls } = stubFetch(async (url) => {
+      if (url === '/api/auth/refresh') {
+        await refreshGate;
+        return noContent();
+      }
+      if (url === '/api/auth/logout') return noContent();
+      return problem(401, 'UNAUTHENTICATED');
+    });
+
+    const request = customFetch('/api/a').catch((e: unknown) => e);
+    await vi.waitFor(() => {
+      expect(refreshCalls(calls)).toBe(1);
+    });
+    localStorage.setItem('auth:logoutAt', String(Date.now()));
+    releaseRefresh?.();
+
+    expect(((await request) as ApiError).status).toBe(401);
+    expect(localStorage.getItem('auth:lastRefreshAt')).toBeNull();
+  });
+
+  it('미래 시각의 로그아웃 기록(기기 시계가 앞서 있던 때)이 남아 있어도 새 회전은 로그아웃하지 않는다', async () => {
+    setCookie('tok');
+    localStorage.setItem('auth:logoutAt', String(Date.now() + 60 * 60 * 1000));
+    let rotated = false;
+    const { calls } = stubFetch((url) => {
+      if (url === '/api/auth/refresh') {
+        rotated = true;
+        return noContent();
+      }
+      return rotated ? json({ ok: true }) : problem(401, 'UNAUTHENTICATED');
+    });
+
+    await expect(customFetch('/api/a')).resolves.toEqual({ ok: true });
+    expect(logoutCalls(calls)).toBe(0);
+  });
+
+  it('회전 상한(120초)보다 오래된 로그아웃 기록은 무시한다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    setCookie('tok');
+    let releaseRefresh: (() => void) | undefined;
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    let rotated = false;
+    const { calls } = stubFetch(async (url) => {
+      if (url === '/api/auth/refresh') {
+        await refreshGate;
+        rotated = true;
+        return noContent();
+      }
+      return rotated ? json({ ok: true }) : problem(401, 'UNAUTHENTICATED');
+    });
+
+    const request = customFetch('/api/a');
+    await vi.waitFor(() => {
+      expect(refreshCalls(calls)).toBe(1);
+    });
+    // 회전을 시작한 뒤의 기록이지만, 회전이 끝날 때는 이미 상한보다 오래됐다(시계가 크게 바뀐 경우).
+    localStorage.setItem('auth:logoutAt', String(Date.now() + 1));
+    vi.setSystemTime(Date.now() + 200_000);
+    releaseRefresh?.();
+
+    await expect(request).resolves.toEqual({ ok: true });
+    expect(logoutCalls(calls)).toBe(0);
+  });
+
+  it('로그인에 성공하면 로그아웃 기록을 지운다', async () => {
+    localStorage.setItem('auth:logoutAt', String(Date.now()));
+    setCookie('tok');
+    stubFetch(() => json({ id: 1 }));
+
+    await customFetch('/api/auth/login', { method: 'POST' });
+
+    expect(localStorage.getItem('auth:logoutAt')).toBeNull();
+  });
+
+  it('로그아웃 요청은 상한(30초)에서 끊고 실패로 낸다(대체 경로도)', async () => {
+    const restore = withoutNativeTimeout();
+    vi.useFakeTimers();
+    try {
+      setCookie('tok');
+      stubFetch(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => {
+              reject(init.signal?.reason as Error);
+            });
+          }),
+      );
+
+      const logout = customFetch('/api/auth/logout', { method: 'POST' }).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(30_000);
+      const error = (await logout) as ApiError;
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(0);
+
+      const fallback = logoutViaServerFallback();
+      await vi.advanceTimersByTimeAsync(30_000);
+      await expect(fallback).resolves.toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
   it('다른 탭이 로그아웃한 뒤에 끝난 회전도 로그아웃을 한 번 더 보낸다', async () => {
     setCookie('tok');
     let releaseRefresh: (() => void) | undefined;
@@ -670,7 +780,7 @@ describe('로그아웃과 토큰 회전의 순서', () => {
     await vi.waitFor(() => {
       expect(refreshCalls(calls)).toBe(1);
     });
-    localStorage.setItem('auth:logoutAt', String(Date.now() + 1));
+    localStorage.setItem('auth:logoutAt', String(Date.now()));
     releaseRefresh?.();
 
     expect(((await request) as ApiError).status).toBe(401);

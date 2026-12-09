@@ -41,13 +41,14 @@ export const CSRF_HEADER = 'X-XSRF-TOKEN';
 const CSRF_URL = '/api/auth/csrf';
 const REFRESH_URL = '/api/auth/refresh';
 const LOGOUT_URL = '/api/auth/logout';
+const LOGIN_URL = '/api/auth/login';
 const FALLBACK_LOGOUT_URL = '/auth/logout';
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /**
  * 401 을 받아도 토큰 회전을 시도하지 않는 경로. 회전 자체, 로그인 전에 부르는 요청, 로그아웃이다(무한 루프 방지).
  */
-const NO_REFRESH_PATHS = new Set([CSRF_URL, REFRESH_URL, '/api/auth/login', '/api/auth/signup', LOGOUT_URL]);
+const NO_REFRESH_PATHS = new Set([CSRF_URL, REFRESH_URL, LOGIN_URL, '/api/auth/signup', LOGOUT_URL]);
 
 function readCookie(cookieName: string): string | null {
   for (const part of document.cookie.split(';')) {
@@ -177,6 +178,13 @@ const REFRESH_ABORT_MS = 120_000;
 const REFRESH_LOCK_WAIT_MS = 15_000;
 /** 로그아웃이 진행 중인 회전·락을 기다리는 한도. 넘으면 기다리지 않고 보낸다(늦게 끝난 회전은 로그아웃을 다시 보낸다). */
 const LOGOUT_WAIT_MS = 5_000;
+/** 로그아웃 요청 한 번의 상한. 넘으면 실패로 보고 호출한 쪽의 실패 처리(대체 경로 등)로 넘긴다. */
+const LOGOUT_REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * 로그아웃 기록을 회전 판단에 쓰는 기간. 회전은 REFRESH_ABORT_MS 안에 끝나므로 그보다 오래된 기록은 지난 로그아웃이다.
+ * 기기 시계가 바뀐 뒤 남은 기록이 이후 회전마다 로그아웃을 다시 보내지 않게 한다.
+ */
+const LOGOUT_RECORD_TTL_MS = REFRESH_ABORT_MS + 30_000;
 
 type RefreshOutcome =
   /** 회전에 성공했거나, 이 요청을 보낸 뒤 다른 요청·탭이 이미 회전했다. 원 요청을 한 번 다시 보낸다. */
@@ -224,9 +232,25 @@ function recordLogoutRequested(): void {
   }
 }
 
-/** 이 탭이나 다른 탭이 since 이후에 로그아웃을 보냈는지. */
+/**
+ * 이 탭이나 다른 탭이 since 이후에 로그아웃을 보냈는지. 지금보다 뒤의 기록(시계가 앞서 있던 때)과 LOGOUT_RECORD_TTL_MS 보다
+ * 오래된 기록은 보지 않는다.
+ */
 function logoutRequestedSince(since: number): boolean {
-  return Math.max(sharedLogoutAt(), logoutRequestedAt) >= since;
+  const now = Date.now();
+  return [sharedLogoutAt(), logoutRequestedAt].some(
+    (at) => at > 0 && at >= since && at <= now && now - at <= LOGOUT_RECORD_TTL_MS,
+  );
+}
+
+/** 로그인에 성공하면 지난 로그아웃 기록을 지운다. */
+function clearLogoutRecord(): void {
+  logoutRequestedAt = 0;
+  try {
+    localStorage.removeItem(LOGOUT_AT_KEY);
+  } catch {
+    // 저장소를 쓸 수 없는 환경.
+  }
 }
 
 function sharedLogoutAt(): number {
@@ -278,8 +302,9 @@ async function rotateTokens(): Promise<RefreshOutcome> {
       return { kind: 'failed', error: toApiError(error) };
     }
     if (response.ok) {
-      recordRefresh();
+      // 로그아웃 뒤에 끝난 회전은 "회전했다"고 남기지 않는다(다른 탭이 되살아난 쿠키로 다시 보내지 않게).
       if (logoutRequestedSince(startedAt)) return await endSessionRevivedByRefresh();
+      recordRefresh();
       return { kind: 'refreshed' };
     }
     if (response.status === 401) return { kind: 'expired' };
@@ -294,12 +319,35 @@ async function rotateTokens(): Promise<RefreshOutcome> {
  * 보내 지우고, 비로그인으로 끝낸다. 회전 락 안이라 락을 다시 잡지 않고 바로 보낸다.
  */
 async function endSessionRevivedByRefresh(): Promise<RefreshOutcome> {
+  const limit = timeoutSignal(LOGOUT_REQUEST_TIMEOUT_MS);
   try {
-    await sendWithCsrfRetry(LOGOUT_URL, { method: 'POST' });
+    await sendWithCsrfRetry(LOGOUT_URL, { method: 'POST', signal: limit.signal });
   } catch {
     // 이것도 실패하면 더 할 수 있는 일이 없다. 서버 쪽 리프레시 토큰은 첫 로그아웃이 이미 폐기했다.
+  } finally {
+    limit.clear();
   }
   return { kind: 'expired' };
+}
+
+/** 두 signal 중 하나라도 끊기면 끊기는 signal. */
+function eitherSignal(first: AbortSignal | null | undefined, second: AbortSignal): AbortSignal {
+  if (!first) return second;
+  const controller = new AbortController();
+  for (const signal of [first, second]) {
+    if (signal.aborted) {
+      controller.abort(signal.reason);
+      break;
+    }
+    signal.addEventListener(
+      'abort',
+      () => {
+        controller.abort(signal.reason);
+      },
+      { once: true },
+    );
+  }
+  return controller.signal;
 }
 
 /**
@@ -307,11 +355,17 @@ async function endSessionRevivedByRefresh(): Promise<RefreshOutcome> {
  * 기다린 뒤 락 안에서 보낸다. 시간 안에 못 잡거나 Web Locks 가 없으면 그대로 보낸다. 그 경우 로그아웃보다 늦게 끝난 회전은
  * rotateTokens 가 로그아웃을 다시 보낸다(보낸 시각을 남겨 두는 이유).
  */
-async function sendLogout(sendRequest: () => Promise<Response>): Promise<Response> {
+async function sendLogout(sendRequest: (signal: AbortSignal) => Promise<Response>): Promise<Response> {
   // 보내기 직전 시각을 남긴다. 기다리는 동안 끝난 회전은 로그아웃보다 먼저 끝난 것이다.
-  const send = () => {
+  // 요청 한 번에 상한을 둔다(끊기면 실패로 낸다).
+  const send = async () => {
     recordLogoutRequested();
-    return sendRequest();
+    const limit = timeoutSignal(LOGOUT_REQUEST_TIMEOUT_MS);
+    try {
+      return await sendRequest(limit.signal);
+    } finally {
+      limit.clear();
+    }
   };
   const wait = timeoutSignal(LOGOUT_WAIT_MS);
   try {
@@ -500,8 +554,8 @@ async function sendWithCsrfRetry(url: string, options?: RequestInit): Promise<Re
  */
 export async function logoutViaServerFallback(): Promise<boolean> {
   try {
-    const response = await sendLogout(() =>
-      sendWithCsrfRetry(FALLBACK_LOGOUT_URL, { method: 'POST', redirect: 'manual' }),
+    const response = await sendLogout((signal) =>
+      sendWithCsrfRetry(FALLBACK_LOGOUT_URL, { method: 'POST', redirect: 'manual', signal }),
     );
     return response.type === 'opaqueredirect' || response.ok || (response.status >= 300 && response.status < 400);
   } catch {
@@ -521,7 +575,7 @@ export async function customFetch<T>(url: string, options?: RequestInit): Promis
   const sent = markSent();
   const isLogout = pathOf(url) === LOGOUT_URL && methodOf(options) === 'POST' && isSameOrigin(url);
   let response = isLogout
-    ? await sendLogout(() => sendWithCsrfRetry(url, options))
+    ? await sendLogout((signal) => sendWithCsrfRetry(url, { ...options, signal: eitherSignal(options?.signal, signal) }))
     : await sendWithCsrfRetry(url, options);
 
   if (response.status === 401 && !NO_REFRESH_PATHS.has(pathOf(url))) {
@@ -536,6 +590,7 @@ export async function customFetch<T>(url: string, options?: RequestInit): Promis
   }
 
   if (!response.ok) throw await errorFromResponse(response);
+  if (pathOf(url) === LOGIN_URL && methodOf(options) === 'POST') clearLogoutRecord();
 
   if (response.status === 204 || response.status === 205) return undefined as T;
 
