@@ -1,7 +1,5 @@
 package com.my.movierecord.config;
 
-import com.my.movierecord.auth.handler.LoginFailureHandler;
-import com.my.movierecord.auth.handler.LoginSuccessHandler;
 import com.my.movierecord.auth.handler.OAuth2LoginFailureHandler;
 import com.my.movierecord.auth.handler.OAuth2LoginSuccessHandler;
 import com.my.movierecord.auth.security.ApiAccessDeniedHandler;
@@ -40,7 +38,10 @@ import tools.jackson.databind.ObjectMapper;
  * 서버 렌더링 폼은 지금처럼 {@code _csrf} 숨은 필드(XOR 마스킹 값)로 보낸다. 두 방식 모두 통과한다.
  *
  * <p>{@code /api/**}의 미인증·접근 거부·CSRF 실패는 {@code Problem} JSON(401/403)이고, 서버 렌더링 경로는 지금처럼
- * 로그인 페이지 리다이렉트·기본 403 처리다.
+ * 로그인 화면 리다이렉트·기본 403 처리다.
+ *
+ * <p>아이디·비밀번호 로그인은 JSON API({@code POST /api/auth/login})만 받는다. 폼 로그인({@code POST /login})과 서버 렌더링
+ * 로그인·회원가입 화면은 없앴고, {@code /auth/login}·{@code /auth/signup}은 nginx 가 SPA 로 서빙한다.
  *
  * <p>세션이 전혀 만들어지지 않도록 OAuth2 인가 요청 저장소도 쿠키 기반
  * ({@link CookieOAuth2AuthorizationRequestRepository})을 쓴다. 리다이렉트 flash 속성은 {@code WebConfig}의
@@ -59,12 +60,6 @@ public class SecurityConfig {
 
     @Autowired(required = false)
     private CustomOAuth2UserService customOAuth2UserService;
-
-    @Autowired
-    private LoginSuccessHandler loginSuccessHandler;
-
-    @Autowired
-    private LoginFailureHandler loginFailureHandler;
 
     @Autowired(required = false)
     private OAuth2LoginSuccessHandler oauth2LoginSuccessHandler;
@@ -102,6 +97,8 @@ public class SecurityConfig {
 
         http
                 .authorizeHttpRequests(auth -> auth
+                        // /auth/login·/auth/signup 은 SPA 화면이라 운영에서는 nginx 가 서빙한다. Spring 까지 오더라도(로컬 등)
+                        // 미인증 리다이렉트가 같은 경로로 돌지 않게 열어 둔다(404).
                         .requestMatchers(
                                 "/",
                                 "/auth/login",
@@ -147,15 +144,8 @@ public class SecurityConfig {
                         .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy()))
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                // 폼 로그인 인증은 FormLoginAuthenticationConfig 의 DaoAuthenticationProvider(전역 매니저)가 맡는다.
-                // 계정 상태 검사는 비밀번호 검증 이후로 옮겨 두었다.
-                .formLogin(form -> form
-                        .loginPage("/auth/login")
-                        .loginProcessingUrl("/login")
-                        .successHandler(loginSuccessHandler)
-                        .failureHandler(loginFailureHandler)
-                        .permitAll()
-                )
+                // 폼 로그인은 두지 않는다. 아이디·비밀번호 인증은 JSON 로그인 컨트롤러가 FormLoginAuthenticationConfig 의
+                // DaoAuthenticationProvider 로 한다(계정 상태 검사는 비밀번호 검증 이후).
                 // 로그아웃은 리프레시 토큰 폐기 + 쿠키 제거가 필요하므로 커스텀 엔드포인트(POST /auth/logout)로 처리한다.
                 .logout(logout -> logout.disable())
                 // accessDeniedHandler 로 등록해야 CsrfFilter 도 같은 핸들러를 쓴다. defaultAccessDeniedHandlerFor 는 매핑이 하나면
@@ -168,16 +158,21 @@ public class SecurityConfig {
                         UsernamePasswordAuthenticationFilter.class);
 
         if (clientRegistrationRepository != null) {
-            http.oauth2Login(oauth2 -> oauth2
-                    .loginPage("/auth/login")
-                    .authorizationEndpoint(endpoint -> endpoint
-                            .authorizationRequestRepository(authorizationRequestRepository))
-                    .successHandler(oauth2LoginSuccessHandler != null ? oauth2LoginSuccessHandler : loginSuccessHandler)
-                    .userInfoEndpoint(userInfo -> userInfo
-                            .userService(customOAuth2UserService)
-                    )
-                    .failureHandler(oauth2LoginFailureHandler)
-            );
+            // loginPage 를 지정해야 Spring 이 기본 로그인 페이지를 만들지 않는다. 경로는 SPA 로그인 화면이다.
+            http.oauth2Login(oauth2 -> {
+                oauth2
+                        .loginPage("/auth/login")
+                        .authorizationEndpoint(endpoint -> endpoint
+                                .authorizationRequestRepository(authorizationRequestRepository))
+                        .userInfoEndpoint(userInfo -> userInfo
+                                .userService(customOAuth2UserService)
+                        )
+                        .failureHandler(oauth2LoginFailureHandler);
+                // 웹 슬라이스 테스트(@WebMvcTest)에는 핸들러 @Component 가 없다. 운영 컨텍스트에서는 항상 있다.
+                if (oauth2LoginSuccessHandler != null) {
+                    oauth2.successHandler(oauth2LoginSuccessHandler);
+                }
+            });
         }
 
         return http.build();

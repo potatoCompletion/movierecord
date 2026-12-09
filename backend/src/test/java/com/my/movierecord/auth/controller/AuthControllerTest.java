@@ -1,6 +1,5 @@
 package com.my.movierecord.auth.controller;
 
-import com.my.movierecord.auth.exception.UserAlreadyExistsException;
 import com.my.movierecord.auth.security.CookieUtil;
 import com.my.movierecord.auth.service.CustomOAuth2UserService;
 import com.my.movierecord.auth.service.TokenService;
@@ -19,18 +18,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
-import static org.mockito.BDDMockito.willThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
 @WebMvcTest(AuthController.class)
 @Import({SecurityConfig.class, PasswordEncoderConfig.class, SecurityTestConfig.class})
@@ -49,91 +43,36 @@ class AuthControllerTest {
     @MockitoBean
     CustomOAuth2UserService customOAuth2UserService;
 
+    // ===== 로그인·회원가입 화면은 SPA(nginx)로 옮겼다 =====
+
+    /** Spring 까지 오더라도(로컬 등) 미인증 리다이렉트가 같은 경로로 돌지 않고 404 다. */
     @Test
-    void GET_auth_login_폼_렌더링() throws Exception {
-        mockMvc.perform(get("/auth/login"))
-                .andExpect(status().isOk())
-                .andExpect(view().name("auth/login"));
+    void GET_auth_login_signup_은_더이상_Spring_화면이_아니다() throws Exception {
+        mockMvc.perform(get("/auth/login")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/auth/signup")).andExpect(status().isNotFound());
     }
 
     @Test
-    void GET_auth_signup_폼_초기화() throws Exception {
-        mockMvc.perform(get("/auth/signup"))
-                .andExpect(status().isOk())
-                .andExpect(view().name("auth/signup"))
-                .andExpect(model().attributeExists("signupForm"));
-    }
-
-    @Test
-    void POST_auth_signup_성공_리다이렉트() throws Exception {
-        mockMvc.perform(post("/auth/signup")
+    void 폼_로그인과_폼_회원가입_제출은_더이상_처리하지_않는다() throws Exception {
+        mockMvc.perform(post("/login")
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .param("name", "홍길동")
-                        .param("username", "newuser")
-                        .param("password", "pass1234")
-                        .param("passwordConfirm", "pass1234"))
+                        .param("username", "alice")
+                        .param("password", "pass1234"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/auth/login?signupSuccess"));
-    }
-
-    @Test
-    void POST_auth_signup_빈_이름_검증_실패() throws Exception {
+                .andExpect(redirectedUrl("/auth/login"))
+                .andExpect(result -> assertThat(result.getResponse().getHeaders("Set-Cookie"))
+                        .noneMatch(c -> c.startsWith(CookieUtil.ACCESS_TOKEN + "=")));
         mockMvc.perform(post("/auth/signup")
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .param("name", "")
+                        .param("name", "홍길동")
                         .param("username", "newuser")
                         .param("password", "pass1234")
                         .param("passwordConfirm", "pass1234"))
-                .andExpect(status().isOk())
-                .andExpect(view().name("auth/signup"))
-                .andExpect(model().attributeHasFieldErrors("signupForm", "name"));
-    }
-
-    @Test
-    void POST_auth_signup_빈_아이디_검증_실패() throws Exception {
-        mockMvc.perform(post("/auth/signup")
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .param("name", "홍길동")
-                        .param("username", "")
-                        .param("password", "pass1234")
-                        .param("passwordConfirm", "pass1234"))
-                .andExpect(status().isOk())
-                .andExpect(view().name("auth/signup"))
-                .andExpect(model().attributeHasFieldErrors("signupForm", "username"));
-    }
-
-    @Test
-    void POST_auth_signup_비밀번호_불일치_검증_실패() throws Exception {
-        mockMvc.perform(post("/auth/signup")
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .param("name", "홍길동")
-                        .param("username", "validuser")
-                        .param("password", "pass1234")
-                        .param("passwordConfirm", "different"))
-                .andExpect(status().isOk())
-                .andExpect(view().name("auth/signup"))
-                .andExpect(model().attributeHasFieldErrors("signupForm", "passwordConfirm"));
-    }
-
-    @Test
-    void POST_auth_signup_중복_아이디_검증_실패() throws Exception {
-        willThrow(new UserAlreadyExistsException("existinguser"))
-                .given(userService).signup(any());
-
-        mockMvc.perform(post("/auth/signup")
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .param("name", "홍길동")
-                        .param("username", "existinguser")
-                        .param("password", "pass1234")
-                        .param("passwordConfirm", "pass1234"))
-                .andExpect(status().isOk())
-                .andExpect(view().name("auth/signup"))
-                .andExpect(model().attributeHasFieldErrors("signupForm", "username"));
+                .andExpect(status().isNotFound());
+        then(userService).shouldHaveNoInteractions();
+        then(tokenService).shouldHaveNoInteractions();
     }
 
     // 토큰 회전은 POST /api/auth/refresh 로 옮겼다(AuthApiContractTest). 옛 경로는 더 이상 없다.

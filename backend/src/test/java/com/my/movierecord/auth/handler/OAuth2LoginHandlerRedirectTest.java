@@ -29,11 +29,11 @@ import static org.mockito.Mockito.mock;
  */
 class OAuth2LoginHandlerRedirectTest {
 
-    /** application.properties 의 기본값(서버 렌더링 로그인 화면 기준)과 같은 값. */
+    /** application.properties 의 기본값(SPA 로그인 화면의 안내 쿼리)과 같은 값. */
     private static final OAuth2RedirectProperties CURRENT = new OAuth2RedirectProperties(
             "/records", "/auth/login?disabled", "/auth/login?withdrawn", "/auth/login?error", "/auth/login?error");
 
-    /** 2단계(SPA 로그인 화면)에서 쓸 법한 값. 설정만 바꾸면 대상이 바뀌는지 본다. */
+    /** 다른 값(예: 별도 콜백 화면). 설정만 바꾸면 대상이 바뀌는지 본다. */
     private static final OAuth2RedirectProperties SPA = new OAuth2RedirectProperties(
             "/auth/callback", "/auth/callback?error=account_pending", "/auth/callback?error=account_withdrawn",
             "/auth/callback?error=oauth_cancelled", "/auth/callback?error=oauth_failed");

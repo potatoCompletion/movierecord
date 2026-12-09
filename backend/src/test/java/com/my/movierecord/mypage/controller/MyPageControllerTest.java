@@ -80,7 +80,7 @@ class MyPageControllerTest {
     void GET_my_page_미인증_로그인_리다이렉트() throws Exception {
         mockMvc.perform(get("/my-page"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/auth/login"));
+                .andExpect(redirectedUrl("/auth/login?next=%2Fmy-page"));
     }
 
     @Test

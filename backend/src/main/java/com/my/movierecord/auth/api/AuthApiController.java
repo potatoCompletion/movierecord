@@ -47,8 +47,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 /**
  * 인증 API({@code /api/auth/*}, {@code /api/me}). 계약은 {@code api/openapi.yaml}이고 매핑은 생성된 {@link AuthApi}가 갖는다.
  *
- * <p>서버 렌더링 화면의 폼 로그인({@code POST /login}), 회원가입({@code POST /auth/signup}), 로그아웃({@code POST /auth/logout})과
- * 같은 서비스·검증 규칙을 쓴다. 실패 응답은 {@code ApiExceptionHandler}가 {@code Problem}으로 바꾸고, 요청 본문 검증 실패와
+ * <p>아이디·비밀번호 로그인과 회원가입은 이 API 만 받는다(SPA 로그인·회원가입 화면이 부른다). 서버 렌더링 화면의 로그아웃 대체 경로
+ * ({@code POST /auth/logout})와 같은 서비스를 쓴다. 실패 응답은 {@code ApiExceptionHandler}가 {@code Problem}으로 바꾸고, 요청 본문 검증 실패와
  * 토큰 회전 실패만 이 컨트롤러의 {@code @ExceptionHandler}가 맡는다(메시지 원천 통일, 죽은 리프레시 쿠키 삭제).
  */
 @Slf4j
@@ -103,7 +103,7 @@ public class AuthApiController implements AuthApi {
     }
 
     /**
-     * 서버 렌더링 회원가입과 같은 {@link SignupForm} 규칙(메시지 포함)과 비밀번호 확인 검사를 거친다. 검증 규칙은
+     * {@link SignupForm} 규칙(메시지 포함)과 비밀번호 확인 검사를 거친다. 검증 규칙은
      * {@code SignupForm} 한곳에만 있고, 스펙의 {@code SignupRequest}에는 필수 여부만 있다.
      */
     @Override
