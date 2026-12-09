@@ -43,7 +43,7 @@ import static org.mockito.Mockito.verify;
  */
 @SpringJUnitConfig(PersonDetailRedisCacheTest.Config.class)
 @ActiveProfiles("prod")
-@TestPropertySource(properties = "app.cache.person-detail.ttl=6h")
+@TestPropertySource(properties = {"app.cache.person-detail.ttl=6h", "app.cache.fail-open.cooldown=5s"})
 class PersonDetailRedisCacheTest {
 
     private static final byte[] KEY = ("v4:" + PersonDetailService.CACHE + "::287").getBytes(StandardCharsets.UTF_8);

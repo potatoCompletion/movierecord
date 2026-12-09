@@ -34,6 +34,7 @@ public class GlobalExceptionHandler {
 
     private static final String VIEW_404 = "error/404";
     private static final String VIEW_500 = "error/500";
+    private static final String VIEW_502 = "error/502";
     private static final String VIEW_503 = "error/503";
     private static final int MAX_LOGGED_HEADER_LENGTH = 200;
 
@@ -82,13 +83,48 @@ public class GlobalExceptionHandler {
                 ApiErrorCode.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다.");
     }
 
-    /** 도메인 엔티티 미조회 및 외부 API의 4xx(잘못된 요청/미존재) → 404. */
-    @ExceptionHandler({EntityNotFoundException.class, ExternalApiClientException.class})
-    public ModelAndView handleNotFound(Exception ex, HttpServletRequest request,
+    /** 도메인 엔티티 미조회 → 404. */
+    @ExceptionHandler(EntityNotFoundException.class)
+    public ModelAndView handleNotFound(EntityNotFoundException ex, HttpServletRequest request,
             HttpServletResponse response) throws IOException {
         log.warn("404 Not Found at {}: {}", request.getRequestURI(), ex.toString());
-        return render(request, response, HttpStatus.NOT_FOUND, VIEW_404,
-                "요청한 정보를 찾을 수 없습니다.");
+        return renderNotFound(request, response);
+    }
+
+    /**
+     * 재시도해도 같은 외부 API 4xx 또는 쓸 수 없는 응답(상태 없음). {@code ApiExceptionHandler}와 같은 규칙이다:
+     * 외부 API의 404만 "대상 없음"(404)이고, 그 밖(401·403, 필수 값이 빠진 응답 등)은 우리 쪽 키·권한·요청이나 업스트림
+     * 문제라 502(외부 서비스 오류 화면)로 응답한다. 로그는 키·권한 문제(401·403)만 ERROR, 그 밖은 WARN 이다.
+     *
+     * <p>예외 메시지에는 요청 URI가 들어 있어 외부 API에 따라 쿼리의 키가 섞일 수 있다. 로그에는 API 이름과 상태만 남긴다.
+     */
+    @ExceptionHandler(ExternalApiClientException.class)
+    public ModelAndView handleExternalClientError(ExternalApiClientException ex, HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
+        Integer upstreamStatus = ex.getStatus();
+        if (upstreamStatus != null && upstreamStatus == HttpStatus.NOT_FOUND.value()) {
+            log.warn("404 Not Found at {}: {} API returned HTTP 404", request.getRequestURI(), ex.getApiName());
+            return renderNotFound(request, response);
+        }
+        String upstream = upstreamStatus == null ? "an invalid response" : "HTTP " + upstreamStatus;
+        if (isCredentialProblem(upstreamStatus)) {
+            // 401·403 은 우리 쪽 API 키·권한 문제라 운영자가 고쳐야 한다.
+            log.error("502 Bad Gateway at {}: {} API returned {}", request.getRequestURI(), ex.getApiName(), upstream);
+        } else {
+            log.warn("502 Bad Gateway at {}: {} API returned {}", request.getRequestURI(), ex.getApiName(), upstream);
+        }
+        return render(request, response, HttpStatus.BAD_GATEWAY, VIEW_502,
+                "외부 서비스에서 정보를 가져오지 못했습니다. 잠시 후 다시 시도해주세요.");
+    }
+
+    private static boolean isCredentialProblem(Integer upstreamStatus) {
+        return upstreamStatus != null
+                && (upstreamStatus == HttpStatus.UNAUTHORIZED.value() || upstreamStatus == HttpStatus.FORBIDDEN.value());
+    }
+
+    private ModelAndView renderNotFound(HttpServletRequest request, HttpServletResponse response)
+            throws IOException {
+        return render(request, response, HttpStatus.NOT_FOUND, VIEW_404, "요청한 정보를 찾을 수 없습니다.");
     }
 
     /** 잘못된 인자/검증 실패 → 400. */

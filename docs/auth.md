@@ -96,7 +96,7 @@ HTTP 세션 없이 인증 상태를 유지합니다. 서버가 세션을 들고 
 
 리프레시 토큰은 원문을 저장하지 않고 SHA-256 해시만 `refresh_tokens` 테이블에 보관합니다. DB가 유출돼도 원문을 복원할 수 없습니다. Redis에는 해시 → userId 조회 캐시를 write-through로 함께 기록하되, DB가 유일한 원장(source of truth)이고 Redis는 best-effort입니다.
 
-Redis 접근은 별도 서킷브레이커(`refreshTokenCache`)로 감쌌습니다. 외부 API용 기본 설정은 HTTP 예외만 집계하므로 이 인스턴스는 `record-exceptions`를 재정의해 Redis 장애가 집계되도록 했고, Redis 호출은 외부 API보다 훨씬 빨라야 하므로 open-state 대기를 5초로 짧게 잡았습니다. 서킷이 열리거나 Redis가 죽으면 `TokenService`가 예외를 삼키고 DB 원장으로 폴백해 로그인 유지에는 영향이 없습니다.
+Redis 접근은 별도 서킷브레이커(`refreshTokenCache`)로 감쌌습니다. 외부 API용 기본 설정은 HTTP 예외만 집계하므로 이 인스턴스는 `record-exceptions`를 재정의해 Redis 장애가 집계되도록 했고, Redis 호출은 외부 API보다 훨씬 빨라야 하므로 open-state 대기를 5초로 짧게 잡았습니다. 회전 한 번이 Redis를 여러 번(조회·삭제·저장) 부르고 Redis가 멈추면 호출마다 타임아웃(1초)을 기다리므로, 실패 두 번이면 열고(`minimum-number-of-calls=2`) half-open 탐침은 한 번만 허용합니다(`permitted-number-of-calls-in-half-open-state=1`). 탐침이 실패하면 그 요청의 나머지 Redis 호출은 바로 거절되어, 탐침 요청도 타임아웃을 한 번만 기다립니다. 서킷이 열리거나 Redis가 죽으면 `TokenService`가 예외를 삼키고 DB 원장으로 폴백해 로그인 유지에는 영향이 없습니다.
 
 ```java
 // TokenService — Redis 캐시는 best-effort, 실패 시 DB 원장으로 폴백
@@ -206,10 +206,10 @@ nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`
 
 헤더는 로그인하면 닉네임·마이페이지·관리자 페이지(ADMIN)·로그아웃을, 비로그인이면 로그인 링크(지금 SPA 화면을 `next`로)를 보입니다. 확인이 실패하면(429·5xx) 상태를 모르므로 둘 다 두지 않습니다. 로그아웃은 `POST /api/auth/logout`이 성공해야 캐시를 비우고 `/`로 전체 이동하고, 실패하면 오류를 알리고 로그인 상태를 그대로 둡니다(쿠키가 남은 채 로그아웃된 척하지 않습니다). 두 번째 실패부터는 서버 렌더링 화면의 대체 경로 `POST /auth/logout`을 fetch 로(CSRF 는 헤더) 불러 브라우저 쿠키라도 지우고 이동합니다. 폼 제출로는 할 수 없습니다: 폼의 `_csrf`는 XOR 마스킹 값만 받는데 SPA 는 쿠키 원문만 갖고 있습니다. 이 경로는 리프레시 쿠키(`Path=/api/auth`)를 받지 못해 서버의 리프레시 토큰을 폐기하지 못합니다(만료까지 남음, logout.js 대체 경로와 같은 한계). 그것도 실패하면 새로고침 후 다시 시도하라고 안내합니다.
 
-서버 렌더링 화면도 로그인 뒤 돌아오도록 `next`를 붙입니다(`LoginRedirects`): 미인증 리다이렉트, `/records?filter=mine`, 헤더 로그인 링크와 영화·TV 상세의 "감상평 남기기"(`LoginLinkAdvice`의 `loginUrl` 모델 속성). GET 의 경로+쿼리만, `SameOriginPaths`를 지키는 값만, 홈과 로그인 화면 자신(`/auth/*`, `/login`)은 넣지 않습니다.
+서버 렌더링 화면도 로그인 뒤 돌아오도록 `next`를 붙입니다(`LoginRedirects`): 미인증 리다이렉트, `/records?filter=mine`, 헤더 로그인 링크와 영화·TV 상세의 "감상평 남기기"(`LoginLinkAdvice`의 `loginUrl` 모델 속성). GET 의 경로+쿼리만, `SameOriginPaths`를 지키는 값만, 홈과 로그인 화면 자신(`/auth`, `/auth/*`, `/login`, `/login/*`)과 오류 화면(`/error`, `/error/*`)은 넣지 않습니다(SPA 와 같은 규칙).
 
 **화면**
 
-- `/auth/login`: 성공하면 `next`나 `/records`로 전체 페이지 이동합니다(서버 렌더링 화면이 새 쿠키로 그리도록). `next`는 같은 오리진 경로만 받습니다: 원문을 검사하고(`//`, `/\`, 스킴, 공백·제어 문자 거절), URL 로 정리한(점 세그먼트 등) 결과를 다시 같은 규칙과 오리진으로 검사해 정리된 경로로 이동합니다. 로그인 화면 자신(`/auth/*`, `/login`)은 `/records`로 바꿉니다. 이미 로그인돼 있으면(서버 화면에서 액세스 토큰 만료로 왔지만 회전이 성공한 경우 등) 폼을 보이지 않고 바로 이동합니다. 오류 코드(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_WITHDRAWN`, `RATE_LIMITED`)마다 정해진 문구를 보이고, 쿼리 `?disabled`, `?withdrawn`, `?oauthError`(소셜 로그인 취소·실패), `?signup=success`와 예전 값 `?error`를 정해진 문구로 보입니다. 소셜 로그인은 `/oauth2/authorization/{google,naver}`로 가는 일반 링크입니다.
+- `/auth/login`: 성공하면 `next`나 `/records`로 전체 페이지 이동합니다(서버 렌더링 화면이 새 쿠키로 그리도록). `next`는 같은 오리진 경로만 받습니다: 원문을 검사하고(`//`, `/\`, 스킴, 공백·제어 문자 거절), URL 로 정리한(점 세그먼트 등) 결과를 다시 같은 규칙과 오리진으로 검사해 정리된 경로로 이동합니다. 로그인 화면 자신(`/auth`, `/auth/*`, `/login`, `/login/*`)과 오류 화면(`/error`, `/error/*`)은 `/records`로 바꿉니다(서버의 `LoginRedirects`와 같은 규칙). 이미 로그인돼 있으면(서버 화면에서 액세스 토큰 만료로 왔지만 회전이 성공한 경우 등) 폼을 보이지 않고 바로 이동합니다. 오류 코드(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_WITHDRAWN`, `RATE_LIMITED`)마다 정해진 문구를 보이고, 쿼리 `?disabled`, `?withdrawn`, `?oauthError`(소셜 로그인 취소·실패), `?signup=success`와 예전 값 `?error`를 정해진 문구로 보입니다. 소셜 로그인은 `/oauth2/authorization/{google,naver}`로 가는 일반 링크입니다.
 - 알림 방식: 폼 수준 안내·오류는 항상 마운트된 화면 밖 라이브 영역(`Announcer`, 오류는 `role="alert"`, 안내는 `role="status"`)이 읽습니다. 영역을 빈 채로 먼저 그리고 내용은 다음 틱에 넣어, 클라이언트 라우팅으로 막 들어온 화면의 쿼리 안내(가입 완료 등)도 읽힙니다. 보이는 안내는 역할 없이 그리고 포커스도 옮기지 않습니다(두 번 읽히지 않게). 필드 오류는 첫 오류 필드로 포커스를 옮기고, 입력란의 `aria-describedby`로 읽힙니다. 연속 제출(더블 클릭)은 요청 한 건만 보냅니다.
 - `/auth/signup`: 클라이언트는 즉시 피드백용으로 같은 규칙(필수(Java `String.trim` 기준), 아이디 3~20자·`google_`/`naver_` 금지·줄 끝 문자 금지(Java `.`), 비밀번호 8~72자·72바이트, 확인 일치)만 검사하고, 최종 판단은 서버 400 의 `errors[]`를 필드마다 보여 줍니다. 409 `USERNAME_TAKEN`은 아이디 필드 오류입니다. 가입하면 `/auth/login?signup=success`로 갑니다. 손으로 옮긴 규칙이 서버와 어긋나지 않게 같은 경계값 표를 `SignupFormBoundaryTest`(서버)와 `signupRules.test.ts`(프런트)에 둡니다.
