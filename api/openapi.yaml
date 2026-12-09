@@ -7,13 +7,202 @@ info:
     백엔드는 openapi-generator로 만든 인터페이스를 구현하고, 계약 테스트가 응답을 이 스펙으로 검증한다.
 
     오류 응답은 모두 `application/problem+json`(RFC 9457) 형식에 기계 판독용 `code`를 더한 `Problem`이다.
+
+    인증은 HttpOnly 쿠키로 한다. `ACCESS_TOKEN`(JWT, 15분, Path=/)과 `REFRESH_TOKEN`(14일, Path=/api/auth)은
+    로그인·토큰 회전 응답의 `Set-Cookie`로 받고, 브라우저가 알아서 보낸다. 같은 오리진이라 CORS 설정은 없다.
+
+    상태를 바꾸는 요청(POST·PUT·PATCH·DELETE)은 CSRF 토큰이 필요하다. `GET /api/auth/csrf`(또는 어떤 응답이든)가 내려 주는
+    `XSRF-TOKEN` 쿠키(HttpOnly 아님)의 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣는다. 없거나 틀리면 403 `CSRF_INVALID`이다.
+    로그인 CSRF를 막기 위해 로그인·회원가입·토큰 회전·로그아웃도 예외가 아니다.
+
+    `Accept` 헤더는 보내지 않거나(`*/*`) `application/json, application/problem+json`을 보낸다. 성공 응답에 본문이 없는
+    엔드포인트(204)는 오류 형식이 `application/problem+json`뿐이라, `Accept: application/json`만 보내면 406이다.
 servers:
   - url: /api
     description: 같은 오리진의 API 기본 경로
 tags:
+  - name: auth
+    description: 로그인, 회원가입, 토큰 회전, 로그아웃, 현재 사용자, CSRF 토큰
   - name: person
     description: 인물(배우, 감독 등) 정보
 paths:
+  /auth/csrf:
+    get:
+      tags: [auth]
+      operationId: getCsrfToken
+      summary: CSRF 토큰 쿠키 발급
+      description: |
+        `XSRF-TOKEN` 쿠키가 없으면 새로 발급한다(이미 있으면 그대로 둔다). 로그인하지 않아도 호출할 수 있다.
+        SPA는 시작할 때, 또는 상태를 바꾸는 요청 전에 쿠키가 없으면 한 번 호출한다.
+      security: []
+      responses:
+        '204':
+          description: 성공. 쿠키가 없던 경우 `XSRF-TOKEN` 쿠키를 설정한다
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetCsrfCookie'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: 아이디·비밀번호 로그인
+      description: |
+        성공하면 `ACCESS_TOKEN`과 `REFRESH_TOKEN` 쿠키를 설정하고 현재 사용자를 반환한다.
+        요청에 이전 `REFRESH_TOKEN` 쿠키가 있으면 새 토큰을 발급하기 전에 폐기한다.
+
+        계정 상태(승인 대기, 탈퇴)는 비밀번호가 맞을 때만 알려 준다. 없는 아이디, 틀린 비밀번호, 소셜 로그인 전용 계정은
+        모두 같은 401 `INVALID_CREDENTIALS`이다.
+      security:
+        - csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RefreshTokenCookie'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: 로그인 성공
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetTokenCookies'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          description: 로그인 실패 (`code`=`INVALID_CREDENTIALS`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: |
+            비밀번호는 맞지만 로그인할 수 없는 계정, 또는 CSRF 실패.
+            `code`=`ACCOUNT_PENDING`(관리자 승인 대기), `ACCOUNT_WITHDRAWN`(탈퇴), `CSRF_INVALID`
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/signup:
+    post:
+      tags: [auth]
+      operationId: signup
+      summary: 회원가입
+      description: |
+        가입한 계정은 관리자 승인 전까지 `PENDING`이라 로그인할 수 없다. 자동 로그인하지 않는다.
+        검증 규칙은 서버 렌더링 회원가입 화면과 같다. 비밀번호 확인이 다르면 `passwordConfirm` 필드 오류(`code`=`mismatch`)다.
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupRequest'
+      responses:
+        '201':
+          description: 가입 완료(승인 대기)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '403':
+          $ref: '#/components/responses/CsrfInvalid'
+        '409':
+          description: 이미 사용 중인 아이디 (`code`=`USERNAME_TAKEN`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refreshTokens
+      summary: 토큰 회전
+      description: |
+        `REFRESH_TOKEN` 쿠키를 한 번 쓰고 폐기한 뒤 새 `ACCESS_TOKEN`·`REFRESH_TOKEN` 쿠키를 설정한다.
+        이미 폐기된 토큰을 다시 내면 탈취로 보고 같은 로그인에서 이어진 토큰을 모두 폐기한다.
+        그래서 클라이언트는 동시에 여러 번 호출하지 않아야 한다(탭 안·탭 사이 모두 한 번씩만).
+      security:
+        - csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RefreshTokenCookie'
+      responses:
+        '204':
+          description: 회전 성공
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetTokenCookies'
+        '401':
+          description: |
+            회전할 수 없음. 다시 로그인해야 한다.
+            `code`=`REFRESH_INVALID`(쿠키 없음, 모르는 토큰, 재사용, 사용자 비활성), `REFRESH_EXPIRED`(만료)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          $ref: '#/components/responses/CsrfInvalid'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: 로그아웃
+      description: |
+        `REFRESH_TOKEN` 쿠키가 있으면 폐기하고, 인증 쿠키를 모두 지운다(`Max-Age=0`).
+        이전 경로(`Path=/auth`)에 남은 리프레시 쿠키도 함께 지운다. 액세스 토큰이 만료됐어도 호출할 수 있다.
+      security:
+        - csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RefreshTokenCookie'
+      responses:
+        '204':
+          description: 로그아웃 완료
+          headers:
+            Set-Cookie:
+              description: '`ACCESS_TOKEN`, `REFRESH_TOKEN`(Path=/api/auth, Path=/auth)을 `Max-Age=0`으로 지운다'
+              schema:
+                type: string
+        '403':
+          $ref: '#/components/responses/CsrfInvalid'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /me:
+    get:
+      tags: [auth]
+      operationId: getCurrentUser
+      summary: 현재 사용자
+      description: |
+        액세스 토큰의 사용자를 DB에서 다시 읽어 반환한다. 닉네임을 바꾼 직후에도 최신 값이다.
+        로그인하지 않았거나 액세스 토큰이 만료됐으면 401이다. SPA는 401을 받으면 토큰 회전을 한 번 시도한다.
+      security:
+        - accessTokenCookie: []
+      responses:
+        '200':
+          description: 현재 사용자
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /people/{personId}:
     get:
       tags: [person]
@@ -54,7 +243,56 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 components:
+  securitySchemes:
+    accessTokenCookie:
+      type: apiKey
+      in: cookie
+      name: ACCESS_TOKEN
+      description: 로그인·토큰 회전 응답이 설정하는 HttpOnly 쿠키(JWT, 15분). 브라우저가 자동으로 보낸다
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-XSRF-TOKEN
+      description: |
+        CSRF 토큰. `XSRF-TOKEN` 쿠키 값을 그대로(디코딩만 해서) 넣는다. 쿠키는 `GET /api/auth/csrf`로 받을 수 있다.
+        로그인 여부와 관계없이 상태를 바꾸는 모든 요청에 필요하다
+  parameters:
+    RefreshTokenCookie:
+      name: REFRESH_TOKEN
+      in: cookie
+      required: false
+      description: 리프레시 토큰(HttpOnly, Path=/api/auth). 브라우저가 자동으로 보낸다
+      schema:
+        type: string
+  headers:
+    SetTokenCookies:
+      description: |
+        `ACCESS_TOKEN`(Path=/, 15분)과 `REFRESH_TOKEN`(Path=/api/auth, 14일). 둘 다 HttpOnly, SameSite=Lax, 운영에서는 Secure
+      schema:
+        type: string
+    SetCsrfCookie:
+      description: '`XSRF-TOKEN`(Path=/, HttpOnly 아님, SameSite=Lax). 쿠키가 이미 있으면 보내지 않는다'
+      schema:
+        type: string
   responses:
+    ValidationFailed:
+      description: 요청 본문 검증 실패 (`code`=`VALIDATION_FAILED`, 필드별 오류는 `errors`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthenticated:
+      description: 로그인이 필요함 (`code`=`UNAUTHENTICATED`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    CsrfInvalid:
+      description: CSRF 토큰이 없거나 틀림 (`code`=`CSRF_INVALID`). 토큰을 다시 받아 한 번 재시도할 수 있다
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     BadRequest:
       description: 요청 값이 잘못됨 (`code`=`INVALID_PARAMETER`)
       content:
@@ -150,6 +388,74 @@ components:
     ContentMediaType:
       type: string
       enum: [movie, tv]
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 50
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 72
+    SignupRequest:
+      type: object
+      description: 서버 렌더링 회원가입 화면(`SignupForm`)과 같은 규칙. 공백만 있는 값도 빈 값으로 본다
+      required: [name, username, password, passwordConfirm]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^(?!(google|naver)_).*$'
+          description: '`google_`, `naver_`로 시작할 수 없다(소셜 로그인 계정 아이디와 겹치지 않게)'
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+        passwordConfirm:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 72
+    SignupResponse:
+      type: object
+      required: [username, status]
+      properties:
+        username:
+          type: string
+        status:
+          type: string
+          enum: [PENDING]
+          description: 가입 직후 상태. 관리자가 승인하면 로그인할 수 있다
+    CurrentUser:
+      type: object
+      required: [id, username, nickname, role]
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        nickname:
+          type: string
+          description: 화면에 보여 줄 닉네임. 따로 정하지 않았으면 아이디와 같다
+        role:
+          type: string
+          enum: [USER, ADMIN]
+        provider:
+          type: string
+          nullable: true
+          description: 소셜 로그인 계정이면 `GOOGLE` 또는 `NAVER`, 아이디·비밀번호 계정이면 null
+          example: GOOGLE
     Problem:
       type: object
       description: RFC 9457 Problem Details에 기계 판독용 `code`를 더한 오류 본문

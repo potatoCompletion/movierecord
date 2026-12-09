@@ -1,0 +1,5 @@
+# Redocly 린트가 무시할 항목(redocly lint --generate-ignore-file 형식). 새 항목은 이유를 함께 적는다.
+api/openapi.yaml:
+  # GET /api/auth/csrf 는 인증·입력이 없어 정상적인 4xx 응답이 없다(쿠키 발급만 한다).
+  operation-4xx-response:
+    - '#/paths/~1auth~1csrf/get/responses'
