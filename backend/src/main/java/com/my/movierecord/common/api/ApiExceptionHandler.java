@@ -60,8 +60,8 @@ public class ApiExceptionHandler {
     }
 
     /**
-     * 재시도해도 같은 외부 API 4xx. 외부 API의 404만 "대상 없음"(404)이고, 그 밖(401·403 등)은 우리 쪽 키·권한·요청
-     * 문제라 클라이언트가 고칠 수 없으므로 502로 응답한다.
+     * 재시도해도 같은 외부 API 4xx 또는 쓸 수 없는 응답(상태 없음). 외부 API의 404만 "대상 없음"(404)이고, 그 밖(401·403,
+     * 필수 값이 빠진 응답 등)은 우리 쪽 키·권한·요청이나 업스트림 문제라 클라이언트가 고칠 수 없으므로 502로 응답한다.
      *
      * <p>예외 메시지에는 요청 URI가 들어 있어 외부 API에 따라 쿼리의 키가 섞일 수 있다. 로그에는 API 이름과 상태만 남긴다.
      */
@@ -73,8 +73,8 @@ public class ApiExceptionHandler {
             log.warn("404 Not Found at {}: {} API returned HTTP 404", request.getRequestURI(), ex.getApiName());
             return notFound();
         }
-        log.error("502 Bad Gateway at {}: {} API returned HTTP {}", request.getRequestURI(), ex.getApiName(),
-                upstreamStatus);
+        log.error("502 Bad Gateway at {}: {} API returned {}", request.getRequestURI(), ex.getApiName(),
+                upstreamStatus == null ? "an invalid response" : "HTTP " + upstreamStatus);
         return problem(HttpStatus.BAD_GATEWAY, ApiErrorCode.EXTERNAL_ERROR, DETAIL_EXTERNAL_ERROR, null);
     }
 

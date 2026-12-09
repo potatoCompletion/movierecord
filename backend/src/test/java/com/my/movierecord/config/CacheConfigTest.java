@@ -42,7 +42,7 @@ class CacheConfigTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"dailyBoxOffice", "nowPlaying", "upcomingMovies", "todaySpotlight",
-            "lotteBookableMovies", "megaboxBookableMovies", "personDetail"})
+            "lotteBookableMovies", "megaboxBookableMovies", "personDetail.v1"})
     void 개별_설정된_캐시는_버전_접두사가_붙은_키를_쓴다(String cacheName) {
         Map<String, RedisCacheConfiguration> configs = cacheManager.getCacheConfigurations();
 

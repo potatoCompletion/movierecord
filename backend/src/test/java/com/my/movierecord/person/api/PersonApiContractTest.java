@@ -154,6 +154,17 @@ class PersonApiContractTest {
                 .andExpect(content().string(not(containsString(String.valueOf(upstreamStatus)))));
     }
 
+    @Test
+    void TMDB_응답에_id가_없으면_502_EXTERNAL_ERROR() throws Exception {
+        given(tmdbClient.getPersonDetail(anyLong())).willReturn(
+                new TmdbPersonDetail(null, "이름", null, null, null, null, null, List.of()));
+
+        mockMvc.perform(get("/api/people/1"))
+                .andExpect(status().isBadGateway())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("EXTERNAL_ERROR"));
+    }
+
     /** 재시도를 소진한 429·5xx 는 일시 장애로 503. */
     @ParameterizedTest
     @ValueSource(ints = {429, 500, 502, 503, 504})
@@ -232,6 +243,26 @@ class PersonApiContractTest {
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
 
         verifyNoInteractions(tmdbClient);
+    }
+
+    /** TMDB 는 person_id 를 int32 로 정의한다. 그 범위를 넘으면 TMDB 를 부르지 않는다. */
+    @Test
+    void int32_최댓값_초과_ID_400_INVALID_PARAMETER() throws Exception {
+        mockMvc.perform(get("/api/people/2147483648"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+
+        verifyNoInteractions(tmdbClient);
+    }
+
+    @Test
+    void int32_최댓값_ID는_TMDB_로_보낸다() throws Exception {
+        given(tmdbClient.getPersonDetail(anyLong())).willReturn(null);
+
+        mockMvc.perform(get("/api/people/2147483647"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("CONTENT_NOT_FOUND"));
     }
 
     @Test

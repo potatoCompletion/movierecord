@@ -75,6 +75,7 @@ public class CacheConfig implements CachingConfigurer {
                 typedList(config.entryTtl(Duration.ofHours(6)), objectMapper, CinemaMovie.class);
 
         // 인물 상세(/api/people/{id}): API 응답 모델을 그대로 담는다. 값 크기와 TTL 근거는 application.properties 참고.
+        // 값 형식 버전은 캐시 이름(PersonDetailService.CACHE)에 따로 있어 키는 v4:personDetail.v1::{id} 다.
         RedisCacheConfiguration personDetailConfig = typed(config.entryTtl(personDetailTtl), objectMapper,
                 objectMapper.getTypeFactory().constructType(PersonDetail.class));
 
