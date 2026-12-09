@@ -118,12 +118,8 @@ public class ApiExceptionHandler {
     }
 
     /**
-     * 로그인 실패. 매핑 순서는 폼 로그인의 {@code LoginFailureHandler}와 같다: 잠김(탈퇴) → 비활성(승인 대기) → 그 밖의 실패.
-     * 상태 예외는 비밀번호 검증 이후에만 나오므로(FormLoginAuthenticationConfig) 비밀번호를 모르면 항상 401이다.
-     */
-    /**
      * 로그인 처리 중 서버 쪽 장애(사용자 조회 중 DB 오류 등). 자격 증명 실패가 아니므로 401 로 가리지 않고 500 으로 응답한다.
-     * 폼 로그인({@code LoginFailureHandler})은 이 경우도 {@code ?error}로 보내는 기존 동작 그대로다.
+     * {@code AuthenticationException}의 하위 타입이라 아래 처리기보다 이 처리기가 먼저 고른다(더 구체적인 타입).
      */
     @ExceptionHandler(InternalAuthenticationServiceException.class)
     public ResponseEntity<ProblemDetail> handleAuthenticationServiceError(InternalAuthenticationServiceException ex,
@@ -132,6 +128,10 @@ public class ApiExceptionHandler {
         return problem(HttpStatus.INTERNAL_SERVER_ERROR, ApiErrorCode.INTERNAL_ERROR, "서버 오류가 발생했습니다.", null);
     }
 
+    /**
+     * 로그인 실패. 잠김(탈퇴) → 비활성(승인 대기) → 그 밖의 실패 순으로 고른다. 상태 예외는 비밀번호 검증 이후에만 나오므로
+     * ({@code FormLoginAuthenticationConfig}) 비밀번호를 모르면 계정 유무·상태와 관계없이 항상 401 {@code INVALID_CREDENTIALS}다.
+     */
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ProblemDetail> handleAuthentication(AuthenticationException ex, HttpServletRequest request) {
         log.warn("Login failed at {}: {}", request.getRequestURI(), ex.getClass().getSimpleName());
