@@ -6,7 +6,11 @@ import styles from './SiteHeader.module.css';
  * 서버 렌더링 화면 공통 헤더(backend 의 templates/fragments/layout.html `header`)와 같은 구성·문구를 둔다.
  * 로고, 검색, 메뉴 링크, 로그인 링크. 링크 대상은 아직 SPA 가 아닌 화면이므로 모두 일반 <a>(전체 페이지 이동)다.
  * 로그인 상태(닉네임·로그아웃)는 /api/me 가 생긴 뒤 붙인다. 지금은 서버 헤더의 비로그인 상태와 같다.
+ * 서버 헤더의 모바일 서랍 메뉴와 하단 탭 바는 옮기지 않았다. 메뉴 링크는 헤더 안에 그대로 둔다.
  */
+
+/** 서버 헤더와 같은 로고. Spring 정적 경로라 nginx 가 Spring 으로 넘겨 그대로 나온다(같은 출처라 CSP img-src 'self'). */
+export const BRAND_LOGO_SRC = '/images/murabel_logo.png';
 
 /** 서버 헤더의 탭 바(모바일)와 같은 순서·문구. 서랍 메뉴의 링크도 이 셋이다. */
 export const SITE_NAV_LINKS = [
@@ -19,8 +23,8 @@ export function SiteHeader() {
   return (
     <header className={styles.header}>
       <div className={styles.inner}>
-        <a className={styles.wordmark} href="/">
-          무라벨
+        <a className={styles.brand} href="/">
+          <img className={styles.brandLogo} src={BRAND_LOGO_SRC} alt="Murabel" width={100} height={100} />
         </a>
         <nav className={styles.nav} aria-label="사이트 탐색">
           <ul className={styles.navList}>

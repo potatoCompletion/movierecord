@@ -1,11 +1,11 @@
 @layer components {
   /* 좁은 화면: 1행 로고·로그인, 2행 검색, 3행 메뉴. 헤더가 높아지므로 고정하지 않는다.
-     900px 이상: 한 줄로 두고 위에 고정한다. */
+     md(900px, tokens.css 의 브레이크포인트) 이상: 한 줄로 두고 위에 고정한다. */
   .header {
     position: relative;
     z-index: var(--z-header);
     background: color-mix(in srgb, var(--color-bg) 82%, transparent);
-    backdrop-filter: blur(12px);
+    backdrop-filter: blur(var(--header-blur));
     border-bottom: 1px solid var(--color-line);
   }
 
@@ -20,21 +20,21 @@
     column-gap: var(--space-4);
     row-gap: var(--space-2);
     max-width: var(--page-max);
-    min-height: 56px;
     margin-inline: auto;
     padding: var(--space-2) var(--gutter);
   }
 
-  .wordmark {
+  .brand {
     grid-area: brand;
     justify-self: start;
-    padding-block: var(--space-2);
+    display: inline-flex;
     border-radius: var(--radius-control);
-    font-size: var(--text-h3);
-    font-weight: 700;
-    line-height: var(--leading-h3);
-    letter-spacing: -0.02em;
-    text-decoration: none;
+  }
+
+  /* 서버 헤더와 같은 로고 이미지·크기(정사각형). width/height 속성은 로딩 전 자리를 잡는 용도다. */
+  .brandLogo {
+    width: auto;
+    height: var(--brand-logo-size);
   }
 
   .nav {
@@ -53,7 +53,7 @@
   .navLink {
     display: inline-flex;
     align-items: center;
-    min-height: 40px;
+    min-height: var(--control-height-compact);
     padding-inline: var(--space-3);
     border-radius: var(--radius-control);
     color: var(--color-text-secondary);
@@ -101,7 +101,7 @@
   .searchInput {
     flex: 1;
     min-width: 0;
-    min-height: 40px;
+    min-height: var(--control-height-compact);
     padding-inline: var(--space-4) var(--space-2);
     border: 0;
     border-radius: var(--radius-pill);
@@ -119,8 +119,8 @@
     display: inline-grid;
     place-items: center;
     flex: none;
-    width: 40px;
-    height: 40px;
+    width: var(--control-height-compact);
+    height: var(--control-height-compact);
     padding: 0;
     border: 0;
     border-radius: var(--radius-pill);
@@ -154,7 +154,7 @@
 
     .search {
       justify-self: end;
-      width: min(100%, 360px);
+      width: min(100%, var(--header-search-width));
     }
   }
 

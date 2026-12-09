@@ -17,9 +17,14 @@ function searchParts() {
 }
 
 describe('SiteHeader', () => {
-  it('로고는 홈(/)으로 전체 페이지 이동하는 링크다', () => {
+  it('로고는 서버 헤더와 같은 이미지이고 홈(/)으로 전체 페이지 이동하는 링크다', () => {
     const header = renderHeader();
-    expect(within(header).getByRole('link', { name: '무라벨' }).getAttribute('href')).toBe('/');
+    const home = within(header).getByRole('link', { name: 'Murabel' });
+    expect(home.getAttribute('href')).toBe('/');
+    const logo = within(home).getByRole('img', { name: 'Murabel' });
+    expect(logo.getAttribute('src')).toBe('/images/murabel_logo.png');
+    expect(logo.getAttribute('width')).toBe('100');
+    expect(logo.getAttribute('height')).toBe('100');
   });
 
   it('서버 헤더와 같은 메뉴 링크를 같은 순서로 둔다', () => {

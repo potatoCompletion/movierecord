@@ -108,7 +108,7 @@ reject_header missing 'immutable'
 expect_header missing '^x-content-type-options: nosniff$'
 
 # 4) 나머지 경로는 Spring(app) 프록시 그대로. SPA 보안 헤더가 덧붙지 않는다.
-for path in / /api/people/1 /person /index.html /search?q=test; do
+for path in / /api/people/1 /person /index.html /search?q=test /images/murabel_logo.png; do
     fetch "$path" proxied
     expect_status proxied 200
     expect_body proxied "^app-stub $path\$"

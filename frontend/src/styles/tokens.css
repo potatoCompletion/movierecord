@@ -124,6 +124,10 @@
     --measure-sans: 40em;
     --measure-serif: 36em;
     --portrait-width: clamp(140px, 22vw, 240px); /* 상세 히어로 이미지 폭. 스켈레톤과 공유 */
+    --control-height-compact: var(--space-10); /* 헤더 검색·메뉴처럼 촘촘한 컨트롤 높이(기본 버튼은 44px) */
+    --header-search-width: 360px;              /* 넓은 화면 헤더 검색 상자 최대 폭 */
+    --header-blur: 12px;                       /* 고정 헤더 뒤 배경 흐림 */
+    --brand-logo-size: 100px;                  /* 서버 헤더(.brand-logo)와 같은 로고 높이. 정사각형 */
     /* 브레이크포인트(미디어 쿼리에는 변수를 쓸 수 없어 값을 직접 적는다): sm 600px, md 900px, lg 1200px */
 
     /* ── 2-7 모서리 · 고도 ───────────────────────────────── */
@@ -161,6 +165,13 @@
   @media (max-width: 599px) {
     :root {
       --portrait-width: 132px;
+    }
+  }
+
+  /* 서버 헤더 CSS(style.css)와 같은 경계·크기로 로고를 줄인다. */
+  @media (max-width: 720px) {
+    :root {
+      --brand-logo-size: 70px;
     }
   }
 
