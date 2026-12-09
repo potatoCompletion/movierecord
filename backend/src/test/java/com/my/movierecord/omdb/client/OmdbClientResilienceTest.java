@@ -7,7 +7,6 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.retry.RetryConfig;
 import io.github.resilience4j.retry.RetryRegistry;
 import java.net.SocketTimeoutException;
-import java.time.Duration;
 import org.hamcrest.Matcher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -127,10 +126,23 @@ class OmdbClientResilienceTest {
     }
 
     @Test
-    void omdbApi_서킷의_느린호출_기준은_읽기_타임아웃보다_짧고_다른_API는_기본값이다() {
-        assertThat(circuitBreakerRegistry.circuitBreaker("omdbApi").getCircuitBreakerConfig()
-                .getSlowCallDurationThreshold()).isEqualTo(Duration.ofMillis(1500));
-        assertThat(circuitBreakerRegistry.circuitBreaker("tmdbApi").getCircuitBreakerConfig()
-                .getSlowCallDurationThreshold()).isEqualTo(Duration.ofSeconds(4));
+    void omdbApi_서킷은_기본_느린호출_기준을_쓰고_타임아웃을_실패로_집계한다() {
+        // 1.5~2s 에 성공한 응답이 서킷을 열어 평점을 숨기지 않도록 느린 호출 기준은 재정의하지 않는다.
+        // 응답하지 않는 OMDb 는 타임아웃(ResourceAccessException)이 실패로 집계돼 실패율로 서킷이 열린다.
+        var omdb = circuitBreakerRegistry.circuitBreaker("omdbApi").getCircuitBreakerConfig();
+        var tmdb = circuitBreakerRegistry.circuitBreaker("tmdbApi").getCircuitBreakerConfig();
+
+        assertThat(omdb.getSlowCallDurationThreshold()).isEqualTo(tmdb.getSlowCallDurationThreshold());
+        assertThat(omdb.getRecordExceptionPredicate().test(new ResourceAccessException("timeout"))).isTrue();
+    }
+
+    @Test
+    void 서킷이_열려_있으면_OMDb를_부르지_않고_빈목록을_준다() {
+        MockServerConfig.OMDB_SERVER.expect(ExpectedCount.never(), requestTo(omdbRequest()));
+        circuitBreakerRegistry.circuitBreaker("omdbApi").transitionToOpenState();
+
+        assertThat(omdbClient.getRatings(IMDB_ID)).isEmpty();
+
+        MockServerConfig.OMDB_SERVER.verify();
     }
 }

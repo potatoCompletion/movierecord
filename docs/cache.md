@@ -12,7 +12,7 @@ Spring Cache 추상화 위에 Redis를 백엔드로 사용합니다. `@Cacheable
 
 | 캐시 이름 | 대상 | 키 | TTL |
 |----------|------|-----|-----|
-| `todaySpotlight` | 홈 스포트라이트 3편 | 날짜(`LocalDate`) | 1일 (전날 23:00 스케줄러가 사전 워밍) |
+| `todaySpotlight` | 홈 스포트라이트 3편 | 날짜(`LocalDate`) | 1일 (전날 23:00 스케줄러가 사전 워밍. OMDb 서킷이 닫혀 있지 않을 때 나온 3편 미만 결과는 캐시하지 않음) |
 | `dailyBoxOffice` | KOBIS 일별 박스오피스 TOP 10 | `LocalDate.now().minusDays(1)` | 1일 |
 | `nowPlaying` | TMDB 현재 상영 | 고정 키 | 1일 (빈 목록은 캐시하지 않음) |
 | `upcomingMovies` | TMDB 개봉 예정 | 고정 키 | 1일 |
@@ -28,6 +28,8 @@ Spring Cache 추상화 위에 Redis를 백엔드로 사용합니다. `@Cacheable
 ## 스포트라이트 사전 워밍
 
 `SpotlightScheduler`가 매일 23:00(`cron = "0 0 23 * * *"`)에 익일 날짜로 `SpotlightService.getSpotlights()`를 호출합니다. 캐시 키가 날짜 기반이므로 자정 이후 첫 요청에서 cache miss → 신규 픽(OMDb 평점 검증, 최대 10회 재시도)이 일어나기 전에 스케줄러가 미리 채워 둡니다. 자정 직후 접속한 사용자도 지연 없이 응답을 받습니다.
+
+워밍이나 첫 요청 때 OMDb 서킷이 열려 있으면 후보 탐색을 멈추고, 그때 나온 3편 미만 결과(전날 기록 폴백 포함)는 캐시하지 않습니다(`unless`가 `#root.target.isOmdbCircuitClosed()`로 서킷 상태를 봄). 저장하면 OMDb가 복구돼도 그날 내내 덜 채워진 스포트라이트가 나가기 때문입니다. 서킷이 닫혀 있는데 품질 조건을 못 채운 결과는 요청마다 최대 10페이지 탐색이 반복되지 않도록 그대로 캐시합니다. OMDb 평점 자체는 바뀔 수 있어 캐시하지 않습니다.
 
 ## 직렬화와 캐시 키 버저닝
 

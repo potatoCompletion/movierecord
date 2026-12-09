@@ -10,6 +10,8 @@ import com.my.movierecord.tmdb.dto.TmdbDiscoverItem;
 import com.my.movierecord.tmdb.dto.TmdbMovieDetail;
 import com.my.movierecord.tmdb.image.PosterSize;
 import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -39,11 +41,18 @@ public class SpotlightService {
     private final OmdbClient omdbClient;
     private final SpotlightHistoryRepository spotlightHistoryRepository;
     private final TmdbImageUrlProvider images;
+    private final CircuitBreakerRegistry circuitBreakerRegistry;
 
     /** 품질 검증을 통과한 영화 데이터 (imdbId, RT 점수 포함) */
     private record MovieWithRatings(TmdbDiscoverItem item, String imdbId, String rtScore) {}
 
-    @Cacheable(value = "todaySpotlight", key = "#date.toString()")
+    /**
+     * OMDb 서킷이 닫혀 있지 않은 동안 나온 덜 채워진 결과(3편 미만, 전날 폴백 포함)는 캐시하지 않는다.
+     * 하루짜리 캐시라 저장하면 OMDb 가 복구돼도 그날 내내 덜 채워진 스포트라이트가 나간다.
+     * 서킷이 닫혀 있는데 품질 조건을 못 채운 결과는 예전처럼 캐시해 요청마다 탐색이 반복되지 않게 한다.
+     */
+    @Cacheable(value = "todaySpotlight", key = "#date.toString()",
+            unless = "#result == null or (#result.size() < " + SLIDE_COUNT + " and !#root.target.isOmdbCircuitClosed())")
     @Transactional
     public List<SpotlightDto> getSpotlights(LocalDate date) {
         LocalDate today = date;
@@ -148,10 +157,14 @@ public class SpotlightService {
      *
      * @param totalPages TMDB discover 응답의 총 페이지 수
      * @param usedIds    이미 선택된 tmdbId 집합 (중복 방지, 이 메서드 내에서 추가됨)
-     * @return 품질 통과 영화 데이터, 모든 재시도 실패 시 null
+     * @return 품질 통과 영화 데이터, 모든 재시도 실패 또는 OMDb 서킷이 열려 있으면 null
      */
     private MovieWithRatings pickOneQualified(int totalPages, Set<Long> usedIds) {
         for (int attempt = 0; attempt < MAX_PAGE_TRIES; attempt++) {
+            if (isOmdbCircuitOpen()) {
+                log.warn("[Spotlight] OMDb 서킷이 열려 있어 후보 탐색을 멈춤");
+                return null;
+            }
             int page = ThreadLocalRandom.current().nextInt(1, totalPages + 1);
             List<TmdbDiscoverItem> pool;
             try {
@@ -167,6 +180,11 @@ public class SpotlightService {
 
             for (TmdbDiscoverItem item : shuffled) {
                 if (!usedIds.add(item.id())) continue; // 이미 선택된 영화 건너뜀
+                // 서킷이 열리면 남은 후보는 모두 평점 없이 탈락하므로 TMDB 상세 조회도 하지 않는다.
+                if (isOmdbCircuitOpen()) {
+                    log.warn("[Spotlight] OMDb 서킷이 열려 있어 후보 탐색을 멈춤");
+                    return null;
+                }
 
                 String imdbId = fetchImdbId(item.id());
                 List<OmdbRating> ratings = imdbId != null ? fetchAllRatings(imdbId) : List.of();
@@ -243,6 +261,17 @@ public class SpotlightService {
                 .map(OmdbRating::value)
                 .findFirst()
                 .orElse(null);
+    }
+
+    /** OMDb 서킷이 호출을 막고 있는지(OPEN, FORCED_OPEN). 막혀 있으면 평점이 비어 모든 후보가 탈락한다. */
+    private boolean isOmdbCircuitOpen() {
+        CircuitBreaker.State state = circuitBreakerRegistry.circuitBreaker(OmdbClient.INSTANCE).getState();
+        return state == CircuitBreaker.State.OPEN || state == CircuitBreaker.State.FORCED_OPEN;
+    }
+
+    /** {@code @Cacheable(unless)} 에서 부른다({@code #root.target}). HALF_OPEN 도 아직 복구 전으로 본다. */
+    public boolean isOmdbCircuitClosed() {
+        return circuitBreakerRegistry.circuitBreaker(OmdbClient.INSTANCE).getState() == CircuitBreaker.State.CLOSED;
     }
 
     private String fetchImdbId(Long tmdbId) {
