@@ -64,4 +64,16 @@ class ContentServiceTest {
         assertThat(result.getPosterPath()).isNull();
         then(contentRepository).should().save(any(Content.class));
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"/abc.jpg)", "/dir/abc.jpg", "https://cdn.example.com/abc.jpg", "/abc"})
+    void findOrCreate_TMDB_경로_형식이_아니면_posterPath를_저장하지_않는다(String posterPath) {
+        given(contentRepository.findById(ContentId.of(5L, "movie"))).willReturn(Optional.empty());
+        given(contentRepository.save(any(Content.class))).willAnswer(inv -> inv.getArgument(0));
+
+        Content result = contentService.findOrCreate(5L, "movie", posterPath);
+
+        assertThat(result.getPosterPath()).isNull();
+        then(contentRepository).should().save(any(Content.class));
+    }
 }

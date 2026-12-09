@@ -6,11 +6,13 @@ import com.my.movierecord.record.enums.Immersion;
 import com.my.movierecord.record.enums.Story;
 import com.my.movierecord.record.enums.Taste;
 import com.my.movierecord.record.service.WatchRecordSaveCommand;
+import com.my.movierecord.tmdb.image.TmdbImagePath;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -34,6 +36,9 @@ public class RecordForm {
 
     private Long tmdbId;
     private String mediaType;
+    // 빈 값은 '포스터 없음'(작품을 고르지 않고 제목만 입력한 경우)이므로 허용한다.
+    @Size(max = TmdbImagePath.MAX_LENGTH, message = "포스터 정보가 올바르지 않습니다.")
+    @Pattern(regexp = "(" + TmdbImagePath.REGEX + ")?", message = "포스터 정보가 올바르지 않습니다.")
     private String posterPath;
 
     @Size(max = 1000, message = "한줄평은 1000자 이하로 입력해주세요.")
@@ -77,6 +82,8 @@ public class RecordForm {
         if (wr.getContent() != null) {
             form.tmdbId = wr.getContent().getId().getTmdbId();
             form.mediaType = wr.getContent().getId().getMediaType();
+            // 형식에 맞지 않는 값이 저장돼 있어도 수정 저장이 검증에 막히지 않도록 폼에는 옮기지 않는다.
+            form.posterPath = TmdbImagePath.orNull(wr.getContent().getPosterPath());
         }
         return form;
     }

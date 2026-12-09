@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import com.my.movierecord.tmdb.image.PosterSize;
+import com.my.movierecord.tmdb.image.TmdbImagePath;
 import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
 
 @Controller
@@ -120,7 +121,7 @@ public class RecordController {
             form.setTmdbId(tmdbId);
             form.setMediaType(mediaType);
             form.setTitle(title);
-            form.setPosterPath(posterPath);
+            form.setPosterPath(TmdbImagePath.orNull(posterPath));
             model.addAttribute("movieForm", form);
         }
         populateFormReferences(model);
@@ -138,7 +139,7 @@ public class RecordController {
         if (bindingResult.hasErrors()) {
             populateFormReferences(model);
             model.addAttribute("mode", "create");
-            model.addAttribute("existingThumbnailUrl", null);
+            model.addAttribute("existingThumbnailUrl", images.poster(form.getPosterPath(), PosterSize.W342));
             return "records/form";
         }
         User user = userRepository.findByUsername(userDetails.getUsername())
@@ -186,7 +187,8 @@ public class RecordController {
             populateFormReferences(model);
             model.addAttribute("mode", "edit");
             model.addAttribute("movieId", id);
-            model.addAttribute("existingThumbnailUrl", thumbnailUrl(record));
+            // 수정 화면에서 다른 작품을 골랐을 수 있으므로 저장된 기록이 아니라 제출된 폼 기준으로 표시한다.
+            model.addAttribute("existingThumbnailUrl", images.poster(form.getPosterPath(), PosterSize.W342));
             return "records/form";
         }
         watchRecordService.update(id, form.toCommand(null));

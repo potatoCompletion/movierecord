@@ -12,7 +12,7 @@ public record RecordListItem(
         Long id,
         String title,
         LocalDate watchedDate,
-        String thumbnailUrl,   // TMDB CDN 완성 URL (w342), posterPath 없으면 null
+        String thumbnailUrl,   // TMDB CDN 완성 URL (w342), posterPath 가 없거나 TMDB 경로 형식이 아니면 null
         BigDecimal rating,
         RecordDetail detail,
         List<Emotion> emotions
