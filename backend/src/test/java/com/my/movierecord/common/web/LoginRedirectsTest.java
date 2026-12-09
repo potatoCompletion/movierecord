@@ -18,7 +18,8 @@ class LoginRedirectsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/", "/login", "/auth/login", "/auth/signup", "/auth/logout", "/auth"})
+    @ValueSource(strings = {"/", "/login", "/login/", "/login/oauth2/code/google", "/auth/login", "/auth/signup", "/auth/logout",
+            "/auth"})
     void 홈과_로그인_화면_자신은_next_로_넣지_않는다(String path) {
         assertThat(LoginRedirects.loginUrlReturningTo(new MockHttpServletRequest("GET", path))).isEqualTo("/auth/login");
     }
@@ -30,7 +31,7 @@ class LoginRedirectsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/errors", "/error-log", "/authors"})
+    @ValueSource(strings = {"/errors", "/error-log", "/authors", "/logins"})
     void 접두사만_같은_다른_경로는_next_로_넣는다(String path) {
         assertThat(LoginRedirects.loginUrlReturningTo(new MockHttpServletRequest("GET", path)))
                 .isEqualTo("/auth/login?next=%2F" + path.substring(1));
