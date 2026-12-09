@@ -56,7 +56,9 @@ public class CacheConfig implements CachingConfigurer {
     @Profile("prod")
     public RedisCacheManager cacheManager(RedisConnectionFactory connectionFactory, ObjectMapper objectMapper,
                                           @Value("${app.cache.person-detail.ttl}") Duration personDetailTtl,
-                                          @Value("${app.cache.fail-open.cooldown}") Duration failOpenCooldown) {
+                                          @Value("${app.cache.fail-open.cooldown}") Duration failOpenCooldown,
+                                          @Value("${spring.data.redis.timeout:#{null}}") Duration redisCommandTimeout) {
+        requireValidFailOpenCooldown(failOpenCooldown, redisCommandTimeout);
         GenericJacksonJsonRedisSerializer serializer = GenericJacksonJsonRedisSerializer.builder().build();
 
         RedisCacheConfiguration config = RedisCacheConfiguration.defaultCacheConfig()
@@ -94,6 +96,21 @@ public class CacheConfig implements CachingConfigurer {
                 .withCacheConfiguration("megaboxBookableMovies", cinemaMoviesConfig)
                 .withCacheConfiguration(PersonDetailService.CACHE, personDetailConfig)
                 .build();
+    }
+
+    /**
+     * fail-open 캐시의 건너뛰기 시간 검사. 0 이하면 건너뛰지 않으므로 Redis 가 멈췄을 때 요청마다 타임아웃을 다시 기다리고,
+     * Redis 명령 타임아웃({@code spring.data.redis.timeout}) 이하면 다시 써 보는 호출이 아직 타임아웃을 기다리는 동안 다음
+     * 호출이 또 써 보게 된다. 둘 다 설정 실수라 시작을 막는다. 타임아웃을 설정하지 않았으면 비교하지 않는다.
+     */
+    static void requireValidFailOpenCooldown(Duration cooldown, Duration redisCommandTimeout) {
+        if (cooldown == null || cooldown.isNegative() || cooldown.isZero()) {
+            throw new IllegalStateException("app.cache.fail-open.cooldown must be positive: " + cooldown);
+        }
+        if (redisCommandTimeout != null && cooldown.compareTo(redisCommandTimeout) <= 0) {
+            throw new IllegalStateException("app.cache.fail-open.cooldown (" + cooldown
+                    + ") must be longer than spring.data.redis.timeout (" + redisCommandTimeout + ")");
+        }
     }
 
     private static RedisCacheConfiguration typedList(RedisCacheConfiguration base, ObjectMapper objectMapper,

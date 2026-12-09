@@ -43,7 +43,7 @@ class PersonDetailRedisOutageTest {
         @Bean
         RedisCacheManager cacheManager(RedisConnectionFactory redisConnectionFactory) {
             return new CacheConfig().cacheManager(redisConnectionFactory, JsonMapper.builder().build(),
-                    Duration.ofHours(6), Duration.ofMinutes(1));
+                    Duration.ofHours(6), Duration.ofMinutes(1), Duration.ofSeconds(1));
         }
     }
 

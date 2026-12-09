@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.convert.DurationStyle;
 import org.springframework.data.redis.cache.RedisCache;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
@@ -15,11 +16,15 @@ import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializ
 import org.springframework.data.redis.serializer.RedisSerializationContext.SerializationPair;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.io.InputStream;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 /**
@@ -35,7 +40,7 @@ class CacheConfigTest {
     @BeforeEach
     void setUp() {
         cacheManager = new CacheConfig().cacheManager(mock(RedisConnectionFactory.class), JsonMapper.builder().build(),
-                Duration.ofHours(6), Duration.ofSeconds(5));
+                Duration.ofHours(6), Duration.ofSeconds(5), Duration.ofSeconds(1));
         // builder().build() 는 캐시를 초기화하지 않으므로 명시적으로 초기화해야 getCacheConfigurations() 가 채워진다.
         cacheManager.initializeCaches();
     }
@@ -135,5 +140,46 @@ class CacheConfigTest {
 
         assertThat(cache).isNotNull();
         assertThat(cache.getNativeCache()).isInstanceOf(FailOpenRedisCacheWriter.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PT0S", "PT-1S"})
+    void fail_open_cooldown_이_0_이하면_시작하지_않는다(String cooldown) {
+        assertThatThrownBy(() -> CacheConfig.requireValidFailOpenCooldown(Duration.parse(cooldown), Duration.ofSeconds(1)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("app.cache.fail-open.cooldown");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PT1S", "PT0.5S"})
+    void fail_open_cooldown_이_Redis_타임아웃_이하면_시작하지_않는다(String cooldown) {
+        assertThatThrownBy(() -> CacheConfig.requireValidFailOpenCooldown(Duration.parse(cooldown), Duration.ofSeconds(1)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("spring.data.redis.timeout");
+    }
+
+    @Test
+    void fail_open_cooldown_이_Redis_타임아웃보다_길거나_타임아웃_설정이_없으면_통과한다() {
+        assertThatCode(() -> CacheConfig.requireValidFailOpenCooldown(Duration.ofSeconds(5), Duration.ofSeconds(1)))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> CacheConfig.requireValidFailOpenCooldown(Duration.ofSeconds(5), null))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void 운영_설정의_fail_open_cooldown_은_운영_Redis_타임아웃보다_길다() throws Exception {
+        Properties base = new Properties();
+        Properties prod = new Properties();
+        try (InputStream in = getClass().getResourceAsStream("/application.properties");
+             InputStream prodIn = getClass().getResourceAsStream("/application-prod.properties")) {
+            base.load(in);
+            prod.load(prodIn);
+        }
+        Duration cooldown = DurationStyle.detectAndParse(
+                base.getProperty("app.cache.fail-open.cooldown"));
+        Duration timeout = DurationStyle.detectAndParse(
+                prod.getProperty("spring.data.redis.timeout"));
+
+        assertThatCode(() -> CacheConfig.requireValidFailOpenCooldown(cooldown, timeout)).doesNotThrowAnyException();
     }
 }
