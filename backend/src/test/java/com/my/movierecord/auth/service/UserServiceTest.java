@@ -47,7 +47,7 @@ class UserServiceTest {
 
         userService.signup(form);
 
-        then(userRepository).should().save(any(User.class));
+        then(userRepository).should().saveAndFlush(any(User.class));
     }
 
     @Test
@@ -63,7 +63,7 @@ class UserServiceTest {
                 .isInstanceOf(UserAlreadyExistsException.class)
                 .hasMessageContaining("existing");
 
-        then(userRepository).should(never()).save(any());
+        then(userRepository).should(never()).saveAndFlush(any());
     }
 
     @Test

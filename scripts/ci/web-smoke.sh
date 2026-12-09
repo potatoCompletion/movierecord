@@ -108,11 +108,48 @@ reject_header missing 'immutable'
 expect_header missing '^x-content-type-options: nosniff$'
 
 # 4) 나머지 경로는 Spring(app) 프록시 그대로. SPA 보안 헤더가 덧붙지 않는다.
-for path in / /api/people/1 /person /index.html /search?q=test /images/murabel_logo.png; do
+for path in / /api/people/1 /api/me /api/auth/csrf /api/auth/refresh /person /index.html /search?q=test /images/murabel_logo.png; do
     fetch "$path" proxied
     expect_status proxied 200
     expect_body proxied "^app-stub $path\$"
     reject_header proxied '^content-security-policy:'
 done
+
+# 5) 인증 POST 레이트리밋. 상태 코드를 공백으로 이어 붙여 돌려준다. $1 경로, $2 횟수.
+post_codes() {
+    local codes=""
+    for _ in $(seq 1 "$2"); do
+        codes+="$(curl -ks -X POST -o /dev/null -w '%{http_code}' "$base$1") " || fail "POST $1: request failed"
+    done
+    echo "$codes"
+}
+# auth_post(5r/m, burst 5): 처음 요청은 Spring 으로 가고, 한도를 넘으면 429.
+codes="$(post_codes /api/auth/login 8)"
+[[ "$codes" == 200* ]] || fail "POST /api/auth/login: first status not 200 ($codes)"
+[[ "$codes" == *429* ]] || fail "POST /api/auth/login: no 429 within 8 requests ($codes)"
+# 회원가입 API 는 로그인과 같은 auth_post 존(IP 당 합산)이라 이미 소진돼 있다.
+codes="$(post_codes /api/auth/signup 1)"
+[[ "$codes" == "429 " ]] || fail "POST /api/auth/signup: want 429 from shared auth_post zone ($codes)"
+# 토큰 회전은 별도 존(auth_refresh, 30r/m, burst 10)이라 로그인 한도와 무관하게 통과하다가, 한도를 넘으면 429.
+codes="$(post_codes /api/auth/refresh 14)"
+[[ "$codes" == 200* ]] || fail "POST /api/auth/refresh: first status not 200 ($codes)"
+[[ "$codes" == *429* ]] || fail "POST /api/auth/refresh: no 429 within 14 requests ($codes)"
+
+# 6) API 경로의 429 는 Problem JSON(code RATE_LIMITED). 폼 경로(/login)는 같은 존을 쓰지만 nginx 기본 응답 그대로다.
+post_fetch() {
+    if ! curl -ks -X POST -D "$work/$2.headers" -o "$work/$2.body" -w '%{http_code}' "$base$1" > "$work/$2.status"; then
+        fail "POST $1: request failed"
+    fi
+    tr -d '\r' < "$work/$2.headers" | tr '[:upper:]' '[:lower:]' > "$work/$2.h"
+}
+post_fetch /api/auth/login limited_api
+expect_status limited_api 429
+expect_header limited_api '^content-type: application/problem+json'
+expect_body limited_api '"code":"RATE_LIMITED"'
+expect_body limited_api '"status":429'
+expect_body limited_api '"instance":"/api/auth/login"'
+post_fetch /login limited_form
+expect_status limited_form 429
+reject_header limited_form '^content-type: application/problem+json'
 
 echo "web smoke test passed: $image"

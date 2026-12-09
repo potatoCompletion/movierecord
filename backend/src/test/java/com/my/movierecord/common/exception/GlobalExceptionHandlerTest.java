@@ -8,12 +8,16 @@ import org.springframework.stereotype.Controller;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.client.ResourceAccessException;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON;
+import static org.springframework.http.MediaType.TEXT_PLAIN;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -33,6 +37,22 @@ class GlobalExceptionHandlerTest {
         mockMvc = MockMvcBuilders.standaloneSetup(new ThrowingController())
                 .setControllerAdvice(new GlobalExceptionHandler(objectMapper))
                 .build();
+    }
+
+    /** 핸들러를 고르기 전에 나는 415 도 500 이 아니다. 화면 경로는 기존 형식(뷰), /api/** 는 Problem. */
+    @Test
+    void 지원하지_않는_Content_Type은_415_화면경로는_뷰() throws Exception {
+        mockMvc.perform(post("/boom/json-only").contentType(TEXT_PLAIN).content("x"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(view().name("error/500"));
+    }
+
+    @Test
+    void 지원하지_않는_Content_Type은_415_API경로는_Problem() throws Exception {
+        mockMvc.perform(post("/api/boom/json-only").contentType(TEXT_PLAIN).content("x"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"));
     }
 
     @Test
@@ -89,6 +109,11 @@ class GlobalExceptionHandlerTest {
 
     @Controller
     static class ThrowingController {
+
+        @PostMapping(value = {"/boom/json-only", "/api/boom/json-only"}, consumes = "application/json")
+        String jsonOnly() {
+            return "ok";
+        }
 
         @GetMapping("/boom/entity-not-found")
         String entityNotFound() {

@@ -11,7 +11,7 @@
 
 | 태그 | 제안 `/api/**` 엔드포인트 수 | 비고 |
 |---|---|---|
-| auth | 6 (+ 브라우저 리다이렉트 2개는 /api 밖에 둠) | me, csrf, login, signup, token/refresh, logout |
+| auth | 6 (+ 브라우저 리다이렉트 2개는 /api 밖에 둠) | me, csrf, login, signup, refresh, logout (인증 1단계에서 구현, 경로는 `/api/me`, `/api/auth/*`) |
 | home | 6 | 섹션별로 나눔 (spotlights, box-office, now-playing, upcoming, top-ratings, recent-records) |
 | content | 3 | movie, tv, movie booking-links (PR #14) |
 | person | 1 | |
@@ -30,7 +30,7 @@
 | 매처 | 규칙 |
 |---|---|
 | `/`, `/auth/login`, `/auth/signup`, `/css/**`, `/js/**`, `/images/**`, `/webjars/**`, `/error`, `/search`, `/movie/**`, `/tv/**`, `/person/**`, `/api/tmdb/search/unified` | permitAll |
-| `POST /auth/token/refresh`, `POST /auth/logout` | permitAll |
+| `POST /auth/token/refresh`(인증 1단계에서 제거, `POST /api/auth/refresh`로 이동), `POST /auth/logout` | permitAll |
 | `GET /records/new` | authenticated |
 | `GET /records`, `GET /records/*` (한 세그먼트만) | permitAll |
 | `/admin/**` | `ROLE_ADMIN` |
@@ -136,7 +136,7 @@
 | POST `/login` (Security formLogin) | 공개 | username, password(form) | 성공: lastLoginAt 기록, 토큰 쌍 쿠키 발급, `302 /records`. 실패: `302 /auth/login?error`(Locked는 withdrawn, Disabled는 disabled) |
 | GET `/auth/signup` | 공개 | `signupForm` | |
 | POST `/auth/signup` | 공개 | `SignupForm`: name(필수, ≤50), username(필수, 3~20, `google_`/`naver_` 접두 금지), password(8~72), passwordConfirm(일치 검사는 컨트롤러에서) | 실패하면 폼 재렌더. 아이디 중복이면 username 필드 에러. 성공하면 PENDING 상태로 가입되고 `redirect:/auth/login?signupSuccess` |
-| POST `/auth/token/refresh` | 공개(쿠키 필요) | REFRESH_TOKEN 쿠키 | 204와 새 쿠키 2개. 쿠키가 없거나 무효/만료면 401. **현재 어떤 JS도 이 엔드포인트를 호출하지 않는다** → 지금은 15분 뒤 사실상 로그아웃 상태가 되는 것으로 보임(확인 필요) |
+| POST `/auth/token/refresh` **(인증 1단계에서 제거. `POST /api/auth/refresh`로 이동)** | 공개(쿠키 필요) | REFRESH_TOKEN 쿠키 | 204와 새 쿠키 2개. 쿠키가 없거나 무효/만료면 401. **현재 어떤 JS도 이 엔드포인트를 호출하지 않는다** → 지금은 15분 뒤 사실상 로그아웃 상태가 되는 것으로 보임(확인 필요) |
 | POST `/auth/logout` | 공개 | REFRESH_TOKEN 쿠키 | refresh 폐기, 쿠키 삭제, `redirect:/` |
 | GET `/oauth2/authorization/{google|naver}` | 공개 | | IdP로 302. 인가 요청은 서명 쿠키에 저장 |
 | GET `/login/oauth2/code/{id}` | 공개 | | 성공하면 쿠키 발급 후 `302 /records`. 실패하면 `302 /auth/login?disabled|withdrawn|error` |
@@ -194,7 +194,7 @@ FieldError:
 | A2 | GET `/api/auth/csrf` | — | 204 + `Set-Cookie: XSRF-TOKEN` | 204 | 지연 생성되는 CSRF 토큰을 SPA 부팅 시 확보(3.4) |
 | A3 | POST `/api/auth/login` | `LoginRequest{username: string, password: string(format: password)}` | `CurrentUser` + Set-Cookie(ACCESS/REFRESH) | 200; 400 `VALIDATION_FAILED`; 401 `INVALID_CREDENTIALS`(없는 계정, 비밀번호 불일치, 소셜 전용 계정을 구분하지 않음); 403 `ACCOUNT_PENDING`; 403 `ACCOUNT_WITHDRAWN` | `POST /login` + Login*Handler 리다이렉트 |
 | A4 | POST `/api/auth/signup` | `SignupRequest{name, username, password, passwordConfirm}`(SignupForm 제약 그대로) | 201 `SignupResponse{username, status: "PENDING"}` | 201; 400 `VALIDATION_FAILED`(passwordConfirm `mismatch` 포함); 409 `USERNAME_TAKEN` | `POST /auth/signup` |
-| A5 | POST `/api/auth/token/refresh` | 쿠키 REFRESH_TOKEN | 204 + 새 쿠키 | 204; 401 `REFRESH_INVALID`, `REFRESH_EXPIRED`(재사용 탐지도 401) | `POST /auth/token/refresh` |
+| A5 | POST `/api/auth/refresh` (구현 경로. 작성 당시 제안은 `/api/auth/token/refresh`) | 쿠키 REFRESH_TOKEN | 204 + 새 쿠키 | 204; 401 `REFRESH_INVALID`, `REFRESH_EXPIRED`(재사용 탐지도 401) | `POST /auth/token/refresh` |
 | A6 | POST `/api/auth/logout` | 쿠키 | 204 + 쿠키 삭제 | 204 | `POST /auth/logout` |
 
 ```yaml
@@ -207,7 +207,7 @@ CurrentUser:
 ```
 
 - `CurrentUser`는 JWT 클레임(userId, username, role, nickname)만으로 만들 수 있다. 다만 nickname 클레임은 닉네임 변경 직후에는 옛 값이다(미결 사항 참고). DB를 조회할지 정해야 한다.
-- **쿠키 Path 문제**: REFRESH_TOKEN이 `Path=/auth`라 `/api/auth/token/refresh`로는 브라우저가 보내지 않는다. 방안 (a) refresh/logout만 `/auth/token/refresh`, `/auth/logout`에 그대로 두고 OpenAPI에는 `servers` 예외로 문서화한다. (b) Path를 `/api/auth`로 바꾼다. 이 경우 배포 시점에 기존 refresh 쿠키가 무효가 되어 사용자 전원이 다시 로그인해야 하고, 전환 기간에 두 경로를 모두 지원해야 한다. → 결정 필요.
+- **쿠키 Path 문제**: REFRESH_TOKEN이 `Path=/auth`라 `/api/auth/token/refresh`로는 브라우저가 보내지 않는다. 방안 (a) refresh/logout만 `/auth/token/refresh`, `/auth/logout`에 그대로 두고 OpenAPI에는 `servers` 예외로 문서화한다. (b) Path를 `/api/auth`로 바꾼다. 이 경우 배포 시점에 기존 refresh 쿠키가 무효가 되어 사용자 전원이 다시 로그인해야 하고, 전환 기간에 두 경로를 모두 지원해야 한다. → (b)로 결정·구현(브리지 없이 1회 재로그인 허용, [README](README.md) 결정 표).
 - **브라우저 리다이렉트로 유지할 것(/api 밖, OpenAPI에는 참고용으로만 기재)**: `GET /oauth2/authorization/{registrationId}`(google|naver), `GET /login/oauth2/code/{registrationId}`. SPA는 `<a href>`로 이동한다(fetch 금지). 성공/실패 핸들러의 리다이렉트 대상(`/records`, `/auth/login?disabled|withdrawn|error`)은 SPA 라우트가 같은 경로와 쿼리를 처리하면 수정할 필요가 없다.
 
 ### 2.2 tag: home (6)
