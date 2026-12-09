@@ -57,8 +57,10 @@ jobs:
       - name: Docker build (no push)
         run: docker build --build-context api=../api -t movierecord:ci .
 
-  # nginx/default.conf 문법·참조 검증. 운영(scripts/deploy.sh)과 같은 이미지로 nginx -t 를 돌린다.
+  # nginx/default.conf 문법·참조 검증. 운영 웹 이미지의 베이스(nginx:stable)로 nginx -t 를 돌린다.
+  # 운영과 같은 경로에 include 파일(nginx/snippets/)도 마운트한다.
   # 인증서는 일회용 자체 서명으로 만들고(커밋하지 않음), app 호스트는 --add-host 로 해석되게 한다.
+  # scripts/deploy.sh 의 배포 전 검증과 같은 형태(--network none + --add-host)다.
   nginx-config:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -71,8 +73,9 @@ jobs:
           mkdir -p "$cert_dir"
           openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj "/CN=mu-ra-bel.com" \
             -keyout "$cert_dir/privkey.pem" -out "$cert_dir/fullchain.pem"
-          docker run --rm --add-host app:127.0.0.1 \
+          docker run --rm --network none --add-host app:127.0.0.1 \
             -v "$GITHUB_WORKSPACE/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$GITHUB_WORKSPACE/nginx/snippets:/etc/nginx/snippets:ro" \
             -v "$RUNNER_TEMP/letsencrypt:/etc/letsencrypt:ro" \
             nginx:stable nginx -t
 
@@ -108,7 +111,7 @@ jobs:
         run: npx --yes @redocly/cli@2.87.0 lint api/openapi.yaml
 
   # React SPA(frontend/). 스펙에서 API 클라이언트를 생성한 뒤 린트·타입 검사·테스트·빌드를 하고,
-  # frontend/Dockerfile 이 빌드되는지만 확인한다(push 없음, 배포 미연결).
+  # 웹 이미지(frontend/Dockerfile, 운영 nginx 컨테이너 이미지)를 빌드해(push 없음) 운영 nginx 설정으로 띄워 본다.
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -142,7 +145,13 @@ jobs:
       - name: Build
         run: npm run build
 
-      # 스펙은 빌드 컨텍스트(frontend/) 밖에 있어 named context 로 넘긴다(backend 이미지와 같은 방식).
-      - name: Docker build (no push)
+      # 스펙은 빌드 컨텍스트(frontend/) 밖에 있어 named context 로 넘긴다(backend 이미지와 같은 방식, CD 와 같은 설정).
+      - name: Docker build web image (no push)
         working-directory: .
-        run: docker build --build-context api=api -t movierecord-frontend:ci frontend
+        run: docker build --build-context api=api -t movierecord-web:ci frontend
+
+      # 운영 설정(nginx/default.conf + snippets)으로 띄워 /person/* SPA fallback·보안 헤더, /spa-assets/ 캐시,
+      # 나머지 경로의 Spring 프록시를 curl 로 확인한다. Spring 자리는 고정 응답 스텁이다.
+      - name: Smoke test web image
+        working-directory: .
+        run: bash scripts/ci/web-smoke.sh movierecord-web:ci

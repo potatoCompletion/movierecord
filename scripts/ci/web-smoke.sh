@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# 웹 이미지(frontend/Dockerfile)를 운영 nginx 설정(nginx/default.conf + nginx/snippets/)으로 띄워 라우팅과 헤더를 확인한다.
+# CI 의 frontend 잡이 실행한다. Docker 가 있으면 로컬에서도 저장소 루트에서 실행할 수 있다:
+#   bash scripts/ci/web-smoke.sh <웹 이미지>
+#
+# Spring 대신 고정 문자열을 돌려주는 nginx 컨테이너를 app 이라는 이름으로 같은 네트워크에 띄운다.
+# 응답 본문이 "app-stub" 으로 시작하면 Spring 쪽(location /)으로 프록시된 것이다.
+# 인증서는 일회용 자체 서명이고 커밋하지 않는다.
+set -euo pipefail
+
+image="${1:?usage: web-smoke.sh <web-image>}"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+work="$(mktemp -d)"
+net="web-smoke-$$"
+app="web-smoke-app-$$"
+web="web-smoke-web-$$"
+port="${WEB_SMOKE_PORT:-8443}"
+base="https://127.0.0.1:$port"
+
+cleanup() {
+    docker rm -f "$web" "$app" > /dev/null 2>&1 || true
+    docker network rm "$net" > /dev/null 2>&1 || true
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+fail() {
+    echo "FAIL: $*" >&2
+    echo "--- web container logs ---" >&2
+    docker logs "$web" >&2 || true
+    exit 1
+}
+
+cert_dir="$work/letsencrypt/live/mu-ra-bel.com"
+mkdir -p "$cert_dir"
+openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj "/CN=mu-ra-bel.com" \
+    -keyout "$cert_dir/privkey.pem" -out "$cert_dir/fullchain.pem" 2> /dev/null
+
+cat > "$work/app-stub.conf" <<'EOF'
+server {
+    listen 8080;
+    location / {
+        default_type text/plain;
+        return 200 "app-stub $request_uri\n";
+    }
+}
+EOF
+
+docker network create "$net" > /dev/null
+docker run -d --name "$app" --network "$net" --network-alias app \
+    -v "$work/app-stub.conf:/etc/nginx/conf.d/default.conf:ro" nginx:stable > /dev/null
+docker run -d --name "$web" --network "$net" -p "127.0.0.1:$port:443" \
+    -v "$repo_root/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
+    -v "$repo_root/nginx/snippets:/etc/nginx/snippets:ro" \
+    -v "$work/letsencrypt:/etc/letsencrypt:ro" \
+    "$image" > /dev/null
+
+ready=false
+for _ in $(seq 1 30); do
+    if curl -ksf -o /dev/null "$base/person/1"; then
+        ready=true
+        break
+    fi
+    sleep 1
+done
+[[ "$ready" == true ]] || fail "web container not ready after 30s ($base/person/1)"
+
+# 헤더를 소문자 이름으로 정리해 파일에 받는다. $1 경로, $2 저장 접두사.
+# 연결 실패도 set -e 로 바로 끝내지 않고 fail() 이 컨테이너 로그를 남기게 한다.
+fetch() {
+    if ! curl -ks -D "$work/$2.headers" -o "$work/$2.body" -w '%{http_code}' "$base$1" > "$work/$2.status"; then
+        fail "$1: request failed"
+    fi
+    tr -d '\r' < "$work/$2.headers" | tr '[:upper:]' '[:lower:]' > "$work/$2.h"
+}
+expect_status() { [[ "$(cat "$work/$1.status")" == "$2" ]] || fail "$1: status $(cat "$work/$1.status"), want $2"; }
+expect_header() { grep -q -- "$2" "$work/$1.h" || fail "$1: header '$2' missing"; }
+reject_header() { ! grep -q -- "$2" "$work/$1.h" || fail "$1: header '$2' must not be present"; }
+expect_body() { grep -q -- "$2" "$work/$1.body" || fail "$1: body does not contain '$2'"; }
+
+# 1) /person/* 은 SPA index.html 과 보안 헤더
+fetch /person/1 person
+expect_status person 200
+expect_header person '^content-type: text/html'
+expect_body person '<div id="root">'
+expect_header person '^cache-control: no-cache$'
+expect_header person '^x-frame-options: sameorigin$'
+expect_header person '^x-content-type-options: nosniff$'
+expect_header person '^x-xss-protection: 0$'
+expect_header person '^strict-transport-security: max-age=31536000; includesubdomains$'
+expect_header person '^referrer-policy: strict-origin-when-cross-origin$'
+expect_header person "^content-security-policy: .*img-src 'self' data: https://image.tmdb.org"
+expect_header person "^content-security-policy: .*frame-ancestors 'self'"
+
+# 2) /spa-assets/* 는 장기 캐시. index.html 이 참조하는 실제 자산 하나를 고른다.
+asset="$(grep -o '/spa-assets/[^"]*\.js' "$work/person.body" | head -n 1)"
+[[ -n "$asset" ]] || fail "index.html does not reference /spa-assets/*.js"
+fetch "$asset" asset
+expect_status asset 200
+expect_header asset '^cache-control: public, max-age=31536000, immutable$'
+expect_header asset '^x-content-type-options: nosniff$'
+expect_header asset '^content-type: .*javascript'
+
+# 3) 없는 자산은 404 이고, 오래 캐시되지 않으며, Spring 으로 넘어가지 않는다.
+fetch /spa-assets/does-not-exist.js missing
+expect_status missing 404
+reject_header missing 'immutable'
+expect_header missing '^x-content-type-options: nosniff$'
+
+# 4) 나머지 경로는 Spring(app) 프록시 그대로. SPA 보안 헤더가 덧붙지 않는다.
+for path in / /api/people/1 /person /index.html /search?q=test /images/murabel_logo.png; do
+    fetch "$path" proxied
+    expect_status proxied 200
+    expect_body proxied "^app-stub $path\$"
+    reject_header proxied '^content-security-policy:'
+done
+
+echo "web smoke test passed: $image"

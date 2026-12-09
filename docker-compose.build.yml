@@ -2,12 +2,19 @@
 # CD(scripts/deploy.sh 의 compose up --no-build)는 이 파일을 읽지 않는다.
 #   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 #
-# OpenAPI 스펙(api/)은 빌드 컨텍스트(backend/) 밖에 있어 named context 로 넘긴다(backend/Dockerfile 의 COPY --from=api).
+# OpenAPI 스펙(api/)은 빌드 컨텍스트(backend/, frontend/) 밖에 있어 named context 로 넘긴다
+# (backend/Dockerfile, frontend/Dockerfile 의 COPY --from=api).
 # additional_contexts 는 Docker Compose v2.17.0 이상이 필요하다
 # (https://github.com/docker/compose/releases/tag/v2.17.0 , https://github.com/docker/compose/pull/10369).
 services:
   app:
     build:
       context: ./backend
+      additional_contexts:
+        api: ./api
+  # 웹 이미지(nginx + React SPA 정적 파일). 운영 설정은 docker-compose.yml 의 볼륨 마운트를 그대로 쓴다.
+  nginx:
+    build:
+      context: ./frontend
       additional_contexts:
         api: ./api

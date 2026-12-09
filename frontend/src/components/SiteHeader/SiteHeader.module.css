@@ -1,0 +1,168 @@
+@layer components {
+  /* 좁은 화면: 1행 로고·로그인, 2행 검색, 3행 메뉴. 헤더가 높아지므로 고정하지 않는다.
+     md(900px, tokens.css 의 브레이크포인트) 이상: 한 줄로 두고 위에 고정한다. */
+  .header {
+    position: relative;
+    z-index: var(--z-header);
+    background: color-mix(in srgb, var(--color-bg) 82%, transparent);
+    backdrop-filter: blur(var(--header-blur));
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .inner {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      'brand account'
+      'search search'
+      'nav nav';
+    align-items: center;
+    column-gap: var(--space-4);
+    row-gap: var(--space-2);
+    max-width: var(--page-max);
+    margin-inline: auto;
+    padding: var(--space-2) var(--gutter);
+  }
+
+  .brand {
+    grid-area: brand;
+    justify-self: start;
+    display: inline-flex;
+    border-radius: var(--radius-control);
+  }
+
+  /* 서버 헤더와 같은 로고 이미지·크기(정사각형). width/height 속성은 로딩 전 자리를 잡는 용도다. */
+  .brandLogo {
+    width: auto;
+    height: var(--brand-logo-size);
+  }
+
+  .nav {
+    grid-area: nav;
+    min-width: 0;
+  }
+
+  .navList {
+    display: flex;
+    gap: var(--space-1);
+    padding: 0;
+    list-style: none;
+    overflow-x: auto;
+  }
+
+  .navLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-height-compact);
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-control);
+    color: var(--color-text-secondary);
+    font-size: var(--text-control);
+    font-weight: 600;
+    line-height: var(--leading-control);
+    text-decoration: none;
+    white-space: nowrap;
+    transition:
+      color var(--dur-fast) var(--ease-out),
+      background-color var(--dur-fast) var(--ease-out);
+  }
+
+  .navLink:hover {
+    background: var(--color-surface-raised);
+    color: var(--color-text);
+  }
+
+  .navLink:active {
+    background: var(--color-surface-overlay);
+  }
+
+  .search {
+    grid-area: search;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    transition:
+      border-color var(--dur-fast) var(--ease-out),
+      background-color var(--dur-fast) var(--ease-out);
+  }
+
+  .search:hover {
+    background: var(--color-surface-raised);
+  }
+
+  /* 입력란·버튼 각각의 포커스 링 대신 검색 상자 전체에 테두리 색으로 위치를 알린다. 링 자체는 base 의 :focus-visible 이 그린다. */
+  .search:focus-within {
+    border-color: var(--color-focus);
+  }
+
+  .searchInput {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--control-height-compact);
+    padding-inline: var(--space-4) var(--space-2);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--color-text);
+    font: inherit;
+    font-size: var(--text-control);
+  }
+
+  .searchInput::placeholder {
+    color: var(--color-text-tertiary);
+  }
+
+  .searchButton {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--control-height-compact);
+    height: var(--control-height-compact);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    transition: color var(--dur-fast) var(--ease-out);
+  }
+
+  .searchButton:hover {
+    color: var(--color-accent);
+  }
+
+  .account {
+    grid-area: account;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  @media (min-width: 900px) {
+    .header {
+      position: sticky;
+      top: 0;
+    }
+
+    .inner {
+      grid-template-columns: auto auto minmax(0, 1fr) auto;
+      grid-template-areas: 'brand nav search account';
+      padding-block: var(--space-1);
+    }
+
+    .search {
+      justify-self: end;
+      width: min(100%, var(--header-search-width));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .navLink,
+    .search,
+    .searchButton {
+      transition: none;
+    }
+  }
+}
