@@ -1,6 +1,6 @@
 name: CD
 
-# master 에 push(PR 머지)되어 CI 가 통과하면 ARM64 이미지를 빌드해 GHCR 에 올리고, SSH 로 EC2 에 배포한다.
+# master 에 push(PR 머지)되어 CI 가 통과하면 ARM64 이미지 두 개(앱, 웹=nginx+SPA)를 빌드해 GHCR 에 올리고, SSH 로 EC2 에 배포한다.
 # 수동 실행(workflow_dispatch, master 에서만)은 이미 올라간 이미지를 다시 배포한다. 롤백에 쓴다.
 on:
   workflow_run:
@@ -57,10 +57,12 @@ jobs:
         with:
           ref: ${{ env.HEAD_SHA }}
 
-      # GHCR 이미지 이름은 소문자여야 한다.
+      # GHCR 이미지 이름은 소문자여야 한다. 웹 이미지는 앱 이미지 이름에 -web 을 붙인다(scripts/deploy.sh 의 WEB_IMAGE).
       - name: Set image name
         if: steps.freshness.outputs.latest == 'true'
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          echo "WEB_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-web" >> "$GITHUB_ENV"
 
       - if: steps.freshness.outputs.latest == 'true'
         uses: docker/setup-buildx-action@v4
@@ -72,8 +74,12 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # 두 이미지 모두 커밋 SHA 태그로만 올리고, :latest 는 둘 다 성공한 뒤 마지막 단계에서 옮긴다.
+      # 한쪽만 실패했을 때 :latest 가 서로 다른 커밋을 가리키지 않게 하기 위해서다.
+
       # 테스트는 CI 에서 끝났다. Dockerfile 은 -x test 로 bootJar 만 만든다.
-      - if: steps.freshness.outputs.latest == 'true'
+      - name: Build and push app image
+        if: steps.freshness.outputs.latest == 'true'
         uses: docker/build-push-action@v7
         with:
           context: backend
@@ -84,12 +90,39 @@ jobs:
           push: true
           tags: |
             ${{ env.IMAGE }}:${{ env.HEAD_SHA }}
-            ${{ env.IMAGE }}:latest
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ env.HEAD_SHA }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # 웹 이미지: nginx:stable + React SPA 정적 파일. 린트·테스트는 CI 의 frontend 잡에서 끝났다.
+      # 운영 nginx 설정은 이미지에 굽지 않고 서버 저장소에서 마운트한다(docker-compose.yml).
+      # 캐시는 앱 이미지와 섞이지 않게 scope 를 나눈다.
+      - name: Build and push web image
+        if: steps.freshness.outputs.latest == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: frontend
+          # frontend/Dockerfile 도 COPY --from=api 로 스펙을 받는다(API 클라이언트 생성).
+          build-contexts: |
+            api=api
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ${{ env.WEB_IMAGE }}:${{ env.HEAD_SHA }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.HEAD_SHA }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+      # 레지스트리 안에서 태그만 복사한다(다시 빌드하지 않는다).
+      - name: Tag latest
+        if: steps.freshness.outputs.latest == 'true'
+        run: |
+          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$HEAD_SHA"
+          docker buildx imagetools create --tag "$WEB_IMAGE:latest" "$WEB_IMAGE:$HEAD_SHA"
 
   deploy:
     needs: build-push
