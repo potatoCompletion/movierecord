@@ -34,7 +34,7 @@ class OAuth2RedirectPropertiesTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"https://evil.example", "//evil.example", "/\\evil.example", "evil.example",
-            "javascript:alert(1)", "/a b", "/a\\b", ""})
+            "javascript:alert(1)", "/a b", "/a\\b", "", "/.//evil.example", "/%2e%2e//evil.example"})
     void 다른_오리진으로_갈_수_있는_값은_기동을_막는다(String value) {
         runner.withPropertyValues("app.auth.oauth2-redirect.failed=" + value)
                 .run(context -> assertThat(context).hasFailed());
