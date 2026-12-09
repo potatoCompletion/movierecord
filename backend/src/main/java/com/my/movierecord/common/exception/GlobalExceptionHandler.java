@@ -2,6 +2,8 @@ package com.my.movierecord.common.exception;
 
 import com.my.movierecord.auth.exception.ExpiredRefreshTokenException;
 import com.my.movierecord.auth.exception.InvalidRefreshTokenException;
+import com.my.movierecord.common.api.ApiErrorCode;
+import com.my.movierecord.common.api.ApiProblems;
 import io.github.resilience4j.bulkhead.BulkheadFullException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
@@ -14,6 +16,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.BindException;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
@@ -32,6 +35,7 @@ public class GlobalExceptionHandler {
     private static final String VIEW_404 = "error/404";
     private static final String VIEW_500 = "error/500";
     private static final String VIEW_503 = "error/503";
+    private static final int MAX_LOGGED_HEADER_LENGTH = 200;
 
     private final ObjectMapper objectMapper;
 
@@ -57,15 +61,25 @@ public class GlobalExceptionHandler {
 
     /**
      * 요청의 {@code Accept}로 줄 수 있는 형식이 없음 → 406. 핸들러를 고르기 전에 나므로 {@code ApiExceptionHandler} 범위 밖이다.
-     * (예: 본문 없는 {@code /api/auth/*} 응답에 {@code Accept: application/json}만 보낸 경우. 이전에는 500 이었다.)
+     * (예: 본문 없는 {@code /api/auth/*} 응답에 {@code Accept: application/json}만 보낸 경우.)
      */
     @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
     public ModelAndView handle406(HttpMediaTypeNotAcceptableException ex, HttpServletRequest request,
             HttpServletResponse response) throws IOException {
         log.warn("406 Not Acceptable: {} {} (Accept={})", request.getMethod(), request.getRequestURI(),
-                request.getHeader("Accept"));
-        return render(request, response, HttpStatus.NOT_ACCEPTABLE, VIEW_500,
+                truncateHeader(request.getHeader("Accept")));
+        return renderMediaTypeError(request, response, HttpStatus.NOT_ACCEPTABLE, ApiErrorCode.NOT_ACCEPTABLE,
                 "요청한 응답 형식을 지원하지 않습니다.");
+    }
+
+    /** 요청 본문의 {@code Content-Type}을 받지 않음 → 415. 406 과 같이 핸들러를 고르기 전에 난다. */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ModelAndView handle415(HttpMediaTypeNotSupportedException ex, HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
+        log.warn("415 Unsupported Media Type: {} {} (Content-Type={})", request.getMethod(), request.getRequestURI(),
+                truncateHeader(request.getContentType()));
+        return renderMediaTypeError(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                ApiErrorCode.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다.");
     }
 
     /** 도메인 엔티티 미조회 및 외부 API의 4xx(잘못된 요청/미존재) → 404. */
@@ -132,6 +146,24 @@ public class GlobalExceptionHandler {
         ModelAndView mav = new ModelAndView(view);
         mav.setStatus(status);
         return mav;
+    }
+
+    /** {@code /api/**}는 다른 API 오류와 같은 {@code Problem} 형식, 그 밖은 기존 형식(뷰 또는 {@link ApiErrorResponse}). */
+    private ModelAndView renderMediaTypeError(HttpServletRequest request, HttpServletResponse response,
+            HttpStatus status, ApiErrorCode code, String message) throws IOException {
+        if (request.getRequestURI().startsWith("/api/")) {
+            ApiProblems.write(request, response, objectMapper, status, code, message);
+            return null;
+        }
+        return render(request, response, status, VIEW_500, message);
+    }
+
+    /** 로그에 남기는 요청 헤더 값은 길이를 제한한다. */
+    private static String truncateHeader(String value) {
+        if (value == null || value.length() <= MAX_LOGGED_HEADER_LENGTH) {
+            return value;
+        }
+        return value.substring(0, MAX_LOGGED_HEADER_LENGTH) + "...(truncated)";
     }
 
     private boolean isRestRequest(HttpServletRequest request) {

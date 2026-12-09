@@ -1,7 +1,5 @@
 package com.my.movierecord.common.api;
 
-import com.my.movierecord.auth.exception.ExpiredRefreshTokenException;
-import com.my.movierecord.auth.exception.InvalidRefreshTokenException;
 import com.my.movierecord.auth.exception.UserAlreadyExistsException;
 import com.my.movierecord.common.exception.ExternalApiClientException;
 import com.my.movierecord.common.exception.ExternalApiTransientException;
@@ -24,6 +22,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -100,11 +99,7 @@ public class ApiExceptionHandler {
                                                            HttpServletRequest request) {
         log.warn("400 Bad Request (validation) at {}: {} field error(s)", request.getRequestURI(),
                 ex.getBindingResult().getFieldErrorCount());
-        List<ApiProblems.FieldViolation> errors = ex.getBindingResult().getFieldErrors().stream()
-                .map(error -> new ApiProblems.FieldViolation(error.getField(),
-                        error.getCode() == null ? "invalid" : error.getCode(),
-                        error.getDefaultMessage() == null ? "올바르지 않은 값입니다." : error.getDefaultMessage()))
-                .toList();
+        List<ApiProblems.FieldViolation> errors = ApiProblems.violationsOf(ex.getBindingResult());
         return ResponseEntity.badRequest().body(ApiProblems.validationFailed(errors));
     }
 
@@ -126,6 +121,17 @@ public class ApiExceptionHandler {
      * 로그인 실패. 매핑 순서는 폼 로그인의 {@code LoginFailureHandler}와 같다: 잠김(탈퇴) → 비활성(승인 대기) → 그 밖의 실패.
      * 상태 예외는 비밀번호 검증 이후에만 나오므로(FormLoginAuthenticationConfig) 비밀번호를 모르면 항상 401이다.
      */
+    /**
+     * 로그인 처리 중 서버 쪽 장애(사용자 조회 중 DB 오류 등). 자격 증명 실패가 아니므로 401 로 가리지 않고 500 으로 응답한다.
+     * 폼 로그인({@code LoginFailureHandler})은 이 경우도 {@code ?error}로 보내는 기존 동작 그대로다.
+     */
+    @ExceptionHandler(InternalAuthenticationServiceException.class)
+    public ResponseEntity<ProblemDetail> handleAuthenticationServiceError(InternalAuthenticationServiceException ex,
+                                                                          HttpServletRequest request) {
+        log.error("500 Internal Server Error (authentication service) at {}", request.getRequestURI(), ex);
+        return problem(HttpStatus.INTERNAL_SERVER_ERROR, ApiErrorCode.INTERNAL_ERROR, "서버 오류가 발생했습니다.", null);
+    }
+
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ProblemDetail> handleAuthentication(AuthenticationException ex, HttpServletRequest request) {
         log.warn("Login failed at {}: {}", request.getRequestURI(), ex.getClass().getSimpleName());
@@ -143,22 +149,6 @@ public class ApiExceptionHandler {
     public ResponseEntity<ProblemDetail> handleUsernameTaken(UserAlreadyExistsException ex, HttpServletRequest request) {
         log.warn("409 Conflict at {}: username taken", request.getRequestURI());
         return problem(HttpStatus.CONFLICT, ApiErrorCode.USERNAME_TAKEN, "이미 사용 중인 아이디입니다.", null);
-    }
-
-    /** 리프레시 토큰 무효(없음·폐기·재사용·사용자 비활성) → 401. 예외 메시지(사유)는 로그에만 남긴다. */
-    @ExceptionHandler(InvalidRefreshTokenException.class)
-    public ResponseEntity<ProblemDetail> handleRefreshInvalid(InvalidRefreshTokenException ex,
-                                                              HttpServletRequest request) {
-        log.warn("401 Unauthorized at {}: {}", request.getRequestURI(), ex.getMessage());
-        return problem(HttpStatus.UNAUTHORIZED, ApiErrorCode.REFRESH_INVALID, "다시 로그인해주세요.", null);
-    }
-
-    @ExceptionHandler(ExpiredRefreshTokenException.class)
-    public ResponseEntity<ProblemDetail> handleRefreshExpired(ExpiredRefreshTokenException ex,
-                                                              HttpServletRequest request) {
-        log.warn("401 Unauthorized at {}: {}", request.getRequestURI(), ex.getMessage());
-        return problem(HttpStatus.UNAUTHORIZED, ApiErrorCode.REFRESH_EXPIRED, "로그인이 만료되었습니다. 다시 로그인해주세요.",
-                null);
     }
 
     @ExceptionHandler(UnauthenticatedException.class)

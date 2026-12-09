@@ -90,6 +90,10 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           $ref: '#/components/responses/InternalError'
   /auth/signup:
@@ -125,6 +129,10 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           $ref: '#/components/responses/InternalError'
   /auth/refresh:
@@ -149,13 +157,21 @@ paths:
         '401':
           description: |
             회전할 수 없음. 다시 로그인해야 한다.
-            `code`=`REFRESH_INVALID`(쿠키 없음, 모르는 토큰, 재사용, 사용자 비활성), `REFRESH_EXPIRED`(만료)
+            `code`=`REFRESH_INVALID`(쿠키 없음, 모르는 토큰, 재사용, 사용자 비활성), `REFRESH_EXPIRED`(만료).
+            쓸 수 없는 `REFRESH_TOKEN` 쿠키는 이 응답에서 지운다(`Max-Age=0`). 다시 회전을 시도하지 않는다
+          headers:
+            Set-Cookie:
+              description: '`REFRESH_TOKEN`(Path=/api/auth)을 `Max-Age=0`으로 지운다'
+              schema:
+                type: string
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
         '403':
           $ref: '#/components/responses/CsrfInvalid'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           $ref: '#/components/responses/InternalError'
   /auth/logout:
@@ -281,6 +297,21 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    UnsupportedMediaType:
+      description: 요청 본문이 `application/json`이 아님 (`code`=`UNSUPPORTED_MEDIA_TYPE`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RateLimited:
+      description: |
+        요청이 너무 많음 (`code`=`RATE_LIMITED`). 서버 앞단(nginx)이 IP별로 제한하며 이 응답도 nginx가 만든다.
+        로그인·회원가입은 합쳐서 분당 5회(순간 5회 추가 허용), 토큰 회전은 분당 30회(순간 10회 추가 허용).
+        `Retry-After`는 보내지 않는다. 잠시 기다린 뒤 다시 시도한다
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     Unauthenticated:
       description: 로그인이 필요함 (`code`=`UNAUTHENTICATED`)
       content:
@@ -390,42 +421,37 @@ components:
       enum: [movie, tv]
     LoginRequest:
       type: object
+      description: 비어 있거나 공백뿐이면 400 `VALIDATION_FAILED`(필드 `code`=`NotBlank`)
       required: [username, password]
       properties:
         username:
           type: string
-          minLength: 1
-          maxLength: 50
         password:
           type: string
           format: password
-          minLength: 1
-          maxLength: 72
     SignupRequest:
       type: object
-      description: 서버 렌더링 회원가입 화면(`SignupForm`)과 같은 규칙. 공백만 있는 값도 빈 값으로 본다
+      description: |
+        검증 규칙은 서버 렌더링 회원가입 화면(`SignupForm`) 한곳에만 있고, 이 API도 그 규칙과 메시지를 그대로 쓴다.
+        그래서 아래 규칙은 스키마 제약(minLength 등)이 아니라 설명으로만 적는다. 위반하면 400 `VALIDATION_FAILED`이고,
+        `errors[].code`는 제약 이름(`NotBlank`, `Size`, `Pattern`, `Utf8MaxBytes`) 또는 `mismatch`,
+        `errors[].message`는 요청 언어와 관계없이 한국어 고정 문구다. 공백만 있는 값은 빈 값으로 본다.
       required: [name, username, password, passwordConfirm]
       properties:
         name:
           type: string
-          minLength: 1
-          maxLength: 50
+          description: 필수, 50자 이내
         username:
           type: string
-          minLength: 3
-          maxLength: 20
-          pattern: '^(?!(google|naver)_).*$'
-          description: '`google_`, `naver_`로 시작할 수 없다(소셜 로그인 계정 아이디와 겹치지 않게)'
+          description: 필수, 3~20자. `google_`, `naver_`로 시작할 수 없다(소셜 로그인 계정 아이디와 겹치지 않게)
         password:
           type: string
           format: password
-          minLength: 8
-          maxLength: 72
+          description: 필수, 8~72자이면서 UTF-8로 72바이트 이내(한글은 한 글자에 3바이트)
         passwordConfirm:
           type: string
           format: password
-          minLength: 1
-          maxLength: 72
+          description: 필수, `password`와 같아야 한다(다르면 `code`=`mismatch`)
     SignupResponse:
       type: object
       required: [username, status]

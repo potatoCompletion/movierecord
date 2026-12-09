@@ -1,5 +1,6 @@
 package com.my.movierecord.auth.dto;
 
+import com.my.movierecord.common.validation.Utf8MaxBytes;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -21,6 +22,8 @@ public class SignupForm {
 
     @NotBlank(message = "비밀번호를 입력해주세요.")
     @Size(min = 8, max = 72, message = "비밀번호는 8~72자 사이여야 합니다.")
+    // BCrypt 상한. 한글 등 여러 바이트 글자는 72자보다 먼저 걸린다(예: 한글 24자).
+    @Utf8MaxBytes(value = 72, message = "비밀번호가 너무 깁니다. 한글은 한 글자가 3바이트로 계산되어 72바이트 이내여야 합니다.")
     private String password;
 
     @NotBlank(message = "비밀번호 확인을 입력해주세요.")

@@ -9,6 +9,7 @@ import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
+import org.springframework.validation.BindingResult;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -35,6 +36,15 @@ public final class ApiProblems {
         ProblemDetail body = of(HttpStatus.BAD_REQUEST, ApiErrorCode.VALIDATION_FAILED, "입력값을 확인해주세요.");
         body.setProperty(ERRORS, errors.stream().map(FieldViolation::toMap).toList());
         return body;
+    }
+
+    /** 바인딩 결과의 필드 오류를 그대로 옮긴다. 메시지는 검증기가 만든 문구다. */
+    public static List<FieldViolation> violationsOf(BindingResult bindingResult) {
+        return bindingResult.getFieldErrors().stream()
+                .map(error -> new FieldViolation(error.getField(),
+                        error.getCode() == null ? "invalid" : error.getCode(),
+                        error.getDefaultMessage() == null ? "올바르지 않은 값입니다." : error.getDefaultMessage()))
+                .toList();
     }
 
     /** 보안 필터 단계에서 {@code application/problem+json} 응답을 쓴다. */

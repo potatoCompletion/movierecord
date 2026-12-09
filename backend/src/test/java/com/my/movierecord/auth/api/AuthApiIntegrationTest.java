@@ -24,6 +24,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -34,6 +35,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -47,6 +49,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+// XSRF-TOKEN 쿠키 발급을 단언하므로, csrf() 후처리기가 저장소를 바꿔 둔 컨텍스트를 이어 받지 않게 새로 시작한다(docs/testing.md).
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 class AuthApiIntegrationTest {
 
     private static final String PASSWORD = "correct-pass1";
@@ -263,6 +267,99 @@ class AuthApiIntegrationTest {
                 .andExpect(redirectedUrl("/auth/login"));
     }
 
+    // ===== CSRF 회귀: 토큰을 엉뚱한 곳·형태로 보내면 모두 403 =====
+
+    @Test
+    void 회원가입_API는_CSRF_토큰이_없으면_403() throws Exception {
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signupJson("ai_csrf_none")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+        assertThat(userRepository.findByUsername("ai_csrf_none")).isEmpty();
+    }
+
+    /** {@code _csrf} 파라미터는 XOR 마스킹 값만 받는다. 쿠키 원문을 넣으면 거절한다. */
+    @Test
+    void 회원가입_폼의_csrf_파라미터에_원문_토큰을_넣으면_403() throws Exception {
+        PageToken page = pageToken("/auth/signup");
+
+        mockMvc.perform(post("/auth/signup")
+                        .cookie(page.xsrfCookie())
+                        .param("_csrf", page.xsrfCookie().getValue())
+                        .param("name", "가입자")
+                        .param("username", "ai_csrf_raw")
+                        .param("password", "pass12345")
+                        .param("passwordConfirm", "pass12345"))
+                .andExpect(status().isForbidden());
+        assertThat(userRepository.findByUsername("ai_csrf_raw")).isEmpty();
+    }
+
+    /** {@code X-XSRF-TOKEN} 헤더는 쿠키 원문만 받는다. 화면의 마스킹 값을 넣으면 거절한다. */
+    @Test
+    void 회원가입_API_헤더에_마스킹_토큰을_넣으면_403() throws Exception {
+        PageToken page = pageToken("/auth/signup");
+
+        mockMvc.perform(post("/api/auth/signup")
+                        .cookie(page.xsrfCookie())
+                        .header("X-XSRF-TOKEN", page.hiddenToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signupJson("ai_csrf_masked")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+        assertThat(userRepository.findByUsername("ai_csrf_masked")).isEmpty();
+    }
+
+    /** 끝에 / 가 붙은 경로는 로그인 엔드포인트가 아니다. 공개 규칙을 우회하지 못하고 미인증 401 이다. */
+    @Test
+    void 끝에_슬래시가_붙은_로그인_경로는_401() throws Exception {
+        Cookie xsrf = fetchXsrfCookie();
+
+        mockMvc.perform(apiPost("/api/auth/login/", xsrf)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("ai_active", PASSWORD)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    // ===== 서버 렌더링 회원가입: 500 이 되던 입력 =====
+
+    /** 한글 25자(75바이트) 비밀번호는 BCrypt 상한을 넘는다. 폼 오류로 다시 그려야 한다(500 아님). */
+    @Test
+    void 서버_렌더링_회원가입은_72바이트를_넘는_비밀번호를_필드_오류로_돌려준다() throws Exception {
+        PageToken page = pageToken("/auth/signup");
+        String password = "가".repeat(25);
+
+        mockMvc.perform(post("/auth/signup")
+                        .cookie(page.xsrfCookie())
+                        .param("_csrf", page.hiddenToken())
+                        .param("name", "가입자")
+                        .param("username", "ai_long_pw")
+                        .param("password", password)
+                        .param("passwordConfirm", password))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeHasFieldErrorCode("signupForm", "password", "Utf8MaxBytes"));
+        assertThat(userRepository.findByUsername("ai_long_pw")).isEmpty();
+    }
+
+    /** 다른 사용자가 닉네임으로 쓰는 값을 아이디로 가입해도 가입된다(기본 닉네임에 숫자 접미사). */
+    @Test
+    void 아이디가_다른_사용자의_닉네임과_같아도_가입된다() throws Exception {
+        User owner = userRepository.findByUsername("ai_active").orElseThrow();
+        owner.updateNickname("ai_nick_taken");
+        userRepository.save(owner);
+        Cookie xsrf = fetchXsrfCookie();
+
+        mockMvc.perform(apiPost("/api/auth/signup", xsrf)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signupJson("ai_nick_taken")))
+                .andExpect(status().isCreated());
+
+        User created = userRepository.findByUsername("ai_nick_taken").orElseThrow();
+        createdUserIds.add(created.getId());
+        assertThat(created.getNickname()).matches("ai_nick_taken_\\d{4}");
+    }
+
     /** 2단계(SPA 로그인 화면)로 바꾸기 전까지 OAuth2 리다이렉트 대상은 지금 동작과 같아야 한다. */
     @Test
     void OAuth2_리다이렉트_기본값은_현재_동작과_같다() {
@@ -305,6 +402,11 @@ class AuthApiIntegrationTest {
         // 숨은 필드는 XOR 마스킹 값이라 쿠키 원문과 다르다(BREACH 보호).
         assertThat(matcher.group(1)).isNotEqualTo(xsrf.getValue());
         return new PageToken(xsrf, matcher.group(1));
+    }
+
+    private static String signupJson(String username) {
+        return "{\"name\":\"가입자\",\"username\":\"%s\",\"password\":\"pass12345\",\"passwordConfirm\":\"pass12345\"}"
+                .formatted(username);
     }
 
     private static String loginJson(String username, String password) {

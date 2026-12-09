@@ -9,6 +9,7 @@ import com.my.movierecord.auth.domain.User;
 import com.my.movierecord.auth.dto.SignupForm;
 import com.my.movierecord.auth.dto.TokenPair;
 import com.my.movierecord.auth.enums.UserStatus;
+import com.my.movierecord.auth.exception.ExpiredRefreshTokenException;
 import com.my.movierecord.auth.exception.InvalidRefreshTokenException;
 import com.my.movierecord.auth.oauth.CustomUserPrincipal;
 import com.my.movierecord.auth.repository.UserRepository;
@@ -17,31 +18,40 @@ import com.my.movierecord.auth.service.AuthSessionService;
 import com.my.movierecord.auth.service.TokenService;
 import com.my.movierecord.auth.service.UserService;
 import com.my.movierecord.common.api.ApiController;
+import com.my.movierecord.common.api.ApiErrorCode;
+import com.my.movierecord.common.api.ApiProblems;
 import com.my.movierecord.common.api.ApiProblems.FieldViolation;
 import com.my.movierecord.common.api.FieldValidationException;
 import com.my.movierecord.common.api.UnauthenticatedException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 
 /**
  * 인증 API({@code /api/auth/*}, {@code /api/me}). 계약은 {@code api/openapi.yaml}이고 매핑은 생성된 {@link AuthApi}가 갖는다.
  *
  * <p>서버 렌더링 화면의 폼 로그인({@code POST /login}), 회원가입({@code POST /auth/signup}), 로그아웃({@code POST /auth/logout})과
- * 같은 서비스·검증 규칙을 쓴다. 실패 응답은 {@code ApiExceptionHandler}가 {@code Problem}으로 바꾼다.
+ * 같은 서비스·검증 규칙을 쓴다. 실패 응답은 {@code ApiExceptionHandler}가 {@code Problem}으로 바꾸고, 요청 본문 검증 실패와
+ * 토큰 회전 실패만 이 컨트롤러의 {@code @ExceptionHandler}가 맡는다(메시지 원천 통일, 죽은 리프레시 쿠키 삭제).
  */
+@Slf4j
 @RequiredArgsConstructor
 @ApiController
 public class AuthApiController implements AuthApi {
@@ -79,6 +89,10 @@ public class AuthApiController implements AuthApi {
      */
     @Override
     public ResponseEntity<CurrentUser> login(LoginRequest loginRequest, @Nullable String refreshToken) {
+        List<FieldViolation> errors = loginErrors(loginRequest);
+        if (!errors.isEmpty()) {
+            throw new FieldValidationException(errors);
+        }
         Authentication authentication = apiAuthenticationManager.authenticate(
                 UsernamePasswordAuthenticationToken.unauthenticated(loginRequest.getUsername(), loginRequest.getPassword()));
         String username = ((CustomUserPrincipal) authentication.getPrincipal()).getUsername();
@@ -88,11 +102,17 @@ public class AuthApiController implements AuthApi {
                 .body(toCurrentUser(session.user()));
     }
 
-    /** 서버 렌더링 회원가입과 같은 {@link SignupForm} 규칙(메시지 포함)과 비밀번호 확인 검사를 거친다. */
+    /**
+     * 서버 렌더링 회원가입과 같은 {@link SignupForm} 규칙(메시지 포함)과 비밀번호 확인 검사를 거친다. 검증 규칙은
+     * {@code SignupForm} 한곳에만 있고, 스펙의 {@code SignupRequest}에는 필수 여부만 있다.
+     */
     @Override
     public ResponseEntity<SignupResponse> signup(SignupRequest signupRequest) {
         SignupForm form = toForm(signupRequest);
-        validate(form);
+        List<FieldViolation> errors = signupErrors(form);
+        if (!errors.isEmpty()) {
+            throw new FieldValidationException(errors);
+        }
         userService.signup(form);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new SignupResponse(form.getUsername(), SignupResponse.StatusEnum.PENDING));
@@ -115,7 +135,52 @@ public class AuthApiController implements AuthApi {
         return ResponseEntity.noContent().headers(setCookies(cookieUtil.clearingCookies())).build();
     }
 
-    private void validate(SignupForm form) {
+    /**
+     * 생성된 인터페이스의 {@code @Valid}는 스펙의 필수 필드가 빠졌을 때만 실패한다. 그 경우에도 오류 목록은 이 컨트롤러의
+     * 규칙(회원가입은 {@link SignupForm})으로 다시 만들어, 응답 메시지가 검증기 기본 문구나 요청 언어에 따라 달라지지 않게 한다.
+     */
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ProblemDetail> handleInvalidBody(MethodArgumentNotValidException ex) {
+        Object target = ex.getBindingResult().getTarget();
+        List<FieldViolation> errors = switch (target) {
+            case SignupRequest request -> signupErrors(toForm(request));
+            case LoginRequest request -> loginErrors(request);
+            case null, default -> List.of();
+        };
+        if (errors.isEmpty()) {
+            errors = ApiProblems.violationsOf(ex.getBindingResult());
+        }
+        return ResponseEntity.badRequest().body(ApiProblems.validationFailed(errors));
+    }
+
+    /**
+     * 토큰 회전 실패(401)는 쓸 수 없는 리프레시 쿠키를 함께 지운다. 남겨 두면 클라이언트가 같은 쿠키로 회전을 되풀이한다.
+     * 두 예외는 토큰 회전에서만 나온다.
+     */
+    @ExceptionHandler({InvalidRefreshTokenException.class, ExpiredRefreshTokenException.class})
+    public ResponseEntity<ProblemDetail> handleRefreshFailure(RuntimeException ex, HttpServletRequest request) {
+        log.warn("401 Unauthorized at {}: {}", request.getRequestURI(), ex.getMessage());
+        ProblemDetail body = ex instanceof ExpiredRefreshTokenException
+                ? ApiProblems.of(HttpStatus.UNAUTHORIZED, ApiErrorCode.REFRESH_EXPIRED, "로그인이 만료되었습니다. 다시 로그인해주세요.")
+                : ApiProblems.of(HttpStatus.UNAUTHORIZED, ApiErrorCode.REFRESH_INVALID, "다시 로그인해주세요.");
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .headers(setCookies(List.of(cookieUtil.clearingRefreshCookie())))
+                .body(body);
+    }
+
+    /** 빈 값만 거른다(길이 등은 따지지 않는다). 틀린 값은 인증 실패로 처리한다. */
+    private static List<FieldViolation> loginErrors(LoginRequest request) {
+        List<FieldViolation> errors = new ArrayList<>();
+        if (request.getUsername() == null || request.getUsername().isBlank()) {
+            errors.add(new FieldViolation("username", "NotBlank", "아이디를 입력해주세요."));
+        }
+        if (request.getPassword() == null || request.getPassword().isBlank()) {
+            errors.add(new FieldViolation("password", "NotBlank", "비밀번호를 입력해주세요."));
+        }
+        return errors;
+    }
+
+    private List<FieldViolation> signupErrors(SignupForm form) {
         List<FieldViolation> errors = new ArrayList<>(validator.validate(form).stream()
                 .sorted(Comparator.comparing((ConstraintViolation<SignupForm> v) -> v.getPropertyPath().toString()))
                 .map(v -> new FieldViolation(v.getPropertyPath().toString(),
@@ -127,9 +192,7 @@ public class AuthApiController implements AuthApi {
         if (passwordFieldsValid && form.isPasswordMismatch()) {
             errors.add(new FieldViolation("passwordConfirm", "mismatch", "비밀번호가 일치하지 않습니다."));
         }
-        if (!errors.isEmpty()) {
-            throw new FieldValidationException(errors);
-        }
+        return errors;
     }
 
     private static SignupForm toForm(SignupRequest request) {

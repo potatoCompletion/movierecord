@@ -23,5 +23,11 @@ public enum ApiErrorCode {
     /** 로그인이 필요한 API를 인증 없이 호출. */
     UNAUTHENTICATED,
     FORBIDDEN,
-    CSRF_INVALID
+    CSRF_INVALID,
+    /** 요청의 {@code Accept}로 줄 수 있는 응답 형식이 없음. 406. */
+    NOT_ACCEPTABLE,
+    /** 요청 본문의 {@code Content-Type}을 받지 않음. 415. */
+    UNSUPPORTED_MEDIA_TYPE,
+    /** 레이트리밋 초과. 429. 서버 코드가 아니라 nginx 가 이 코드로 응답한다({@code nginx/default.conf}). */
+    RATE_LIMITED
 }

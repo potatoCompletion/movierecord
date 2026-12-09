@@ -61,6 +61,11 @@ public class CookieUtil {
                 cookie(REFRESH_TOKEN, "", LEGACY_REFRESH_PATH, Duration.ZERO));
     }
 
+    /** 리프레시 쿠키만 지우는 쿠키(Max-Age=0). 토큰 회전이 실패했을 때 쓴다. */
+    public ResponseCookie clearingRefreshCookie() {
+        return cookie(REFRESH_TOKEN, "", REFRESH_PATH, Duration.ZERO);
+    }
+
     public void writeTokens(HttpServletResponse response, TokenPair tokens) {
         tokenCookies(tokens).forEach(cookie -> response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString()));
     }

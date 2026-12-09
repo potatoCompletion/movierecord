@@ -22,6 +22,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -31,9 +33,11 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -71,6 +75,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(AuthApiController.class)
 @Import({SecurityConfig.class, SecurityTestConfig.class})
 @ActiveProfiles("test")
+// XSRF-TOKEN 쿠키 발급을 단언하므로, csrf() 후처리기가 저장소를 바꿔 둔 컨텍스트를 이어 받지 않게 새로 시작한다(docs/testing.md).
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 class AuthApiContractTest {
 
     private static final String SPEC = Path.of(System.getProperty("openapi.spec", "../api/openapi.yaml"))
@@ -206,7 +212,30 @@ class AuthApiContractTest {
                 .andExpect(jsonPath("$.title").exists())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.errors[*].field", containsInAnyOrder("username", "password")));
+                .andExpect(jsonPath("$.errors[*].field", containsInAnyOrder("username", "password")))
+                .andExpect(jsonPath("$.errors[*].code", containsInAnyOrder("NotBlank", "NotBlank")))
+                .andExpect(jsonPath("$.errors[*].message", containsInAnyOrder("아이디를 입력해주세요.", "비밀번호를 입력해주세요.")));
+
+        then(authenticationManager).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void login_서버쪽_인증_장애는_401로_가리지_않고_500_INTERNAL_ERROR() throws Exception {
+        given(authenticationManager.authenticate(any()))
+                .willThrow(new InternalAuthenticationServiceException("db down"));
+
+        loginExpectingProblem(500, "INTERNAL_ERROR");
+    }
+
+    @Test
+    void login_JSON이_아닌_Content_Type은_415_Problem() throws Exception {
+        mockMvc.perform(withCsrf(post("/api/auth/login"))
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("username=alice"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"))
+                .andExpect(jsonPath("$.instance").value("/api/auth/login"));
 
         then(authenticationManager).shouldHaveNoInteractions();
     }
@@ -281,29 +310,51 @@ class AuthApiContractTest {
         then(userService).shouldHaveNoInteractions();
     }
 
-    /** 공백만 있는 이름은 스펙 길이 제약은 통과하지만 서버 렌더링 화면과 같은 {@code @NotBlank}에 걸린다. */
-    @Test
-    void signup_공백_이름_400_SignupForm_규칙과_메시지() throws Exception {
-        mockMvc.perform(withCsrf(post("/api/auth/signup"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(signupJson("   ", "newuser", "pass1234", "pass1234")))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors[0].field").value("name"))
-                .andExpect(jsonPath("$.errors[0].code").value("NotBlank"))
-                .andExpect(jsonPath("$.errors[0].message").value("이름을 입력해주세요."));
+    /**
+     * 검증 규칙과 메시지는 {@code SignupForm} 한곳에서 온다. 메시지는 요청 언어와 관계없이 같은 한국어 문구여야 한다
+     * (2단계 SPA 가 그대로 보여 준다).
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', textBlock = """
+            짧은 아이디     | {"name":"홍길동","username":"ab","password":"pass1234","passwordConfirm":"pass1234"}         | username        | Size         | 아이디는 3~20자 사이여야 합니다.
+            예약 접두사     | {"name":"홍길동","username":"naver_abc","password":"pass1234","passwordConfirm":"pass1234"}  | username        | Pattern      | 사용할 수 없는 아이디 형식입니다.
+            이름 누락       | {"username":"newuser","password":"pass1234","passwordConfirm":"pass1234"}                    | name            | NotBlank     | 이름을 입력해주세요.
+            공백 이름       | {"name":"   ","username":"newuser","password":"pass1234","passwordConfirm":"pass1234"}         | name            | NotBlank     | 이름을 입력해주세요.
+            짧은 비밀번호   | {"name":"홍길동","username":"newuser","password":"short","passwordConfirm":"short"}           | password        | Size         | 비밀번호는 8~72자 사이여야 합니다.
+            확인 불일치     | {"name":"홍길동","username":"newuser","password":"pass1234","passwordConfirm":"different"}    | passwordConfirm | mismatch     | 비밀번호가 일치하지 않습니다.
+            """)
+    void signup_검증_오류는_SignupForm의_code와_한국어_메시지(String caseName, String body, String field, String code,
+                                                    String message) throws Exception {
+        for (String language : new String[] {"ko-KR", "en-US"}) {
+            mockMvc.perform(withCsrf(post("/api/auth/signup"))
+                            .header(HttpHeaders.ACCEPT_LANGUAGE, language)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.errors", hasSize(1)))
+                    .andExpect(jsonPath("$.errors[0].field").value(field))
+                    .andExpect(jsonPath("$.errors[0].code").value(code))
+                    .andExpect(jsonPath("$.errors[0].message").value(message));
+        }
 
         then(userService).shouldHaveNoInteractions();
     }
 
+    /** BCrypt 는 72바이트를 넘는 비밀번호를 해시하지 못한다. 한글 25자(75바이트)는 72자 이내지만 400 이어야 한다(500 아님). */
     @Test
-    void signup_소셜_접두사_아이디_400() throws Exception {
+    void signup_72바이트를_넘는_비밀번호는_400_Utf8MaxBytes() throws Exception {
+        String password = "가".repeat(25);
+
         mockMvc.perform(withCsrf(post("/api/auth/signup"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(signupJson("홍길동", "google_abc", "pass1234", "pass1234")))
+                        .content(signupJson("홍길동", "newuser", password, password)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.errors[0].field").value("username"))
-                .andExpect(jsonPath("$.errors[0].code").value("Pattern"));
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.errors", hasSize(1)))
+                .andExpect(jsonPath("$.errors[0].field").value("password"))
+                .andExpect(jsonPath("$.errors[0].code").value("Utf8MaxBytes"));
 
         then(userService).shouldHaveNoInteractions();
     }
@@ -346,6 +397,22 @@ class AuthApiContractTest {
                 .andExpect(jsonPath("$.code").value("REFRESH_INVALID"));
 
         then(tokenService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void refresh_401이면_쓸_수_없는_리프레시_쿠키를_지운다() throws Exception {
+        willThrow(new InvalidRefreshTokenException("unknown")).given(tokenService).refresh(any());
+
+        MvcResult result = mockMvc.perform(withCsrf(post("/api/auth/refresh"))
+                        .cookie(new Cookie(CookieUtil.REFRESH_TOKEN, "dead")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(openApi().isValid(SPEC))
+                .andReturn();
+
+        assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .singleElement()
+                .satisfies(c -> assertThat(c).startsWith(CookieUtil.REFRESH_TOKEN + "=;")
+                        .contains("Path=/api/auth;", "Max-Age=0", "HttpOnly"));
     }
 
     @Test
@@ -425,7 +492,10 @@ class AuthApiContractTest {
     @Test
     void 본문없는_엔드포인트에_JSON만_받겠다고_하면_406이고_problem_json을_함께_받으면_204() throws Exception {
         mockMvc.perform(withCsrf(post("/api/auth/logout")).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isNotAcceptable());
+                .andExpect(status().isNotAcceptable())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("NOT_ACCEPTABLE"));
+        then(tokenService).shouldHaveNoInteractions();
 
         mockMvc.perform(withCsrf(post("/api/auth/logout"))
                         .accept(MediaType.APPLICATION_JSON, MediaType.APPLICATION_PROBLEM_JSON))

@@ -20,7 +20,7 @@ import java.io.IOException;
  * 서버 렌더링 화면은 지금처럼 Spring Security 기본 처리({@link AccessDeniedHandlerImpl}, 403 오류 페이지)를 받는다.
  *
  * <p>{@code exceptionHandling().accessDeniedHandler(...)}로 등록하면 {@code CsrfFilter}도 이 핸들러를 쓴다
- * ({@code CsrfConfigurer}가 {@code ExceptionHandlingConfigurer}의 핸들러를 가져간다). {@code SecurityConfigApiErrorTest}가
+ * ({@code CsrfConfigurer}가 {@code ExceptionHandlingConfigurer}의 핸들러를 가져간다). {@code AuthApiIntegrationTest}가
  * 이 연결을 고정한다.
  */
 public class ApiAccessDeniedHandler implements AccessDeniedHandler {
