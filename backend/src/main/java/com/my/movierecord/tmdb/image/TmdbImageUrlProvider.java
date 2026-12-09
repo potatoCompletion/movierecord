@@ -8,7 +8,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>{@code tmdb.api.image-base-url}(사이즈를 포함하지 않는 CDN 루트, 예: {@code https://image.tmdb.org/t/p})에
  * 사이즈 세그먼트와 TMDB 가 내려주는 경로({@code /abc.jpg})를 이어 붙인다.
- * 경로가 null 이거나 비어 있으면 null 을 돌려주므로 호출 측은 기존처럼 null 가드만 하면 된다.
+ * 경로가 null·빈 값이거나 TMDB 이미지 경로 형식({@link TmdbImagePath})에 맞지 않으면 null 을 돌려주므로
+ * 호출 측은 기존처럼 null 가드만 하면 된다(포스터 없음으로 표시).
  */
 @Component
 public class TmdbImageUrlProvider {
@@ -19,7 +20,7 @@ public class TmdbImageUrlProvider {
         this.baseUrl = stripTrailingSlash(baseUrl);
     }
 
-    /** 포스터 URL. posterPath 가 null/blank 면 null. */
+    /** 포스터 URL. posterPath 가 null/blank 이거나 형식에 맞지 않으면 null. */
     public String poster(String posterPath, PosterSize size) {
         return build(posterPath, size);
     }
@@ -35,7 +36,7 @@ public class TmdbImageUrlProvider {
     }
 
     private String build(String path, PosterSize size) {
-        if (path == null || path.isBlank()) {
+        if (!TmdbImagePath.isValid(path)) {
             return null;
         }
         return baseUrl + "/" + size.value() + "/" + stripLeadingSlash(path);
