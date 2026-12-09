@@ -31,8 +31,10 @@ export function problemCode(error: unknown): string | undefined {
 }
 
 // ── CSRF ────────────────────────────────────────────────────────────────
-// 서버는 csrf.spa() 다. XSRF-TOKEN 쿠키(HttpOnly 아님) 값을 그대로 X-XSRF-TOKEN 헤더에 넣는다(평문 비교).
+// 서버는 csrf.spa() 다. CSRF 쿠키(HttpOnly 아님) 값을 그대로 X-XSRF-TOKEN 헤더에 넣는다(평문 비교).
+// 쿠키 이름은 운영(Secure 쿠키)이 __Host-XSRF-TOKEN, 로컬 http 가 XSRF-TOKEN 이다. 둘 다 있으면 __Host- 를 쓴다.
 
+export const CSRF_COOKIE_SECURE = '__Host-XSRF-TOKEN';
 export const CSRF_COOKIE = 'XSRF-TOKEN';
 export const CSRF_HEADER = 'X-XSRF-TOKEN';
 const CSRF_URL = '/api/auth/csrf';
@@ -44,10 +46,10 @@ const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
  */
 const NO_REFRESH_PATHS = new Set([CSRF_URL, REFRESH_URL, '/api/auth/login', '/api/auth/signup', '/api/auth/logout']);
 
-export function readCsrfCookie(): string | null {
+function readCookie(cookieName: string): string | null {
   for (const part of document.cookie.split(';')) {
     const [name, ...rest] = part.trim().split('=');
-    if (name === CSRF_COOKIE) {
+    if (name === cookieName) {
       const value = rest.join('=');
       try {
         return value === '' ? null : decodeURIComponent(value);
@@ -57,6 +59,10 @@ export function readCsrfCookie(): string | null {
     }
   }
   return null;
+}
+
+export function readCsrfCookie(): string | null {
+  return readCookie(CSRF_COOKIE_SECURE) ?? readCookie(CSRF_COOKIE);
 }
 
 let csrfInflight: Promise<void> | null = null;

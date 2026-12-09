@@ -114,6 +114,30 @@ describe('CSRF', () => {
     expect(readCsrfCookie()).toBe('abc/def');
   });
 
+  it('운영의 __Host-XSRF-TOKEN 쿠키가 있으면 예전 이름(XSRF-TOKEN)보다 먼저 쓴다', async () => {
+    // jsdom 은 http 오리진이라 __Host- 쿠키를 받지 않으므로 document.cookie 읽기만 흉내 낸다.
+    const spy = vi
+      .spyOn(document, 'cookie', 'get')
+      .mockReturnValue('XSRF-TOKEN=legacy; __Host-XSRF-TOKEN=host%2Ftok; other=1');
+    try {
+      expect(readCsrfCookie()).toBe('host/tok');
+      const { calls } = stubFetch(() => noContent());
+      await customFetch('/api/auth/logout', { method: 'POST' });
+      expect(calls[0]?.headers.get('X-XSRF-TOKEN')).toBe('host/tok');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('__Host- 쿠키가 비어 있으면 XSRF-TOKEN 을 쓴다(로컬 http)', () => {
+    const spy = vi.spyOn(document, 'cookie', 'get').mockReturnValue('__Host-XSRF-TOKEN=; XSRF-TOKEN=local');
+    try {
+      expect(readCsrfCookie()).toBe('local');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('다른 출처로 가는 요청에는 CSRF 헤더를 붙이지 않는다', async () => {
     setCookie('tok');
     const { calls } = stubFetch(() => noContent());
