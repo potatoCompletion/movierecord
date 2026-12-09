@@ -77,6 +77,7 @@ public class RecordForm {
         if (wr.getContent() != null) {
             form.tmdbId = wr.getContent().getId().getTmdbId();
             form.mediaType = wr.getContent().getId().getMediaType();
+            form.posterPath = wr.getContent().getPosterPath();
         }
         return form;
     }

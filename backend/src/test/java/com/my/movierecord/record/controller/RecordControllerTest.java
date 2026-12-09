@@ -6,6 +6,7 @@ import com.my.movierecord.auth.service.CustomOAuth2UserService;
 import com.my.movierecord.config.SecurityConfig;
 import com.my.movierecord.kobis.service.KobisService;
 import com.my.movierecord.record.domain.WatchRecord;
+import com.my.movierecord.record.dto.RecordForm;
 import com.my.movierecord.record.dto.RecordListItem;
 import com.my.movierecord.record.dto.RecordPageDto;
 import com.my.movierecord.record.dto.SortOption;
@@ -162,6 +163,23 @@ class RecordControllerTest {
                 .andExpect(model().attribute("mode", "edit"))
                 .andExpect(model().attribute("movieId", 1L))
                 .andExpect(model().attribute("existingThumbnailUrl", "https://image.tmdb.org/t/p/w342/abc.jpg"));
+    }
+
+    @Test
+    void GET_contents_id_edit_숨은_posterPath_필드에_기존_포스터_경로() throws Exception {
+        WatchRecord record = WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg");
+        given(watchRecordService.get(1L)).willReturn(record);
+
+        mockMvc.perform(get("/records/1/edit").with(user(mockPrincipal())))
+                .andExpect(status().isOk())
+                .andExpect(result -> {
+                    RecordForm form = (RecordForm) result.getModelAndView().getModel().get("movieForm");
+                    assertThat(form.getPosterPath()).isEqualTo("/abc.jpg");
+                    String html = result.getResponse().getContentAsString();
+                    int field = html.indexOf("id=\"posterPath\"");
+                    assertThat(field).isPositive();
+                    assertThat(html.substring(field, html.indexOf('>', field))).contains("value=\"/abc.jpg\"");
+                });
     }
 
     @Test
