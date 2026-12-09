@@ -135,4 +135,21 @@ codes="$(post_codes /api/auth/refresh 14)"
 [[ "$codes" == 200* ]] || fail "POST /api/auth/refresh: first status not 200 ($codes)"
 [[ "$codes" == *429* ]] || fail "POST /api/auth/refresh: no 429 within 14 requests ($codes)"
 
+# 6) API 경로의 429 는 Problem JSON(code RATE_LIMITED). 폼 경로(/login)는 같은 존을 쓰지만 nginx 기본 응답 그대로다.
+post_fetch() {
+    if ! curl -ks -X POST -D "$work/$2.headers" -o "$work/$2.body" -w '%{http_code}' "$base$1" > "$work/$2.status"; then
+        fail "POST $1: request failed"
+    fi
+    tr -d '\r' < "$work/$2.headers" | tr '[:upper:]' '[:lower:]' > "$work/$2.h"
+}
+post_fetch /api/auth/login limited_api
+expect_status limited_api 429
+expect_header limited_api '^content-type: application/problem+json'
+expect_body limited_api '"code":"RATE_LIMITED"'
+expect_body limited_api '"status":429'
+expect_body limited_api '"instance":"/api/auth/login"'
+post_fetch /login limited_form
+expect_status limited_form 429
+reject_header limited_form '^content-type: application/problem+json'
+
 echo "web smoke test passed: $image"
