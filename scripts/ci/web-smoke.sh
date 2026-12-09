@@ -55,14 +55,22 @@ docker run -d --name "$web" --network "$net" -p "127.0.0.1:$port:443" \
     -v "$work/letsencrypt:/etc/letsencrypt:ro" \
     "$image" > /dev/null
 
+ready=false
 for _ in $(seq 1 30); do
-    if curl -ksf -o /dev/null "$base/person/1"; then break; fi
+    if curl -ksf -o /dev/null "$base/person/1"; then
+        ready=true
+        break
+    fi
     sleep 1
 done
+[[ "$ready" == true ]] || fail "web container not ready after 30s ($base/person/1)"
 
 # 헤더를 소문자 이름으로 정리해 파일에 받는다. $1 경로, $2 저장 접두사.
+# 연결 실패도 set -e 로 바로 끝내지 않고 fail() 이 컨테이너 로그를 남기게 한다.
 fetch() {
-    curl -ks -D "$work/$2.headers" -o "$work/$2.body" -w '%{http_code}' "$base$1" > "$work/$2.status"
+    if ! curl -ks -D "$work/$2.headers" -o "$work/$2.body" -w '%{http_code}' "$base$1" > "$work/$2.status"; then
+        fail "$1: request failed"
+    fi
     tr -d '\r' < "$work/$2.headers" | tr '[:upper:]' '[:lower:]' > "$work/$2.h"
 }
 expect_status() { [[ "$(cat "$work/$1.status")" == "$2" ]] || fail "$1: status $(cat "$work/$1.status"), want $2"; }

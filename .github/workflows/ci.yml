@@ -60,6 +60,7 @@ jobs:
   # nginx/default.conf 문법·참조 검증. 운영 웹 이미지의 베이스(nginx:stable)로 nginx -t 를 돌린다.
   # 운영과 같은 경로에 include 파일(nginx/snippets/)도 마운트한다.
   # 인증서는 일회용 자체 서명으로 만들고(커밋하지 않음), app 호스트는 --add-host 로 해석되게 한다.
+  # scripts/deploy.sh 의 배포 전 검증과 같은 형태(--network none + --add-host)다.
   nginx-config:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -72,7 +73,7 @@ jobs:
           mkdir -p "$cert_dir"
           openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj "/CN=mu-ra-bel.com" \
             -keyout "$cert_dir/privkey.pem" -out "$cert_dir/fullchain.pem"
-          docker run --rm --add-host app:127.0.0.1 \
+          docker run --rm --network none --add-host app:127.0.0.1 \
             -v "$GITHUB_WORKSPACE/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
             -v "$GITHUB_WORKSPACE/nginx/snippets:/etc/nginx/snippets:ro" \
             -v "$RUNNER_TEMP/letsencrypt:/etc/letsencrypt:ro" \
