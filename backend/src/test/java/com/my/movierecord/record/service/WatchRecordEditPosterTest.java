@@ -4,7 +4,9 @@ import com.my.movierecord.auth.domain.User;
 import com.my.movierecord.config.JpaAuditingConfig;
 import com.my.movierecord.movie.service.ContentService;
 import com.my.movierecord.record.domain.WatchRecord;
+import com.my.movierecord.record.dto.RecordDetail;
 import com.my.movierecord.record.dto.RecordForm;
+import com.my.movierecord.record.dto.RecordListItem;
 import com.my.movierecord.record.enums.Emotion;
 import com.my.movierecord.record.enums.Immersion;
 import com.my.movierecord.record.enums.Story;
@@ -24,8 +26,9 @@ import org.springframework.test.context.ActiveProfiles;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 수정 폼(RecordForm.fromEntity) → 저장(WatchRecordService.update) 왕복에서 작품 포스터가 유지되는지
- * 실제 JPA·Flyway 스키마로 확인한다.
+ * 현재 동작 고정 테스트: 수정 폼(RecordForm.fromEntity) → 저장(WatchRecordService.update) 왕복에서
+ * {@code ContentService.findOrCreate} 는 이미 있는 Content 행을 그대로 돌려주고 posterPath 를 바꾸지 않는다.
+ * 그래서 폼의 posterPath 가 비거나 달라도 기존 작품의 포스터는 유지된다. 실제 JPA·Flyway 스키마로 확인한다.
  */
 @DataJpaTest
 @ActiveProfiles("test")
@@ -41,6 +44,9 @@ class WatchRecordEditPosterTest {
 
     @Autowired
     WatchRecordService watchRecordService;
+
+    @Autowired
+    TmdbImageUrlProvider images;
 
     Long userId;
 
@@ -90,6 +96,29 @@ class WatchRecordEditPosterTest {
         entityManager.clear();
 
         assertThat(watchRecordService.get(id).getContent().getPosterPath()).isEqualTo(POSTER);
+    }
+
+    @Test
+    void 저장된_posterPath가_TMDB_경로_형식이_아니면_폼에_옮기지_않고_화면에서는_포스터_없음() {
+        Long id = createRecordWithPoster();
+        entityManager.getEntityManager()
+                .createQuery("update Content c set c.posterPath = :p")
+                .setParameter("p", "/poster.jpg)")
+                .executeUpdate();
+        entityManager.clear();
+
+        WatchRecord stored = watchRecordService.get(id);
+        RecordForm form = RecordForm.fromEntity(stored);
+        assertThat(form.getPosterPath()).isNull();
+        assertThat(RecordDetail.from(stored, images).thumbnailUrl()).isNull();
+        assertThat(RecordListItem.from(stored, images).thumbnailUrl()).isNull();
+
+        // 폼 검증에 막히지 않고 저장되며, 기존 행은 바꾸지 않는다(현재 동작).
+        form.setTitle("제목만 수정");
+        watchRecordService.update(id, form.toCommand(null));
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(watchRecordService.get(id).getTitle()).isEqualTo("제목만 수정");
     }
 
     private Long createRecordWithPoster() {

@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import com.my.movierecord.tmdb.image.PosterSize;
+import com.my.movierecord.tmdb.image.TmdbImagePath;
 import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
 
 @Controller
@@ -120,7 +121,7 @@ public class RecordController {
             form.setTmdbId(tmdbId);
             form.setMediaType(mediaType);
             form.setTitle(title);
-            form.setPosterPath(posterPath);
+            form.setPosterPath(TmdbImagePath.orNull(posterPath));
             model.addAttribute("movieForm", form);
         }
         populateFormReferences(model);

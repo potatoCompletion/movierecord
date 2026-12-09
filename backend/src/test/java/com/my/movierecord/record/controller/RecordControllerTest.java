@@ -338,6 +338,99 @@ class RecordControllerTest {
         then(watchRecordService).should().get(1L);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"/abc.jpg)", "/dir/abc.jpg", "https://cdn.example.com/abc.jpg", "/abc"})
+    void POST_contents_posterPath_형식이_아니면_폼_오류(String posterPath) throws Exception {
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.add("tmdbId", "12345");
+        params.add("mediaType", "movie");
+        params.add("posterPath", posterPath);
+
+        mockMvc.perform(post("/records")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(params))
+                .andExpect(status().isOk())
+                .andExpect(view().name("records/form"))
+                .andExpect(model().attributeHasFieldErrors("movieForm", "posterPath"))
+                .andExpect(result -> {
+                    assertThat(result.getModelAndView().getModel().get("existingThumbnailUrl")).isNull();
+                    assertThat(result.getResponse().getContentAsString())
+                            .contains("포스터 정보가 올바르지 않습니다.")
+                            .doesNotContain("background-image:url(");
+                });
+
+        then(watchRecordService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void POST_contents_id_posterPath_형식이_아니면_폼_오류() throws Exception {
+        given(watchRecordService.get(1L)).willReturn(WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg"));
+
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.add("tmdbId", "12345");
+        params.add("mediaType", "movie");
+        params.add("posterPath", "/abc.jpg)");
+
+        mockMvc.perform(post("/records/1")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(params))
+                .andExpect(status().isOk())
+                .andExpect(view().name("records/form"))
+                .andExpect(model().attributeHasFieldErrors("movieForm", "posterPath"));
+
+        then(watchRecordService).should(org.mockito.Mockito.never()).update(any(), any());
+    }
+
+    @Test
+    void POST_contents_posterPath_빈_값은_포스터_없음으로_허용() throws Exception {
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.add("tmdbId", "");
+        params.add("mediaType", "");
+        params.add("posterPath", "");
+
+        mockMvc.perform(post("/records")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(params))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/records"));
+
+        then(watchRecordService).should().create(any(WatchRecordSaveCommand.class));
+    }
+
+    @Test
+    void GET_contents_new_posterPath_형식이_아니면_썸네일과_숨은_필드_비움() throws Exception {
+        mockMvc.perform(get("/records/new").param("posterPath", "/abc.jpg)").with(user(mockPrincipal())))
+                .andExpect(status().isOk())
+                .andExpect(result -> {
+                    assertThat(result.getModelAndView().getModel().get("existingThumbnailUrl")).isNull();
+                    RecordForm form = (RecordForm) result.getModelAndView().getModel().get("movieForm");
+                    assertThat(form.getPosterPath()).isNull();
+                });
+    }
+
+    @Test
+    void 저장된_posterPath가_형식이_아니면_상세_수정_화면에서_포스터_없음() throws Exception {
+        WatchRecord record = WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg)");
+        given(watchRecordService.get(1L)).willReturn(record);
+
+        mockMvc.perform(get("/records/1").with(user(mockPrincipal())))
+                .andExpect(status().isOk())
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .doesNotContain("background-image:url("));
+
+        mockMvc.perform(get("/records/1/edit").with(user(mockPrincipal())))
+                .andExpect(status().isOk())
+                .andExpect(result -> {
+                    assertThat(result.getModelAndView().getModel().get("existingThumbnailUrl")).isNull();
+                    RecordForm form = (RecordForm) result.getModelAndView().getModel().get("movieForm");
+                    assertThat(form.getPosterPath()).isNull();
+                    assertThat(result.getResponse().getContentAsString()).doesNotContain("background-image:url(");
+                });
+    }
+
     // ===== POST /contents/{id}/delete =====
 
     @Test
