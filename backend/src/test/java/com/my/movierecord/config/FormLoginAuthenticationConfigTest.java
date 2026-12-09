@@ -45,6 +45,19 @@ class FormLoginAuthenticationConfigTest {
                 .isSameAs(formLoginAuthenticationProvider);
     }
 
+    @Autowired
+    AuthenticationManager apiAuthenticationManager;
+
+    /** JSON 로그인 매니저를 빈으로 추가해도 전역(폼 로그인) 매니저는 그대로이고, 둘이 같은 provider 를 쓴다. */
+    @Test
+    void JSON_로그인_매니저는_폼로그인과_같은_provider만_쓰고_전역_매니저와_별개다() throws Exception {
+        assertThat(apiAuthenticationManager).isInstanceOf(ProviderManager.class);
+        assertThat(((ProviderManager) apiAuthenticationManager).getProviders())
+                .singleElement()
+                .isSameAs(formLoginAuthenticationProvider);
+        assertThat(authenticationConfiguration.getAuthenticationManager()).isNotSameAs(apiAuthenticationManager);
+    }
+
     @Test
     void 폼로그인_provider는_상태를_비밀번호_검증_이후에만_검사한다() {
         UserDetailsChecker pre = ReflectionTestUtils.invokeMethod(formLoginAuthenticationProvider, "getPreAuthenticationChecks");

@@ -10,6 +10,7 @@
     <link rel="icon" type="image/png" th:href="@{/images/murabel_logo.png}">
     <script th:src="@{/js/header-search.js}" defer></script>
     <script th:src="@{/js/drawer.js}" defer></script>
+    <script th:src="@{/js/logout.js}" defer></script>
     <th:block th:if="${extraHead != null}" th:replace="${extraHead}"></th:block>
 </head>
 <body>
@@ -47,7 +48,8 @@
             <span class="header-username" sec:authentication="principal.displayNickname"></span>
             <a th:href="@{/my-page}" class="btn btn-ghost btn-sm">마이페이지</a>
             <a th:href="@{/admin/members}" class="btn btn-ghost btn-sm" sec:authorize="hasRole('ADMIN')">관리자 페이지</a>
-            <form th:action="@{/auth/logout}" method="post" style="display:inline">
+            <form th:action="@{/auth/logout}" method="post" style="display:inline"
+                  th:attr="data-api-logout=@{/api/auth/logout}">
                 <button type="submit" class="btn btn-secondary btn-sm">로그아웃</button>
             </form>
             <a th:href="@{/my-page}" class="header-avatar"

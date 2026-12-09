@@ -25,4 +25,9 @@ public class SignupForm {
 
     @NotBlank(message = "비밀번호 확인을 입력해주세요.")
     private String passwordConfirm;
+
+    /** 비밀번호 확인이 비밀번호와 다른지. 둘 중 하나라도 비어 있으면 필드 검증이 먼저 잡으므로 false. */
+    public boolean isPasswordMismatch() {
+        return password != null && passwordConfirm != null && !password.equals(passwordConfirm);
+    }
 }

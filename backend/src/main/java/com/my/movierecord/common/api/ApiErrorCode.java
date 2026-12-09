@@ -7,5 +7,21 @@ public enum ApiErrorCode {
     EXTERNAL_UNAVAILABLE,
     /** 외부 API가 재시도해도 같은 오류(401·403 등 404가 아닌 4xx)를 줌. 502. */
     EXTERNAL_ERROR,
-    INTERNAL_ERROR
+    INTERNAL_ERROR,
+    /** 요청 본문 검증 실패. 필드별 오류는 {@code errors}. */
+    VALIDATION_FAILED,
+    /** 없는 아이디, 틀린 비밀번호, 소셜 로그인 전용 계정(셋을 구분하지 않는다). */
+    INVALID_CREDENTIALS,
+    /** 비밀번호는 맞지만 관리자 승인 대기 중. */
+    ACCOUNT_PENDING,
+    /** 비밀번호는 맞지만 탈퇴한 계정. */
+    ACCOUNT_WITHDRAWN,
+    USERNAME_TAKEN,
+    /** 리프레시 토큰 없음, 모르는 토큰, 재사용, 사용자 비활성. */
+    REFRESH_INVALID,
+    REFRESH_EXPIRED,
+    /** 로그인이 필요한 API를 인증 없이 호출. */
+    UNAUTHENTICATED,
+    FORBIDDEN,
+    CSRF_INVALID
 }

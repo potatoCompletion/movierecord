@@ -1,8 +1,6 @@
 package com.my.movierecord.auth.controller;
 
 import com.my.movierecord.auth.dto.SignupForm;
-import com.my.movierecord.auth.dto.TokenPair;
-import com.my.movierecord.auth.exception.InvalidRefreshTokenException;
 import com.my.movierecord.auth.exception.UserAlreadyExistsException;
 import com.my.movierecord.auth.security.CookieUtil;
 import com.my.movierecord.auth.service.TokenService;
@@ -11,7 +9,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -19,7 +16,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseBody;
 
 /**
  * 사용자 인증 관련 HTTP 요청을 처리하는 컨트롤러.
@@ -58,9 +54,9 @@ public class AuthController {
      */
     @PostMapping("/signup")
     public String signup(@Valid @ModelAttribute SignupForm signupForm, BindingResult result) {
-        // 비밀번호와 비밀번호 확인이 일치하는지 검증
+        // 비밀번호와 비밀번호 확인이 일치하는지 검증(POST /api/auth/signup 도 같은 규칙)
         if (!result.hasFieldErrors("password") && !result.hasFieldErrors("passwordConfirm")
-                && !signupForm.getPassword().equals(signupForm.getPasswordConfirm())) {
+                && signupForm.isPasswordMismatch()) {
             result.rejectValue("passwordConfirm", "mismatch", "비밀번호가 일치하지 않습니다.");
         }
         if (result.hasErrors()) {
@@ -76,22 +72,15 @@ public class AuthController {
     }
 
     /**
-     * 리프레시 토큰 회전. 유효한 {@code REFRESH_TOKEN} 쿠키를 받아 새 액세스/리프레시 쿠키를 발급한다.
-     * 없거나 폐기·만료된 토큰이면 {@link InvalidRefreshTokenException} 등이 발생해 401 로 처리된다.
-     */
-    @PostMapping("/token/refresh")
-    @ResponseBody
-    public ResponseEntity<Void> refresh(HttpServletRequest request, HttpServletResponse response) {
-        String rawRefreshToken = cookieUtil.readRefreshToken(request)
-                .orElseThrow(() -> new InvalidRefreshTokenException("Missing refresh token cookie"));
-        TokenPair tokens = tokenService.refresh(rawRefreshToken);
-        cookieUtil.writeTokens(response, tokens);
-        return ResponseEntity.noContent().build();
-    }
-
-    /**
-     * 로그아웃. 리프레시 토큰을 폐기(DB revoke + Redis 삭제)하고 인증 쿠키를 즉시 만료시킨다.
-     * 헤더/마이페이지의 폼 POST 로 호출되므로 홈으로 리다이렉트해 화면을 갱신한다.
+     * 로그아웃(서버 렌더링 화면용). 인증 쿠키를 모두 지우고 홈으로 리다이렉트한다. 리프레시 쿠키는 새 Path
+     * ({@code /api/auth}), 이전 Path({@code /auth}) 둘 다 지운다.
+     *
+     * <p>리프레시 쿠키는 {@code Path=/api/auth}라 이 경로로는 오지 않는다. 그래서 헤더의 로그아웃 버튼은
+     * {@code /js/logout.js}가 먼저 {@code POST /api/auth/logout}으로 서버 폐기까지 하고, 이 엔드포인트는 스크립트가 실패할 때의
+     * 대체 경로로 남는다. 이전 Path 쿠키가 실려 오면(전환 직후) 그 토큰은 여기서 폐기한다.
+     *
+     * <p>토큰 회전({@code POST /auth/token/refresh})은 {@code POST /api/auth/refresh}로 옮겼다. 리프레시 쿠키가 더 이상 이 경로로
+     * 오지 않고, 서버 렌더링 화면에서 부르는 코드도 없다.
      */
     @PostMapping("/logout")
     public String logout(HttpServletRequest request, HttpServletResponse response) {

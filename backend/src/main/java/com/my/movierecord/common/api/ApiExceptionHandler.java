@@ -1,5 +1,8 @@
 package com.my.movierecord.common.api;
 
+import com.my.movierecord.auth.exception.ExpiredRefreshTokenException;
+import com.my.movierecord.auth.exception.InvalidRefreshTokenException;
+import com.my.movierecord.auth.exception.UserAlreadyExistsException;
 import com.my.movierecord.common.exception.ExternalApiClientException;
 import com.my.movierecord.common.exception.ExternalApiTransientException;
 import io.github.resilience4j.bulkhead.BulkheadFullException;
@@ -9,6 +12,7 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
+import java.util.List;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -18,6 +22,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.ResourceAccessException;
@@ -85,6 +94,80 @@ public class ApiExceptionHandler {
         return problem(HttpStatus.BAD_REQUEST, ApiErrorCode.INVALID_PARAMETER, "요청 값이 올바르지 않습니다.", null);
     }
 
+    /** 생성된 인터페이스의 {@code @Valid} 요청 본문 검증 실패 → 400, 필드별 오류 목록. */
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ProblemDetail> handleInvalidBody(MethodArgumentNotValidException ex,
+                                                           HttpServletRequest request) {
+        log.warn("400 Bad Request (validation) at {}: {} field error(s)", request.getRequestURI(),
+                ex.getBindingResult().getFieldErrorCount());
+        List<ApiProblems.FieldViolation> errors = ex.getBindingResult().getFieldErrors().stream()
+                .map(error -> new ApiProblems.FieldViolation(error.getField(),
+                        error.getCode() == null ? "invalid" : error.getCode(),
+                        error.getDefaultMessage() == null ? "올바르지 않은 값입니다." : error.getDefaultMessage()))
+                .toList();
+        return ResponseEntity.badRequest().body(ApiProblems.validationFailed(errors));
+    }
+
+    @ExceptionHandler(FieldValidationException.class)
+    public ResponseEntity<ProblemDetail> handleFieldValidation(FieldValidationException ex, HttpServletRequest request) {
+        log.warn("400 Bad Request (validation) at {}: {}", request.getRequestURI(), ex.getMessage());
+        return ResponseEntity.badRequest().body(ApiProblems.validationFailed(ex.getErrors()));
+    }
+
+    /** JSON 문법 오류나 타입이 맞지 않는 본문 → 400. 본문 내용은 로그에 남기지 않는다(비밀번호가 들어 있을 수 있다). */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ProblemDetail> handleUnreadableBody(HttpMessageNotReadableException ex,
+                                                              HttpServletRequest request) {
+        log.warn("400 Bad Request (unreadable body) at {}", request.getRequestURI());
+        return problem(HttpStatus.BAD_REQUEST, ApiErrorCode.VALIDATION_FAILED, "요청 본문을 읽을 수 없습니다.", null);
+    }
+
+    /**
+     * 로그인 실패. 매핑 순서는 폼 로그인의 {@code LoginFailureHandler}와 같다: 잠김(탈퇴) → 비활성(승인 대기) → 그 밖의 실패.
+     * 상태 예외는 비밀번호 검증 이후에만 나오므로(FormLoginAuthenticationConfig) 비밀번호를 모르면 항상 401이다.
+     */
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ProblemDetail> handleAuthentication(AuthenticationException ex, HttpServletRequest request) {
+        log.warn("Login failed at {}: {}", request.getRequestURI(), ex.getClass().getSimpleName());
+        if (ex instanceof LockedException) {
+            return problem(HttpStatus.FORBIDDEN, ApiErrorCode.ACCOUNT_WITHDRAWN, "탈퇴한 계정입니다.", null);
+        }
+        if (ex instanceof DisabledException) {
+            return problem(HttpStatus.FORBIDDEN, ApiErrorCode.ACCOUNT_PENDING, "관리자 승인을 기다리는 계정입니다.", null);
+        }
+        return problem(HttpStatus.UNAUTHORIZED, ApiErrorCode.INVALID_CREDENTIALS, "아이디 또는 비밀번호가 올바르지 않습니다.",
+                null);
+    }
+
+    @ExceptionHandler(UserAlreadyExistsException.class)
+    public ResponseEntity<ProblemDetail> handleUsernameTaken(UserAlreadyExistsException ex, HttpServletRequest request) {
+        log.warn("409 Conflict at {}: username taken", request.getRequestURI());
+        return problem(HttpStatus.CONFLICT, ApiErrorCode.USERNAME_TAKEN, "이미 사용 중인 아이디입니다.", null);
+    }
+
+    /** 리프레시 토큰 무효(없음·폐기·재사용·사용자 비활성) → 401. 예외 메시지(사유)는 로그에만 남긴다. */
+    @ExceptionHandler(InvalidRefreshTokenException.class)
+    public ResponseEntity<ProblemDetail> handleRefreshInvalid(InvalidRefreshTokenException ex,
+                                                              HttpServletRequest request) {
+        log.warn("401 Unauthorized at {}: {}", request.getRequestURI(), ex.getMessage());
+        return problem(HttpStatus.UNAUTHORIZED, ApiErrorCode.REFRESH_INVALID, "다시 로그인해주세요.", null);
+    }
+
+    @ExceptionHandler(ExpiredRefreshTokenException.class)
+    public ResponseEntity<ProblemDetail> handleRefreshExpired(ExpiredRefreshTokenException ex,
+                                                              HttpServletRequest request) {
+        log.warn("401 Unauthorized at {}: {}", request.getRequestURI(), ex.getMessage());
+        return problem(HttpStatus.UNAUTHORIZED, ApiErrorCode.REFRESH_EXPIRED, "로그인이 만료되었습니다. 다시 로그인해주세요.",
+                null);
+    }
+
+    @ExceptionHandler(UnauthenticatedException.class)
+    public ResponseEntity<ProblemDetail> handleUnauthenticated(UnauthenticatedException ex,
+                                                               HttpServletRequest request) {
+        log.warn("401 Unauthorized at {}: {}", request.getRequestURI(), ex.getMessage());
+        return problem(HttpStatus.UNAUTHORIZED, ApiErrorCode.UNAUTHENTICATED, "로그인이 필요합니다.", null);
+    }
+
     /** 서킷 오픈 → 503. Retry-After 는 해당 서킷브레이커의 open 대기 시간 설정에서 읽는다. */
     @ExceptionHandler(CallNotPermittedException.class)
     public ResponseEntity<ProblemDetail> handleCircuitOpen(CallNotPermittedException ex, HttpServletRequest request) {
@@ -131,8 +214,7 @@ public class ApiExceptionHandler {
 
     private static ResponseEntity<ProblemDetail> problem(HttpStatus status, ApiErrorCode code, String detail,
                                                          Long retryAfterSeconds) {
-        ProblemDetail body = ProblemDetail.forStatusAndDetail(status, detail);
-        body.setProperty("code", code.name());
+        ProblemDetail body = ApiProblems.of(status, code, detail);
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(status);
         if (retryAfterSeconds != null) {
             builder.header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds));

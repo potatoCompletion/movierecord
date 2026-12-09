@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.BindException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
@@ -52,6 +53,19 @@ public class GlobalExceptionHandler {
         log.warn("405 Method Not Allowed: {} {}", request.getMethod(), request.getRequestURI());
         return render(request, response, HttpStatus.METHOD_NOT_ALLOWED, VIEW_404,
                 "허용되지 않는 HTTP 메서드입니다.");
+    }
+
+    /**
+     * 요청의 {@code Accept}로 줄 수 있는 형식이 없음 → 406. 핸들러를 고르기 전에 나므로 {@code ApiExceptionHandler} 범위 밖이다.
+     * (예: 본문 없는 {@code /api/auth/*} 응답에 {@code Accept: application/json}만 보낸 경우. 이전에는 500 이었다.)
+     */
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+    public ModelAndView handle406(HttpMediaTypeNotAcceptableException ex, HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
+        log.warn("406 Not Acceptable: {} {} (Accept={})", request.getMethod(), request.getRequestURI(),
+                request.getHeader("Accept"));
+        return render(request, response, HttpStatus.NOT_ACCEPTABLE, VIEW_500,
+                "요청한 응답 형식을 지원하지 않습니다.");
     }
 
     /** 도메인 엔티티 미조회 및 외부 API의 4xx(잘못된 요청/미존재) → 404. */

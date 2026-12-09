@@ -1,7 +1,5 @@
 package com.my.movierecord.auth.controller;
 
-import com.my.movierecord.auth.dto.TokenPair;
-import com.my.movierecord.auth.exception.InvalidRefreshTokenException;
 import com.my.movierecord.auth.exception.UserAlreadyExistsException;
 import com.my.movierecord.auth.security.CookieUtil;
 import com.my.movierecord.auth.service.CustomOAuth2UserService;
@@ -22,7 +20,6 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
@@ -139,47 +136,16 @@ class AuthControllerTest {
                 .andExpect(model().attributeHasFieldErrors("signupForm", "username"));
     }
 
-    // ===== POST /auth/token/refresh =====
-
+    // 토큰 회전은 POST /api/auth/refresh 로 옮겼다(AuthApiContractTest). 옛 경로는 더 이상 없다.
     @Test
-    void POST_token_refresh_성공시_새_쿠키_발급() throws Exception {
-        given(tokenService.refresh(eq("old-refresh"))).willReturn(new TokenPair("new-access", "new-refresh"));
-
+    void POST_auth_token_refresh_는_더이상_토큰을_회전하지_않는다() throws Exception {
         mockMvc.perform(post("/auth/token/refresh")
                         .with(csrf())
                         .cookie(new Cookie(CookieUtil.REFRESH_TOKEN, "old-refresh")))
-                .andExpect(status().isNoContent())
-                .andExpect(result -> {
-                    var setCookies = result.getResponse().getHeaders("Set-Cookie");
-                    assertThat(setCookies).anyMatch(c -> c.startsWith(CookieUtil.ACCESS_TOKEN + "=new-access")
-                            && c.contains("HttpOnly"));
-                    assertThat(setCookies).anyMatch(c -> c.startsWith(CookieUtil.REFRESH_TOKEN + "=new-refresh")
-                            && c.contains("HttpOnly") && c.contains("Path=/auth"));
-                });
-    }
-
-    @Test
-    void POST_token_refresh_쿠키없으면_401() throws Exception {
-        mockMvc.perform(post("/auth/token/refresh").with(csrf()))
-                .andExpect(status().isUnauthorized());
+                .andExpect(result -> assertThat(result.getResponse().getHeaders("Set-Cookie"))
+                        .noneMatch(c -> c.startsWith(CookieUtil.ACCESS_TOKEN + "=")
+                                || c.startsWith(CookieUtil.REFRESH_TOKEN + "=")));
         then(tokenService).shouldHaveNoInteractions();
-    }
-
-    @Test
-    void POST_token_refresh_재사용탐지시_401() throws Exception {
-        willThrow(new InvalidRefreshTokenException("reuse")).given(tokenService).refresh(any());
-
-        mockMvc.perform(post("/auth/token/refresh")
-                        .with(csrf())
-                        .cookie(new Cookie(CookieUtil.REFRESH_TOKEN, "revoked-refresh")))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void POST_token_refresh_csrf없으면_403() throws Exception {
-        mockMvc.perform(post("/auth/token/refresh")
-                        .cookie(new Cookie(CookieUtil.REFRESH_TOKEN, "old-refresh")))
-                .andExpect(status().isForbidden());
     }
 
     // ===== POST /auth/logout =====
@@ -196,17 +162,35 @@ class AuthControllerTest {
                     var setCookies = result.getResponse().getHeaders("Set-Cookie");
                     assertThat(setCookies).anyMatch(c -> c.startsWith(CookieUtil.ACCESS_TOKEN + "=")
                             && c.contains("Max-Age=0"));
+                    // 새 Path(/api/auth)와 이전 Path(/auth)의 리프레시 쿠키를 모두 지운다.
                     assertThat(setCookies).anyMatch(c -> c.startsWith(CookieUtil.REFRESH_TOKEN + "=")
-                            && c.contains("Max-Age=0"));
+                            && c.contains("Path=/api/auth") && c.contains("Max-Age=0"));
+                    assertThat(setCookies).anyMatch(c -> c.startsWith(CookieUtil.REFRESH_TOKEN + "=")
+                            && c.contains("Path=/auth;") && c.contains("Max-Age=0"));
                 });
 
         then(tokenService).should().revoke("some-refresh");
     }
 
     @Test
-    void POST_logout_csrf없으면_403() throws Exception {
+    void POST_logout_리프레시_쿠키가_없어도_쿠키를_지우고_홈으로() throws Exception {
+        mockMvc.perform(post("/auth/logout").with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/"))
+                .andExpect(result -> assertThat(result.getResponse().getHeaders("Set-Cookie"))
+                        .filteredOn(c -> c.contains("Max-Age=0"))
+                        .hasSize(3));
+        then(tokenService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void POST_logout_csrf없으면_403_서버렌더링_경로는_Problem_JSON이_아니다() throws Exception {
         mockMvc.perform(post("/auth/logout")
                         .cookie(new Cookie(CookieUtil.REFRESH_TOKEN, "some-refresh")))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isForbidden())
+                .andExpect(result -> assertThat(result.getResponse().getContentType())
+                        .as("SSR 경로의 CSRF 실패는 기존 기본 처리(오류 페이지)")
+                        .isNotEqualTo("application/problem+json"));
+        then(tokenService).shouldHaveNoInteractions();
     }
 }
