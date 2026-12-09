@@ -131,12 +131,12 @@ class FailOpenRedisCacheWriterTest {
         assertThatThrownBy(() -> writer.put(FAIL_OPEN, KEY, VALUE, TTL)).isInstanceOf(QueryTimeoutException.class);
         now.addAndGet(COOLDOWN.toNanos());
 
-        // 써 보는 호출은 Redis 응답을 기다리는 중이다.
+        // 써 보는 호출은 Redis 응답을 기다리는 중이다. 테스트가 풀어 줄 때까지 붙잡아 두도록, 아래 테스트 쪽 대기(5초)보다 길게 둔다.
         CountDownLatch probeStarted = new CountDownLatch(1);
         CountDownLatch releaseProbe = new CountDownLatch(1);
         given(delegate.get(FAIL_OPEN, KEY)).willAnswer(invocation -> {
             probeStarted.countDown();
-            releaseProbe.await(5, TimeUnit.SECONDS);
+            releaseProbe.await(30, TimeUnit.SECONDS);
             return VALUE;
         });
 
