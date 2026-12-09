@@ -1,5 +1,9 @@
 package com.my.movierecord.content.controller;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.my.movierecord.booking.service.BookingLinkService;
 import com.my.movierecord.common.exception.GlobalExceptionHandler;
 import com.my.movierecord.omdb.client.OmdbClient;
@@ -9,10 +13,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.json.JsonMapper;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -21,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
-/** 영화·TV 상세의 id 가 TMDB id 범위(1..Integer.MAX_VALUE) 밖이면 TMDB 를 부르지 않고 404 화면으로 끝난다. */
+/** 영화·TV 상세의 id 가 TMDB id 범위(1..Integer.MAX_VALUE) 밖이거나 숫자가 아니면 TMDB 를 부르지 않고 404 화면으로 끝난다. */
 class ContentDetailIdRangeTest {
 
     private final TmdbClient tmdbClient = mock(TmdbClient.class);
@@ -37,14 +43,25 @@ class ContentDetailIdRangeTest {
                 .build();
     }
 
+    /** 범위 밖 숫자와 숫자로 읽을 수 없는 값(Long 을 넘는 값, 문자, 부호·16진 표기)은 모두 404 이고 ERROR 로그를 남기지 않는다. */
     @ParameterizedTest
-    @ValueSource(strings = {"/movie/0", "/movie/-1", "/movie/2147483648", "/tv/0", "/tv/-5", "/tv/9999999999"})
-    void 범위_밖_id_는_TMDB_를_부르지_않고_404(String path) throws Exception {
-        mockMvc.perform(get(path))
-                .andExpect(status().isNotFound())
-                .andExpect(view().name("error/404"));
+    @ValueSource(strings = {"/movie/0", "/movie/-1", "/movie/2147483648", "/tv/0", "/tv/-5", "/tv/9999999999",
+            "/movie/99999999999999999999", "/tv/abc", "/movie/+5", "/movie/0x10", "/tv/1.5"})
+    void 범위_밖이거나_숫자가_아닌_id_는_TMDB_를_부르지_않고_404(String path) throws Exception {
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        Logger handlerLogger = (Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class);
+        handlerLogger.addAppender(appender);
+        try {
+            mockMvc.perform(get(path))
+                    .andExpect(status().isNotFound())
+                    .andExpect(view().name("error/404"));
+        } finally {
+            handlerLogger.detachAppender(appender);
+        }
 
         verifyNoInteractions(tmdbClient, watchRecordRepository);
+        assertThat(appender.list).extracting(ILoggingEvent::getLevel).containsOnly(Level.WARN);
     }
 
     @Test
