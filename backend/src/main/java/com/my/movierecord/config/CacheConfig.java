@@ -18,6 +18,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.data.redis.cache.CacheKeyPrefix;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
+import org.springframework.data.redis.cache.RedisCacheWriter;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.JacksonJsonRedisSerializer;
@@ -54,7 +55,8 @@ public class CacheConfig implements CachingConfigurer {
     @Bean
     @Profile("prod")
     public RedisCacheManager cacheManager(RedisConnectionFactory connectionFactory, ObjectMapper objectMapper,
-                                          @Value("${app.cache.person-detail.ttl}") Duration personDetailTtl) {
+                                          @Value("${app.cache.person-detail.ttl}") Duration personDetailTtl,
+                                          @Value("${app.cache.fail-open.cooldown}") Duration failOpenCooldown) {
         GenericJacksonJsonRedisSerializer serializer = GenericJacksonJsonRedisSerializer.builder().build();
 
         RedisCacheConfiguration config = RedisCacheConfiguration.defaultCacheConfig()
@@ -79,7 +81,10 @@ public class CacheConfig implements CachingConfigurer {
         RedisCacheConfiguration personDetailConfig = typed(config.entryTtl(personDetailTtl), objectMapper,
                 objectMapper.getTypeFactory().constructType(PersonDetail.class));
 
-        return RedisCacheManager.builder(connectionFactory)
+        // fail-open 캐시는 Redis 오류 뒤 잠시 Redis 를 건너뛴다(조회·저장에서 타임아웃을 두 번 기다리지 않게).
+        RedisCacheWriter cacheWriter = new FailOpenRedisCacheWriter(
+                RedisCacheWriter.nonLockingRedisCacheWriter(connectionFactory), FAIL_OPEN_CACHES, failOpenCooldown);
+        return RedisCacheManager.builder(cacheWriter)
                 .cacheDefaults(config)
                 .withCacheConfiguration("dailyBoxOffice", oneDayConfig)
                 .withCacheConfiguration("nowPlaying", nowPlayingConfig)

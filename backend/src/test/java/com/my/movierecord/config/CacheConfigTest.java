@@ -35,7 +35,7 @@ class CacheConfigTest {
     @BeforeEach
     void setUp() {
         cacheManager = new CacheConfig().cacheManager(mock(RedisConnectionFactory.class), JsonMapper.builder().build(),
-                Duration.ofHours(6));
+                Duration.ofHours(6), Duration.ofSeconds(5));
         // builder().build() 는 캐시를 초기화하지 않으므로 명시적으로 초기화해야 getCacheConfigurations() 가 채워진다.
         cacheManager.initializeCaches();
     }
@@ -126,5 +126,14 @@ class CacheConfigTest {
         assertThat(cache).isNotNull();
         assertThat(cache.getCacheConfiguration().getKeyPrefixFor(cacheName))
                 .isEqualTo(CACHE_VERSION_PREFIX + cacheName + "::");
+    }
+
+    /** 인물 상세처럼 저장소 장애를 캐시 미스로 바꾸는 캐시는 Redis 오류 뒤 잠시 Redis 를 건너뛰는 writer 를 쓴다. */
+    @Test
+    void 캐시들은_fail_open_writer_위에서_동작한다() {
+        RedisCache cache = (RedisCache) cacheManager.getCache("personDetail.v1");
+
+        assertThat(cache).isNotNull();
+        assertThat(cache.getNativeCache()).isInstanceOf(FailOpenRedisCacheWriter.class);
     }
 }
