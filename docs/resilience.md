@@ -65,11 +65,22 @@ public List<TmdbSearchItem> searchMulti(String query) { ... }
 | `retry.instances.omdbApi.retry-exceptions` | `ExternalApiTransientException`만 | 타임아웃·연결 실패(`ResourceAccessException`)는 다시 시도해도 같은 시간만 더 기다림 |
 | `retry.instances.omdbApi.max-attempts` | 2 | 5xx·429는 한 번만 다시 시도 |
 
+인스턴스에서 `retry-exceptions`를 지정하면 `base-config`의 목록과 합쳐지지 않고 바뀝니다(resilience4j 2.4.0 `CommonRetryConfigurationProperties.buildConfig` → `RetryConfig.Builder.retryExceptions`가 배열을 교체). 그래서 OMDb는 `ExternalApiTransientException`만 다시 시도합니다. `ignore-exceptions`(4xx 무시)는 지정하지 않아 기본값을 그대로 상속합니다.
+
 OMDb가 응답하지 않을 때 한 번의 `getRatings` 최악 대기는 연결 ≤1s + 응답 대기 ≤2s(소켓 읽기 1회 기준, DNS 제외) ≈ 3s이고 재시도는 없습니다. 읽기 타임아웃은 소켓 읽기 한 번마다 걸리므로, 바이트를 아주 느리게 흘려보내는 서버라면 이보다 길어질 수 있습니다. 5xx가 이어지면 두 번 호출하고 300ms를 쉽니다.
 
 서킷브레이커 `omdbApi`는 기본 설정 그대로입니다. 타임아웃(`ResourceAccessException`)은 `record-exceptions`에 있어 실패로 집계되므로, 최근 20건 창에 최소 10건이 쌓인 뒤 절반 이상이 타임아웃이면 서킷이 열려 10초 동안 OMDb를 부르지 않고 바로 빈 목록을 돌려줍니다. 느린 호출 기준(4s)을 타임아웃보다 짧게 낮추지는 않았습니다. 낮추면 1.5~2s에 성공한 응답까지 서킷을 열어 받을 수 있는 평점을 숨기게 됩니다.
 
-스포트라이트는 후보 영화마다 TMDB 상세와 OMDb 평점을 차례로 부르므로, OMDb 서킷이 열리면(`OPEN`, `FORCED_OPEN`) `SpotlightService`가 후보 탐색을 바로 멈춥니다. 남은 후보는 어차피 평점 없이 탈락하기 때문입니다. 그때 나온 덜 채워진 결과(3편 미만, 전날 기록 폴백 포함)는 하루짜리 `todaySpotlight` 캐시에 넣지 않습니다([cache.md](cache.md)). 평점 자체는 여전히 캐시하지 않습니다. 인스턴스에서 `retry-exceptions`를 지정하면 `base-config`의 목록과 합쳐지지 않고 바뀝니다(resilience4j 2.4.0 `CommonRetryConfigurationProperties.buildConfig` → `RetryConfig.Builder.retryExceptions`가 배열을 교체). `ignore-exceptions`(4xx 무시)는 지정하지 않아 기본값을 그대로 상속합니다.
+### 스포트라이트 — OMDb 서킷이 닫혀 있지 않으면 바로 폴백
+
+스포트라이트는 후보 영화마다 TMDB 상세와 OMDb 평점을 차례로 부르고, 홈(`/`) 요청이 이를 동기로 기다립니다. 그래서 `SpotlightService`는 OMDb 서킷이 `CLOSED`가 아니면(`OPEN`, `FORCED_OPEN`, `HALF_OPEN`) 외부 API를 부르지 않습니다.
+
+- 새로 고르거나 보조 슬라이드를 채우기 전에, `total_pages` 조회(TMDB discover)보다도 먼저 서킷 상태를 봅니다. 닫혀 있지 않으면 그 날짜 이력만 주거나, 이력이 없으면 이전 날짜 중 가장 최근 이력으로 폴백합니다.
+- 탐색 중에 서킷이 열리면 남은 후보의 TMDB 상세도 부르지 않고 멈춥니다. 남은 후보는 어차피 평점 없이 탈락하기 때문입니다.
+- `HALF_OPEN`도 멈추는 이유: 후보마다 OMDb를 부르므로 홈 요청 하나가 시험 호출 3건을 모두 쓰고 최대 약 9초(3 × 약 3s) 멈출 수 있습니다. 시험 호출은 상세 화면 트래픽이 맡습니다. 그 대가로 상세 화면 트래픽이 없으면 서킷이 `HALF_OPEN`에 오래 머물고, 그동안 스포트라이트는 이전 이력만 보여 줍니다.
+- 이렇게 나온 덜 채워진 결과(3편 미만)는 하루짜리 `todaySpotlight` 캐시에 넣지 않습니다([cache.md](cache.md)). 그 대가로 서킷이 닫힐 때까지 홈 요청마다 `getSpotlights`가 다시 돕니다. 외부 호출 없이 DB 조회 두 번(그 날짜 이력, 폴백 이력) 정도로 끝나므로 비용은 작습니다.
+- 서킷 때문에 멈춘 경우는 DEBUG 로그만 남깁니다. 장애 중 홈 요청마다 WARN이 쌓이지 않게 하려는 것으로, 서킷 상태는 CloudWatch 지표로 봅니다.
+- 평점 자체는 여전히 캐시하지 않습니다.
 
 ## 영화관 목록 — 병렬 조회·대기 상한
 
@@ -102,6 +113,7 @@ Resilience4j 이전에, RestClient 자체에 connect/read 타임아웃을 걸어
 - `KobisClientResilienceTest`: 벤더 SDK를 목으로 대체해 재시도 횟수와 최종 fallback을 확인합니다. 프록시 설정이 빠지면 바로 실패합니다.
 - `CinemaClientResilienceTest`: 영화관 클라이언트에 `MockRestServiceServer`를 붙여, 응답 구조 오류와 4xx는 재시도 없이 빈 목록으로 degrade하면서 서킷에 실패로 집계되고, 5xx는 한 번만 다시 시도하는지, 403이나 파싱할 수 없는 본문이 최소 호출 수만큼 반복되면 서킷이 열려 이후 호출이 외부로 나가지 않고(요청 수를 셈) 빈 목록을 받는지 검증합니다.
 - `OmdbClientResilienceTest`: OMDb 클라이언트에 `MockRestServiceServer`를 붙여, 읽기 타임아웃은 한 번만 호출하고 빈 목록으로 degrade하면서 서킷에 실패로 집계되는지, 5xx는 최대 2회 호출하는지, 서킷이 열려 있으면 OMDb를 부르지 않고 빈 목록을 주는지, 다른 API의 재시도 설정과 서킷 느린 호출 기준은 그대로인지 검증합니다.
-- `OmdbConfigTimeoutTest`: 실제 `OmdbConfig` 클라이언트를 연결은 받고 응답하지 않는 로컬 소켓에 붙여, 2.5초 안에 읽기 타임아웃으로 끊기는지 확인합니다(외부 접속 없음).
-- `SpotlightServiceOmdbCircuitTest`: OMDb 서킷이 열려 있거나 탐색 중에 열리면 남은 후보의 TMDB 상세를 부르지 않는지, 그때 나온 덜 채워진 결과는 캐시하지 않고 서킷이 닫힌 뒤 3편이 채워지면 캐시하는지, 서킷이 닫혀 있는데 품질 조건을 못 채운 결과는 예전처럼 캐시하는지 검증합니다.
+- `OmdbConfigTimeoutTest`: 실제 `OmdbConfig` 클라이언트를 연결은 받고 응답하지 않는 로컬 소켓에 붙여, 4초 안에(읽기 타임아웃 2s) 끊기는지 확인합니다(외부 접속 없음).
+- `SpotlightServiceOmdbCircuitTest`: OMDb 서킷이 `OPEN`·`FORCED_OPEN`·`HALF_OPEN`이면 TMDB·OMDb를 전혀 부르지 않고 폴백하는지(그 날짜 이력이 있으면 그것만), 탐색 중에 열리면 남은 후보의 TMDB 상세를 부르지 않는지, 그때 나온 덜 채워진 결과는 캐시하지 않고 서킷이 닫힌 뒤 3편이 채워지면 캐시하는지, 서킷이 닫혀 있는데 품질 조건을 못 채운 결과는 예전처럼 캐시하는지, 같은 날짜 이력을 동시에 저장하려 해도 한 번만 저장하는지 검증합니다.
+- `SpotlightHistoryRepositoryTest`: 그 날짜 이력만 찾아 23:00 워밍이 저장한 내일 이력을 오늘로 보지 않는지, 폴백은 그 날짜보다 앞선 가장 최근 이력인지, 예전에 중복 저장된 날짜도 하나만 고르는지 검증합니다.
 - `BookingLinkServiceTest`: 두 체인 병렬 조회, 대기 시간 초과·예외 시 그 체인만 빈 목록으로 보는지 검증합니다.

@@ -20,8 +20,9 @@
 동작만이 아니라 문서에 적은 설계 결정이 실제로 지켜지는지를 테스트로 검증합니다.
 
 - **중요도별 장애 대응** — `ExternalClientResilienceTest`: RestClient 빈을 항상 전송 오류를 내는 스텁으로 바꿔 놓고, 부가 호출(홈 캐러셀, OMDb 평점, 작품별 한국 개봉일)은 빈 결과·null을 반환하고(TMDB 부가 호출은 재시도 소진 후, OMDb는 전송 오류를 재시도하지 않고 바로) 핵심 호출(영화 상세)은 예외를 전파하는지 각각 검증합니다.
-- **OMDb 지연이 상세 화면을 오래 붙잡지 않는지** — `OmdbClientResilienceTest`: 읽기 타임아웃은 재시도 없이 한 번만 호출하고 빈 목록으로 degrade하는지, 5xx는 최대 2회 호출하는지, 서킷이 열려 있으면 OMDb를 부르지 않는지, 다른 API의 재시도 설정은 그대로인지 검증합니다. `OmdbConfigTimeoutTest`는 실제 클라이언트를 응답하지 않는 로컬 소켓에 붙여 2.5초 안에 끊기는지 봅니다.
-- **OMDb 서킷이 열렸을 때 스포트라이트** — `SpotlightServiceOmdbCircuitTest`: 서킷이 열리면 후보 탐색을 멈춰 TMDB 상세 호출이 늘지 않는지, 그때의 덜 채워진 결과를 하루짜리 캐시에 넣지 않는지 검증합니다.
+- **OMDb 지연이 상세 화면을 오래 붙잡지 않는지** — `OmdbClientResilienceTest`: 읽기 타임아웃은 재시도 없이 한 번만 호출하고 빈 목록으로 degrade하는지, 5xx는 최대 2회 호출하는지, 서킷이 열려 있으면 OMDb를 부르지 않는지, 다른 API의 재시도 설정은 그대로인지 검증합니다. `OmdbConfigTimeoutTest`는 실제 클라이언트를 응답하지 않는 로컬 소켓에 붙여 4초 안에(읽기 타임아웃 2s) 끊기는지 봅니다.
+- **OMDb 서킷이 닫혀 있지 않을 때 스포트라이트** — `SpotlightServiceOmdbCircuitTest`: 서킷이 `OPEN`·`FORCED_OPEN`·`HALF_OPEN`이면 TMDB·OMDb를 부르지 않고 폴백하는지, 탐색 중 열리면 멈추는지, 그때의 덜 채워진 결과를 하루짜리 캐시에 넣지 않는지, 같은 날짜 이력을 동시에 저장하려 해도 한 번만 저장하는지 검증합니다.
+- **스포트라이트 날짜** — `SpotlightHistoryRepositoryTest`: 그 날짜 이력만 찾고(23:00 워밍이 저장한 내일 이력 무시), 폴백은 그 날짜보다 앞선 가장 최근 이력에서 고르는지 검증합니다.
 - **Resilience4j 애너테이션이 실제로 동작하는지** — `KobisClientResilienceTest`: 벤더 SDK를 목으로 대체해 재시도 횟수와 최종 fallback을 확인합니다. 프록시 설정이 빠지면 바로 실패합니다.
 - **리프레시 토큰 one-time-use** — `TokenServiceConcurrencyTest`: 같은 토큰으로 스레드 2개를 `CountDownLatch`로 동시에 출발시켜 정확히 하나만 회전에 성공하고 나머지는 재사용 탐지로 실패하는지 검증합니다.
 - **Redis 장애 시 DB 폴백** — `TokenServiceTest.refresh_redisDown_fallsBackToDb`: 캐시 서비스가 예외를 던져도 회전이 DB 원장만으로 완료되는지 확인합니다.

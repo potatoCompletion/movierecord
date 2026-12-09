@@ -20,11 +20,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.locks.ReentrantLock;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -43,33 +43,51 @@ public class SpotlightService {
     private final TmdbImageUrlProvider images;
     private final CircuitBreakerRegistry circuitBreakerRegistry;
 
+    /**
+     * 같은 날짜 이력이 두 번 저장되지 않게 "있는지 다시 보고 저장"을 직렬화한다. 앱 컨테이너가 하나라 JVM 락으로 충분하다.
+     * 저장은 repository 의 자체 트랜잭션으로 락 안에서 커밋되므로 다음 스레드는 커밋된 행을 본다.
+     */
+    private final ReentrantLock saveLock = new ReentrantLock();
+
     /** 품질 검증을 통과한 영화 데이터 (imdbId, RT 점수 포함) */
     private record MovieWithRatings(TmdbDiscoverItem item, String imdbId, String rtScore) {}
 
     /**
-     * OMDb 서킷이 닫혀 있지 않은 동안 나온 덜 채워진 결과(3편 미만, 전날 폴백 포함)는 캐시하지 않는다.
-     * 하루짜리 캐시라 저장하면 OMDb 가 복구돼도 그날 내내 덜 채워진 스포트라이트가 나간다.
+     * {@code date} 날짜의 스포트라이트. 그 날짜 이력이 있으면 그것을 첫 슬라이드로 쓰고, 없으면 새로 골라 저장한다.
+     *
+     * <p>OMDb 서킷이 닫혀 있지 않으면(OPEN, FORCED_OPEN, HALF_OPEN) 외부 API 를 부르지 않고 바로 폴백한다.
+     * 후보마다 OMDb 를 부르므로 HALF_OPEN 시험 호출을 홈 요청 하나가 다 써 버리지 않게 하려는 것으로,
+     * 시험 호출은 상세 화면 트래픽이 맡는다(상세 트래픽이 없으면 HALF_OPEN 에 오래 머물 수 있다).
+     *
+     * <p>이때 나온 덜 채워진 결과(3편 미만, 그 날짜 이력만 또는 이전 날짜 폴백)는 캐시하지 않는다.
+     * 하루짜리 캐시라 저장하면 OMDb 가 복구돼도 그날 내내 덜 채워진 스포트라이트가 나간다. 대신 서킷이 닫힐 때까지
+     * 홈 요청마다 이 메서드가 다시 돌지만, 외부 호출 없이 DB 조회 두 번 정도로 끝난다.
      * 서킷이 닫혀 있는데 품질 조건을 못 채운 결과는 예전처럼 캐시해 요청마다 탐색이 반복되지 않게 한다.
+     *
+     * <p>외부 호출 동안 DB 커넥션을 잡지 않도록 메서드 전체 트랜잭션은 두지 않는다.
      */
     @Cacheable(value = "todaySpotlight", key = "#date.toString()",
             unless = "#result == null or (#result.size() < " + SLIDE_COUNT + " and !#root.target.isOmdbCircuitClosed())")
-    @Transactional
     public List<SpotlightDto> getSpotlights(LocalDate date) {
-        LocalDate today = date;
-        Optional<SpotlightHistory> latestOpt = spotlightHistoryRepository.findTopByOrderBySelectedAtDesc();
-        SpotlightHistory latest = latestOpt.orElse(null);
-
-        // 오늘 이미 저장된 기록이 있으면 (캐시 eviction 케이스) — 재저장 없이 보조 슬라이드만 추가
-        if (latest != null && today.equals(latest.getSelectedAt())) {
-            return buildListFromExisting(latest);
+        // 날짜가 일치하는 이력만 쓴다. 23:00 워밍이 저장한 내일 이력이 오늘로 보이면 안 된다.
+        Optional<SpotlightHistory> existing = spotlightHistoryRepository.findFirstBySelectedAtOrderByIdAsc(date);
+        if (existing.isPresent()) {
+            // 그 날짜 이력이 이미 있으면 (캐시 eviction 케이스) — 재저장 없이 보조 슬라이드만 추가
+            return buildListFromExisting(existing.get());
         }
-        return fetchSaveAndBuildList(today, latest);
+        SpotlightHistory previous = spotlightHistoryRepository
+                .findFirstBySelectedAtBeforeOrderBySelectedAtDescIdDesc(date).orElse(null);
+        return fetchSaveAndBuildList(date, previous);
     }
 
     // ── 기존 DB 레코드를 첫 슬라이드로, 나머지는 품질 검증 후 보조 픽업 ─────────
     private List<SpotlightDto> buildListFromExisting(SpotlightHistory primary) {
         List<SpotlightDto> result = new ArrayList<>();
         result.add(SpotlightDto.from(primary, images));
+        if (!isOmdbCircuitClosed()) {
+            log.debug("[Spotlight] OMDb 서킷이 닫혀 있지 않아 보조 슬라이드 없이 저장된 이력만 씀");
+            return result;
+        }
         try {
             int totalPages = fetchTotalPages();
             Set<Long> usedIds = new HashSet<>();
@@ -88,6 +106,10 @@ public class SpotlightService {
 
     // ── 품질 통과 영화 3개 픽, 첫 번째만 DB 저장 ────────────────────────────
     private List<SpotlightDto> fetchSaveAndBuildList(LocalDate today, SpotlightHistory fallback) {
+        if (!isOmdbCircuitClosed()) {
+            log.debug("[Spotlight] OMDb 서킷이 닫혀 있지 않아 새로 고르지 않고 이전 이력으로 폴백");
+            return fallback != null ? List.of(SpotlightDto.from(fallback, images)) : List.of();
+        }
         try {
             int totalPages = fetchTotalPages();
             Set<Long> usedIds = new HashSet<>();
@@ -101,22 +123,9 @@ public class SpotlightService {
                 }
 
                 if (i == 0) {
-                    // 첫 번째 슬라이드만 DB에 이력 저장
-                    SpotlightHistory saved = spotlightHistoryRepository.save(
-                            SpotlightHistory.builder()
-                                    .tmdbId(mwr.item().id())
-                                    .imdbId(mwr.imdbId())
-                                    .title(mwr.item().title())
-                                    .originalTitle(mwr.item().originalTitle())
-                                    .posterPath(mwr.item().posterPath())
-                                    .backdropPath(mwr.item().backdropPath())
-                                    .releaseYear(toReleaseYear(mwr.item().releaseDate()))
-                                    .overview(mwr.item().overview())
-                                    .tmdbRating(mwr.item().voteAverage())
-                                    .rtScore(mwr.rtScore())
-                                    .selectedAt(today)
-                                    .build()
-                    );
+                    // 첫 번째 슬라이드만 DB에 이력 저장. 그사이 다른 요청이 저장했으면 그 이력을 쓴다.
+                    SpotlightHistory saved = saveIfAbsent(today, mwr);
+                    usedIds.add(saved.getTmdbId());
                     result.add(SpotlightDto.from(saved, images));
                 } else {
                     result.add(toSpotlightDto(mwr));
@@ -131,6 +140,35 @@ public class SpotlightService {
         } catch (Exception e) {
             log.warn("Spotlight fetch failed, using fallback: {}", e.getMessage());
             return fallback != null ? List.of(SpotlightDto.from(fallback, images)) : List.of();
+        }
+    }
+
+    /** 같은 날짜 이력이 없을 때만 저장하고, 이미 있으면 그 이력을 돌려준다(동시 캐시 미스·워밍과 요청이 겹칠 때). */
+    private SpotlightHistory saveIfAbsent(LocalDate date, MovieWithRatings mwr) {
+        saveLock.lock();
+        try {
+            Optional<SpotlightHistory> existing = spotlightHistoryRepository.findFirstBySelectedAtOrderByIdAsc(date);
+            if (existing.isPresent()) {
+                log.info("[Spotlight] {} 이력이 이미 있어 새로 저장하지 않음", date);
+                return existing.get();
+            }
+            return spotlightHistoryRepository.save(
+                    SpotlightHistory.builder()
+                            .tmdbId(mwr.item().id())
+                            .imdbId(mwr.imdbId())
+                            .title(mwr.item().title())
+                            .originalTitle(mwr.item().originalTitle())
+                            .posterPath(mwr.item().posterPath())
+                            .backdropPath(mwr.item().backdropPath())
+                            .releaseYear(toReleaseYear(mwr.item().releaseDate()))
+                            .overview(mwr.item().overview())
+                            .tmdbRating(mwr.item().voteAverage())
+                            .rtScore(mwr.rtScore())
+                            .selectedAt(date)
+                            .build()
+            );
+        } finally {
+            saveLock.unlock();
         }
     }
 
@@ -157,12 +195,12 @@ public class SpotlightService {
      *
      * @param totalPages TMDB discover 응답의 총 페이지 수
      * @param usedIds    이미 선택된 tmdbId 집합 (중복 방지, 이 메서드 내에서 추가됨)
-     * @return 품질 통과 영화 데이터, 모든 재시도 실패 또는 OMDb 서킷이 열려 있으면 null
+     * @return 품질 통과 영화 데이터, 모든 재시도 실패 또는 OMDb 서킷이 닫혀 있지 않으면 null
      */
     private MovieWithRatings pickOneQualified(int totalPages, Set<Long> usedIds) {
         for (int attempt = 0; attempt < MAX_PAGE_TRIES; attempt++) {
-            if (isOmdbCircuitOpen()) {
-                log.warn("[Spotlight] OMDb 서킷이 열려 있어 후보 탐색을 멈춤");
+            if (!isOmdbCircuitClosed()) {
+                log.debug("[Spotlight] OMDb 서킷이 닫혀 있지 않아 후보 탐색을 멈춤");
                 return null;
             }
             int page = ThreadLocalRandom.current().nextInt(1, totalPages + 1);
@@ -181,8 +219,8 @@ public class SpotlightService {
             for (TmdbDiscoverItem item : shuffled) {
                 if (!usedIds.add(item.id())) continue; // 이미 선택된 영화 건너뜀
                 // 서킷이 열리면 남은 후보는 모두 평점 없이 탈락하므로 TMDB 상세 조회도 하지 않는다.
-                if (isOmdbCircuitOpen()) {
-                    log.warn("[Spotlight] OMDb 서킷이 열려 있어 후보 탐색을 멈춤");
+                if (!isOmdbCircuitClosed()) {
+                    log.debug("[Spotlight] OMDb 서킷이 닫혀 있지 않아 후보 탐색을 멈춤");
                     return null;
                 }
 
@@ -263,13 +301,10 @@ public class SpotlightService {
                 .orElse(null);
     }
 
-    /** OMDb 서킷이 호출을 막고 있는지(OPEN, FORCED_OPEN). 막혀 있으면 평점이 비어 모든 후보가 탈락한다. */
-    private boolean isOmdbCircuitOpen() {
-        CircuitBreaker.State state = circuitBreakerRegistry.circuitBreaker(OmdbClient.INSTANCE).getState();
-        return state == CircuitBreaker.State.OPEN || state == CircuitBreaker.State.FORCED_OPEN;
-    }
-
-    /** {@code @Cacheable(unless)} 에서 부른다({@code #root.target}). HALF_OPEN 도 아직 복구 전으로 본다. */
+    /**
+     * OMDb 서킷이 CLOSED 인지. 탐색 중단과 {@code @Cacheable(unless)}({@code #root.target}) 가 같은 기준을 쓴다.
+     * OPEN·FORCED_OPEN 은 평점이 비어 모든 후보가 탈락하고, HALF_OPEN 은 아직 복구 전이라 시험 호출을 아낀다.
+     */
     public boolean isOmdbCircuitClosed() {
         return circuitBreakerRegistry.circuitBreaker(OmdbClient.INSTANCE).getState() == CircuitBreaker.State.CLOSED;
     }
