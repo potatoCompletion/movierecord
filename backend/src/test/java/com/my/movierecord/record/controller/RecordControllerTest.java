@@ -226,6 +226,43 @@ class RecordControllerTest {
     }
 
     @Test
+    void POST_contents_검증_실패_posterPath_있으면_썸네일_유지() throws Exception {
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.set("title", "");
+        params.add("tmdbId", "12345");
+        params.add("mediaType", "movie");
+        params.add("posterPath", "/abc.jpg");
+
+        mockMvc.perform(post("/records")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(params))
+                .andExpect(status().isOk())
+                .andExpect(view().name("records/form"))
+                .andExpect(model().attribute("mode", "create"))
+                .andExpect(model().attribute("existingThumbnailUrl", "https://image.tmdb.org/t/p/w342/abc.jpg"))
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .contains("background-image:url(https://image.tmdb.org/t/p/w342/abc.jpg)")
+                        .contains("value=\"/abc.jpg\""));
+
+        then(watchRecordService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void POST_contents_검증_실패_posterPath_없으면_썸네일_null() throws Exception {
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.set("title", "");
+
+        mockMvc.perform(post("/records")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(params))
+                .andExpect(status().isOk())
+                .andExpect(result ->
+                        assertThat(result.getModelAndView().getModel().get("existingThumbnailUrl")).isNull());
+    }
+
+    @Test
     void POST_contents_create_service_호출() throws Exception {
         mockMvc.perform(post("/records")
                 .with(csrf()).with(user(mockPrincipal()))

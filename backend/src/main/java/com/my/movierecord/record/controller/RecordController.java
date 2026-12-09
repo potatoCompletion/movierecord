@@ -138,7 +138,7 @@ public class RecordController {
         if (bindingResult.hasErrors()) {
             populateFormReferences(model);
             model.addAttribute("mode", "create");
-            model.addAttribute("existingThumbnailUrl", null);
+            model.addAttribute("existingThumbnailUrl", images.poster(form.getPosterPath(), PosterSize.W342));
             return "records/form";
         }
         User user = userRepository.findByUsername(userDetails.getUsername())
