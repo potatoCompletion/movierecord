@@ -143,8 +143,16 @@ export function timeoutSignal(ms: number): TimeoutSignal {
 
 const REFRESH_LOCK = 'movierecord-auth-refresh';
 const LAST_REFRESH_KEY = 'auth:lastRefreshAt';
-/** 회전 요청 한 번의 시간 제한. 응답이 오지 않으면 락을 쥔 채 다른 요청·탭이 모두 기다리게 된다. */
-const REFRESH_TIMEOUT_MS = 10_000;
+/**
+ * 회전을 기다리는 한도. 넘으면 기다리던 요청은 실패(로그인 상태 유지)로 끝내지만 회전 요청 자체는 끊지 않는다.
+ * 서버가 회전을 마친 뒤 끊으면 브라우저가 새 쿠키를 받지 못해, 다음 회전에서 이미 쓴 토큰을 다시 내게 된다.
+ */
+const REFRESH_WAIT_MS = 10_000;
+/**
+ * 회전 요청 자체를 끊는 상한. 응답이 끝내 오지 않을 때 락을 계속 쥐지 않게 한다. 운영에서는 nginx 의 upstream 응답 대기
+ * (기본 60초)가 먼저 끝나므로, 늦게라도 올 수 있는 응답을 끊지 않을 만큼 길게 잡는다.
+ */
+const REFRESH_ABORT_MS = 120_000;
 /** 다른 탭이 락을 놓지 않을 때(그 탭이 멈춤 등) 기다리는 한도. 넘으면 이번 회전은 실패로 본다. */
 const REFRESH_LOCK_WAIT_MS = 15_000;
 
@@ -212,12 +220,12 @@ async function withRefreshLock(task: () => Promise<RefreshOutcome>): Promise<Ref
 
 async function rotateTokens(): Promise<RefreshOutcome> {
   let response: Response;
-  // 회전 한 번(필요하면 CSRF 쿠키 확보와 재시도 포함)에 같은 시간 제한을 건다.
-  const limit = timeoutSignal(REFRESH_TIMEOUT_MS);
+  // 회전 한 번(필요하면 CSRF 쿠키 확보와 재시도 포함)에 상한을 건다. 기다리는 쪽의 한도(REFRESH_WAIT_MS)와 따로다.
+  const limit = timeoutSignal(REFRESH_ABORT_MS);
   try {
     response = await sendWithCsrfRetry(REFRESH_URL, { method: 'POST', signal: limit.signal });
   } catch (error) {
-    // 시간 제한(TimeoutError)·취소(AbortError)·네트워크 오류 모두 "회전 실패"다. 비로그인으로 확정하지 않는다.
+    // 상한(TimeoutError)·취소(AbortError)·네트워크 오류 모두 "회전 실패"다. 비로그인으로 확정하지 않는다.
     return { kind: 'failed', error: toApiError(error) };
   } finally {
     limit.clear();
@@ -232,7 +240,8 @@ async function rotateTokens(): Promise<RefreshOutcome> {
 
 /**
  * 401 을 받은 요청을 보낸 뒤에 이미 회전했다면 회전 없이 다시 보내기만 한다(새 쿠키는 브라우저에 이미 있다).
- * 아니면 진행 중인 회전에 합류하거나 새로 시작한다.
+ * 아니면 진행 중인 회전에 합류하거나 새로 시작한다. 기다리기는 REFRESH_WAIT_MS 까지만 하고, 회전은 그 뒤에도 끝까지 진행한다
+ * (응답이 늦어도 새 쿠키를 받고, 그동안 온 401 은 같은 회전에 합류한다).
  */
 function recoverSession(sent: SentMark): Promise<RefreshOutcome> {
   if (refreshedSince(sent)) return Promise.resolve({ kind: 'refreshed' });
@@ -243,7 +252,19 @@ function recoverSession(sent: SentMark): Promise<RefreshOutcome> {
   }).finally(() => {
     refreshInflight = null;
   });
-  return refreshInflight;
+  return waitForRefresh(refreshInflight);
+}
+
+async function waitForRefresh(rotation: Promise<RefreshOutcome>): Promise<RefreshOutcome> {
+  const wait = timeoutSignal(REFRESH_WAIT_MS);
+  try {
+    return await untilAborted(rotation, wait.signal);
+  } catch (error) {
+    // 기다리는 한도를 넘겼다. 로그인 상태는 알 수 없으므로 실패로 본다(회전은 계속된다).
+    return { kind: 'failed', error: toApiError(error) };
+  } finally {
+    wait.clear();
+  }
 }
 
 // ── 세션 만료 알림 ───────────────────────────────────────────────────────

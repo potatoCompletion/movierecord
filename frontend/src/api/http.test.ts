@@ -356,6 +356,90 @@ describe('silent refresh', () => {
     expect(expired).not.toHaveBeenCalled();
   });
 
+  it('회전 응답이 기다리는 한도(10초)보다 늦어도 회전 요청은 끊지 않고, 늦게 온 응답(새 쿠키)으로 회전을 마친다', async () => {
+    // 끊으면 서버는 회전을 마쳤는데 브라우저는 새 쿠키를 받지 못해, 다음 회전에서 이미 쓴 토큰을 다시 내게 된다.
+    const restore = withoutNativeTimeout();
+    vi.useFakeTimers();
+    try {
+      setCookie('tok');
+      let rotated = false;
+      let refreshAborted = false;
+      const { calls } = stubFetch((url, init) => {
+        if (url === '/api/auth/refresh') {
+          return new Promise<Response>((resolve, reject) => {
+            init.signal?.addEventListener('abort', () => {
+              refreshAborted = true;
+              reject(init.signal?.reason as Error);
+            });
+            setTimeout(() => {
+              rotated = true;
+              resolve(noContent());
+            }, 12_000);
+          });
+        }
+        return rotated ? json({ ok: true }) : problem(401, 'UNAUTHENTICATED');
+      });
+
+      const first = customFetch('/api/a').catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(10_000);
+      const error = (await first) as ApiError;
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(0);
+      expect((error.cause as DOMException).name).toBe('TimeoutError');
+
+      // 회전이 아직 진행 중일 때 온 401 은 새 회전을 보내지 않고 진행 중인 회전에 합류한다.
+      const second = customFetch('/api/b');
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expect(second).resolves.toEqual({ ok: true });
+      expect(refreshAborted).toBe(false);
+      expect(refreshCalls(calls)).toBe(1);
+
+      await expect(customFetch('/api/c')).resolves.toEqual({ ok: true });
+      expect(refreshCalls(calls)).toBe(1);
+    } finally {
+      restore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('회전 응답이 끝내 오지 않으면 상한(120초)에서 회전 요청을 끊고 다음 401 에서 다시 회전한다', async () => {
+    const restore = withoutNativeTimeout();
+    vi.useFakeTimers();
+    try {
+      setCookie('tok');
+      let refreshes = 0;
+      const { calls } = stubFetch((url, init) => {
+        if (url === '/api/auth/refresh') {
+          refreshes += 1;
+          if (refreshes >= 2) return noContent();
+          return new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => {
+              reject(init.signal?.reason as Error);
+            });
+          });
+        }
+        return refreshes >= 2 ? json({ ok: true }) : problem(401, 'UNAUTHENTICATED');
+      });
+
+      const first = customFetch('/api/a').catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await first).toBeInstanceOf(ApiError);
+
+      // 상한 전에는 진행 중인 회전에 합류한다(새 회전 없음).
+      const joined = customFetch('/api/b').catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await joined).toBeInstanceOf(ApiError);
+      expect(refreshCalls(calls)).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(100_000);
+      await expect(customFetch('/api/c')).resolves.toEqual({ ok: true });
+      expect(refreshCalls(calls)).toBe(2);
+    } finally {
+      restore();
+      vi.useRealTimers();
+    }
+  });
+
   it('회전 요청이 취소(AbortError)돼도 실패로 낸다', async () => {
     setCookie('tok');
     vi.stubGlobal(
