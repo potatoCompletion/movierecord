@@ -11,6 +11,9 @@ describe('parseTmdbId', () => {
     expect(parseTmdbId('..%2Fadmin')).toBeNull();
     expect(parseTmdbId(undefined)).toBeNull();
     expect(parseTmdbId('99999999999999999')).toBeNull();
+    expect(parseTmdbId('2147483647')).toBe(2147483647);
+    expect(parseTmdbId('2147483648')).toBeNull();
+    expect(parseTmdbId('99999999999')).toBeNull();
   });
 });
 

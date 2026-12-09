@@ -280,7 +280,7 @@ BookingLink:                 # 재사용(booking.dto.BookingLink), 직렬화 형
 
 ### 2.4 tag: person (1)
 
-| P1 | GET `/api/people/{tmdbId}` | `TmdbPersonDetail` 재사용(id, name, profileUrl, biography, birthday, knownForDepartment, filmography[]{tmdbId, mediaType: enum[movie,tv], title, year, posterUrl}) | 200; 400; 404 `CONTENT_NOT_FOUND`; 503 |
+| P1 | GET `/api/people/{tmdbId}` | `TmdbPersonDetail` 재사용(id, name, profileUrl, biography, birthday, knownForDepartment, filmography[]{tmdbId, mediaType: enum[movie,tv], title, year, posterUrl}) | 200; 400; 404 `CONTENT_NOT_FOUND`(TMDB 404 포함); 502 `EXTERNAL_ERROR`(TMDB 401·403 등 404가 아닌 4xx); 503 `EXTERNAL_UNAVAILABLE`(429·5xx·타임아웃·서킷 오픈). 성공 응답만 서버 캐시(`personDetail`, 기본 6시간) |
 |---|---|---|---|
 
 ### 2.5 tag: search (2)

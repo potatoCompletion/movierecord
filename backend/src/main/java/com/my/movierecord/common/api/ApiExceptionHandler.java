@@ -44,6 +44,8 @@ public class ApiExceptionHandler {
 
     private static final String DETAIL_UNAVAILABLE = "일시적으로 외부 서비스를 이용할 수 없습니다. 잠시 후 다시 시도해주세요.";
 
+    private static final String DETAIL_EXTERNAL_ERROR = "외부 서비스에서 정보를 가져오지 못했습니다. 잠시 후 다시 시도해주세요.";
+
     /** 웹 슬라이스 테스트처럼 resilience4j 자동 구성이 없는 컨텍스트에서도 뜨도록 선택 의존성으로 받는다. */
     private final ObjectProvider<CircuitBreakerRegistry> circuitBreakerRegistry;
 
@@ -51,10 +53,29 @@ public class ApiExceptionHandler {
         this.circuitBreakerRegistry = circuitBreakerRegistry;
     }
 
-    @ExceptionHandler({ContentNotFoundException.class, ExternalApiClientException.class})
-    public ResponseEntity<ProblemDetail> handleNotFound(Exception ex, HttpServletRequest request) {
+    @ExceptionHandler(ContentNotFoundException.class)
+    public ResponseEntity<ProblemDetail> handleNotFound(ContentNotFoundException ex, HttpServletRequest request) {
         log.warn("404 Not Found at {}: {}", request.getRequestURI(), ex.toString());
-        return problem(HttpStatus.NOT_FOUND, ApiErrorCode.CONTENT_NOT_FOUND, "요청한 정보를 찾을 수 없습니다.", null);
+        return notFound();
+    }
+
+    /**
+     * 재시도해도 같은 외부 API 4xx 또는 쓸 수 없는 응답(상태 없음). 외부 API의 404만 "대상 없음"(404)이고, 그 밖(401·403,
+     * 필수 값이 빠진 응답 등)은 우리 쪽 키·권한·요청이나 업스트림 문제라 클라이언트가 고칠 수 없으므로 502로 응답한다.
+     *
+     * <p>예외 메시지에는 요청 URI가 들어 있어 외부 API에 따라 쿼리의 키가 섞일 수 있다. 로그에는 API 이름과 상태만 남긴다.
+     */
+    @ExceptionHandler(ExternalApiClientException.class)
+    public ResponseEntity<ProblemDetail> handleExternalClientError(ExternalApiClientException ex,
+                                                                   HttpServletRequest request) {
+        Integer upstreamStatus = ex.getStatus();
+        if (upstreamStatus != null && upstreamStatus == HttpStatus.NOT_FOUND.value()) {
+            log.warn("404 Not Found at {}: {} API returned HTTP 404", request.getRequestURI(), ex.getApiName());
+            return notFound();
+        }
+        log.error("502 Bad Gateway at {}: {} API returned {}", request.getRequestURI(), ex.getApiName(),
+                upstreamStatus == null ? "an invalid response" : "HTTP " + upstreamStatus);
+        return problem(HttpStatus.BAD_GATEWAY, ApiErrorCode.EXTERNAL_ERROR, DETAIL_EXTERNAL_ERROR, null);
     }
 
     @ExceptionHandler({MethodArgumentTypeMismatchException.class, HandlerMethodValidationException.class,
@@ -102,6 +123,10 @@ public class ApiExceptionHandler {
                 .map(CircuitBreaker::getCircuitBreakerConfig)
                 .map(config -> config.getWaitIntervalFunctionInOpenState().apply(1))
                 .map(millis -> Math.max(1, (millis + 999) / 1000));
+    }
+
+    private static ResponseEntity<ProblemDetail> notFound() {
+        return problem(HttpStatus.NOT_FOUND, ApiErrorCode.CONTENT_NOT_FOUND, "요청한 정보를 찾을 수 없습니다.", null);
     }
 
     private static ResponseEntity<ProblemDetail> problem(HttpStatus status, ApiErrorCode code, String detail,

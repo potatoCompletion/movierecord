@@ -28,12 +28,15 @@ export function formatBirthday(value: string): string {
   return `${year}년 ${String(Number(month))}월 ${String(Number(day))}일`;
 }
 
+/** TMDB 는 ID 를 int32 로 정의한다. API 도 이보다 큰 ID 는 400 으로 거절한다(api/openapi.yaml). */
+export const MAX_TMDB_ID = 2_147_483_647;
+
 /**
- * 라우트 파라미터를 TMDB ID 로 해석한다. 양의 정수가 아니면 null.
+ * 라우트 파라미터를 TMDB ID 로 해석한다. 1 이상 {@link MAX_TMDB_ID} 이하의 정수가 아니면 null.
  * 생성 클라이언트가 이 숫자로 요청 경로를 만들므로, 문자열을 경로에 그대로 넣지 않게 여기서 막는다.
  */
 export function parseTmdbId(raw: string | undefined): number | null {
-  if (raw === undefined || !/^[1-9]\d{0,15}$/.test(raw)) return null;
+  if (raw === undefined || !/^[1-9]\d{0,9}$/.test(raw)) return null;
   const id = Number(raw);
-  return Number.isSafeInteger(id) ? id : null;
+  return id <= MAX_TMDB_ID ? id : null;
 }

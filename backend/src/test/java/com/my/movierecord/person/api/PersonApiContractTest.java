@@ -5,6 +5,7 @@ import com.my.movierecord.auth.service.CustomOAuth2UserService;
 import com.my.movierecord.common.exception.ExternalApiClientException;
 import com.my.movierecord.common.exception.ExternalApiTransientException;
 import com.my.movierecord.config.SecurityConfig;
+import com.my.movierecord.person.service.PersonDetailService;
 import com.my.movierecord.support.SecurityTestConfig;
 import com.my.movierecord.tmdb.client.TmdbClient;
 import com.my.movierecord.tmdb.dto.TmdbPersonDetail;
@@ -13,8 +14,11 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.time.Duration;
 import java.nio.file.Path;
+import java.net.SocketTimeoutException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -24,6 +28,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.client.ResourceAccessException;
 
 import static com.atlassian.oai.validator.mockmvc.OpenApiValidationMatchers.openApi;
 import static org.hamcrest.Matchers.containsString;
@@ -45,7 +50,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 스키마로 표현되지 않는 값(오류 {@code code}, 매핑 결과)은 jsonPath로 따로 확인한다.
  */
 @WebMvcTest(PersonApiController.class)
-@Import({SecurityConfig.class, SecurityTestConfig.class})
+@Import({SecurityConfig.class, SecurityTestConfig.class, PersonDetailService.class})
 @ActiveProfiles("test")
 class PersonApiContractTest {
 
@@ -119,7 +124,7 @@ class PersonApiContractTest {
     }
 
     @Test
-    void TMDB_4xx_404_CONTENT_NOT_FOUND() throws Exception {
+    void TMDB_404_404_CONTENT_NOT_FOUND() throws Exception {
         given(tmdbClient.getPersonDetail(anyLong()))
                 .willThrow(new ExternalApiClientException("tmdb", 404, "not found"));
 
@@ -127,6 +132,64 @@ class PersonApiContractTest {
                 .andExpect(status().isNotFound())
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(jsonPath("$.code").value("CONTENT_NOT_FOUND"));
+    }
+
+    /** 401·403 은 우리 쪽 키·권한 문제라 "인물 없음"이 아니다. 클라이언트가 고칠 수 없으므로 502. */
+    @ParameterizedTest
+    @ValueSource(ints = {400, 401, 403, 422})
+    void TMDB_404가_아닌_4xx_502_EXTERNAL_ERROR(int upstreamStatus) throws Exception {
+        given(tmdbClient.getPersonDetail(anyLong())).willThrow(new ExternalApiClientException("tmdb",
+                upstreamStatus, "tmdb API returned HTTP " + upstreamStatus + " for https://upstream/person/1?k=leak"));
+
+        mockMvc.perform(get("/api/people/1"))
+                .andExpect(status().isBadGateway())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().doesNotExist("Retry-After"))
+                .andExpect(jsonPath("$.code").value("EXTERNAL_ERROR"))
+                .andExpect(jsonPath("$.status").value(502))
+                // 업스트림 상태·URI·원문은 본문에 싣지 않는다.
+                .andExpect(content().string(not(containsString("upstream"))))
+                .andExpect(content().string(not(containsString("leak"))))
+                .andExpect(content().string(not(containsString(String.valueOf(upstreamStatus)))));
+    }
+
+    @Test
+    void TMDB_응답에_id가_없으면_502_EXTERNAL_ERROR() throws Exception {
+        given(tmdbClient.getPersonDetail(anyLong())).willReturn(
+                new TmdbPersonDetail(null, "이름", null, null, null, null, null, List.of()));
+
+        mockMvc.perform(get("/api/people/1"))
+                .andExpect(status().isBadGateway())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("EXTERNAL_ERROR"));
+    }
+
+    /** 재시도를 소진한 429·5xx 는 일시 장애로 503. */
+    @ParameterizedTest
+    @ValueSource(ints = {429, 500, 502, 503, 504})
+    void TMDB_429_5xx_503_EXTERNAL_UNAVAILABLE(int upstreamStatus) throws Exception {
+        given(tmdbClient.getPersonDetail(anyLong()))
+                .willThrow(new ExternalApiTransientException("tmdb", upstreamStatus, "transient"));
+
+        mockMvc.perform(get("/api/people/1"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(header().doesNotExist("Retry-After"))
+                .andExpect(jsonPath("$.code").value("EXTERNAL_UNAVAILABLE"));
+    }
+
+    @Test
+    void TMDB_타임아웃_503_EXTERNAL_UNAVAILABLE() throws Exception {
+        given(tmdbClient.getPersonDetail(anyLong())).willThrow(
+                new ResourceAccessException("I/O error: Read timed out", new SocketTimeoutException("Read timed out")));
+
+        mockMvc.perform(get("/api/people/1"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(header().doesNotExist("Retry-After"))
+                .andExpect(jsonPath("$.code").value("EXTERNAL_UNAVAILABLE"))
+                .andExpect(content().string(not(containsString("timed out"))));
     }
 
     @Test
@@ -180,6 +243,26 @@ class PersonApiContractTest {
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
 
         verifyNoInteractions(tmdbClient);
+    }
+
+    /** TMDB 는 person_id 를 int32 로 정의한다. 그 범위를 넘으면 TMDB 를 부르지 않는다. */
+    @Test
+    void int32_최댓값_초과_ID_400_INVALID_PARAMETER() throws Exception {
+        mockMvc.perform(get("/api/people/2147483648"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+
+        verifyNoInteractions(tmdbClient);
+    }
+
+    @Test
+    void int32_최댓값_ID는_TMDB_로_보낸다() throws Exception {
+        given(tmdbClient.getPersonDetail(anyLong())).willReturn(null);
+
+        mockMvc.perform(get("/api/people/2147483647"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("CONTENT_NOT_FOUND"));
     }
 
     @Test

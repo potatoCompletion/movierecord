@@ -1,4 +1,5 @@
 import type {
+  BadGatewayResponse,
   InternalErrorResponse,
   NotFoundResponse,
   PersonDetail,
@@ -51,4 +52,14 @@ export const internalProblem: InternalErrorResponse = {
   detail: '서버에서 요청을 처리하지 못했어요.',
   instance: '/api/people/9000001',
   code: 'INTERNAL_ERROR',
+};
+
+/** TMDB 가 인증·권한 오류처럼 다시 시도해도 같은 4xx 를 줄 때(서버 쪽 문제). */
+export const externalErrorProblem: BadGatewayResponse = {
+  type: 'about:blank',
+  title: 'Bad Gateway',
+  status: 502,
+  detail: '외부 서비스에서 정보를 가져오지 못했습니다. 잠시 후 다시 시도해주세요.',
+  instance: '/api/people/9000001',
+  code: 'EXTERNAL_ERROR',
 };

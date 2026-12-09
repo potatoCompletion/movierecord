@@ -21,17 +21,21 @@ paths:
       summary: 인물 상세
       description: |
         TMDB 인물 정보와 필모그래피를 반환한다. 인증 없이 호출할 수 있다.
-        핵심 콘텐츠라 외부 API 장애 시 빈 값으로 대체하지 않고 503을 반환한다.
+        핵심 콘텐츠라 외부 API 오류 시 빈 값으로 대체하지 않고 오류를 반환한다.
+        TMDB가 인물이 없다고 하면 404, 다시 시도해도 같은 오류(인증·권한 등)나 깨진 응답이면 502,
+        일시 장애(429, 5xx, 타임아웃, 서킷 오픈)면 503이다.
+        성공 응답은 서버가 몇 시간 캐시하므로 TMDB 변경이 늦게 반영될 수 있다. 오류는 캐시하지 않는다.
       security: []
       parameters:
         - name: personId
           in: path
           required: true
-          description: TMDB 인물 ID
+          description: TMDB 인물 ID. TMDB 가 int32 로 정의하므로 그 범위를 넘으면 TMDB 를 부르지 않고 400
           schema:
             type: integer
             format: int64
             minimum: 1
+            maximum: 2147483647
       responses:
         '200':
           description: 인물 상세
@@ -45,6 +49,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 components:
@@ -63,6 +69,14 @@ components:
             $ref: '#/components/schemas/Problem'
     InternalError:
       description: 서버 오류 (`code`=`INTERNAL_ERROR`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    BadGateway:
+      description: |
+        외부 API가 다시 시도해도 같은 오류(인증·권한 실패 등 404가 아닌 4xx)나 쓸 수 없는 응답을 줌
+        (`code`=`EXTERNAL_ERROR`). 클라이언트가 고칠 수 없는 서버 쪽 문제라 자동으로 다시 시도하지 않는다
       content:
         application/problem+json:
           schema:
