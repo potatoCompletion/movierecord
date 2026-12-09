@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Date;
 import java.util.Optional;
 
@@ -34,9 +35,12 @@ public class JwtProvider {
 
     private final SecretKey key;
     private final long accessTokenTtlSeconds;
+    /** 로그아웃용으로 만료된 토큰을 받는 한도. 리프레시 토큰 수명보다 오래 지난 토큰의 로그인은 이미 끝났다. */
+    private final Duration expiredLogoutWindow;
 
     public JwtProvider(@Value("${app.jwt.secret}") String secret,
-                       @Value("${app.jwt.access-token-ttl-seconds:900}") long accessTokenTtlSeconds) {
+                       @Value("${app.jwt.access-token-ttl-seconds:900}") long accessTokenTtlSeconds,
+                       @Value("${app.jwt.refresh-token-ttl-seconds:1209600}") long refreshTokenTtlSeconds) {
         byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
         if (keyBytes.length < 32) {
             throw new IllegalStateException(
@@ -44,17 +48,14 @@ public class JwtProvider {
         }
         this.key = Keys.hmacShaKeyFor(keyBytes);
         this.accessTokenTtlSeconds = accessTokenTtlSeconds;
+        this.expiredLogoutWindow = Duration.ofSeconds(refreshTokenTtlSeconds);
     }
 
     public Duration accessTokenTtl() {
         return Duration.ofSeconds(accessTokenTtlSeconds);
     }
 
-    public String createAccessToken(String username, Long userId, String role, String nickname) {
-        return createAccessToken(username, userId, role, nickname, null);
-    }
-
-    /** @param sessionId 리프레시 토큰 family id. null 이면 클레임을 넣지 않는다. */
+    /** @param sessionId 리프레시 토큰 family id(로그인 id). null 이면 클레임을 넣지 않는다(테스트에서 예전 토큰을 만들 때). */
     public String createAccessToken(String username, Long userId, String role, String nickname,
                                     @Nullable String sessionId) {
         Date now = new Date();
@@ -92,22 +93,42 @@ public class JwtProvider {
     }
 
     /**
-     * 로그아웃용: 서명이 유효한 토큰의 로그인 id({@code sid})를 돌려준다. 만료된 토큰도 받는다(서명 검증 뒤에 만료를 검사하므로
-     * 만료 예외의 클레임은 검증된 값이다). 액세스 토큰이 만료된 뒤 로그아웃해도 그 로그인을 끝낼 수 있게 하려는 것이고,
-     * 인증에는 쓰지 않는다. 변조·형식 오류이거나 클레임이 없으면(이 클레임 도입 전 토큰) 빈 값이다.
+     * 로그아웃용: 서명이 유효한 토큰의 로그인 id({@code sid})와 사용자 id 를 돌려준다. 인증에는 쓰지 않는다.
+     *
+     * <p>액세스 토큰이 만료된 뒤 로그아웃해도 그 로그인을 끝낼 수 있게 만료된 토큰도 받는다. 서명 검증 뒤에 만료를 검사하므로 만료
+     * 예외의 클레임도 검증된 값이다. 다만 만료된 지 리프레시 토큰 수명보다 오래된 토큰은 받지 않는다. 서명이 없거나 틀린 토큰,
+     * 형식 오류, 클레임 타입이 다른 토큰, {@code sid}·사용자 id 가 없는 토큰(이 클레임 도입 전 발급)은 빈 값이다.
      */
-    public Optional<String> sessionIdForLogout(String token) {
-        Claims claims;
+    public Optional<LogoutSession> logoutSession(String token) {
         try {
-            claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
-        } catch (ExpiredJwtException e) {
-            claims = e.getClaims();
+            Claims claims;
+            try {
+                claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+            } catch (ExpiredJwtException e) {
+                claims = e.getClaims();
+                if (expiredTooLongAgo(claims.getExpiration())) {
+                    log.debug("로그아웃용 액세스 토큰이 너무 오래전에 만료됨");
+                    return Optional.empty();
+                }
+            }
+            String sessionId = claims.get(CLAIM_SESSION_ID, String.class);
+            Long userId = claims.get(CLAIM_USER_ID, Number.class) instanceof Number n ? n.longValue() : null;
+            if (sessionId == null || sessionId.isBlank() || userId == null) {
+                return Optional.empty();
+            }
+            return Optional.of(new LogoutSession(sessionId, userId));
         } catch (JwtException | IllegalArgumentException e) {
             log.debug("로그아웃용 액세스 토큰 검증 실패: {}", e.toString());
             return Optional.empty();
         }
-        String sessionId = claims.get(CLAIM_SESSION_ID, String.class);
-        return sessionId == null || sessionId.isBlank() ? Optional.empty() : Optional.of(sessionId);
+    }
+
+    private boolean expiredTooLongAgo(@Nullable Date expiration) {
+        return expiration == null || expiration.toInstant().plus(expiredLogoutWindow).isBefore(Instant.now());
+    }
+
+    /** 로그아웃할 로그인. {@code sessionId}는 리프레시 토큰 family id 다. */
+    public record LogoutSession(String sessionId, Long userId) {
     }
 
     public record AccessTokenClaims(String username, Long userId, String role, String nickname) {

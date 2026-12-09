@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -126,7 +127,34 @@ class AuthControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/"));
 
-        then(tokenService).should().revokeSession("fam-1");
+        then(tokenService).should().revokeSession("fam-1", 1L);
+    }
+
+    /** 대체 경로는 마지막 수단이다. 서버 쪽 폐기가 실패해도(DB 장애 등) 쿠키를 지우고 홈으로 보낸다. */
+    @Test
+    void POST_logout_토큰_폐기가_실패해도_쿠키를_지우고_홈으로() throws Exception {
+        willThrow(new IllegalStateException("db down")).given(tokenService).revoke("some-refresh");
+        willThrow(new IllegalStateException("db down")).given(tokenService).revokeSession("fam-1", 1L);
+        String access = jwtProvider.createAccessToken("alice", 1L, "ROLE_USER", "앨리스", "fam-1");
+
+        mockMvc.perform(post("/auth/logout")
+                        .with(csrf())
+                        .cookie(new Cookie(CookieUtil.REFRESH_TOKEN, "some-refresh"),
+                                new Cookie(CookieUtil.ACCESS_TOKEN, access)))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/"))
+                .andExpect(result -> assertThat(result.getResponse().getHeaders("Set-Cookie"))
+                        .filteredOn(c -> c.contains("Max-Age=0"))
+                        .hasSize(3));
+
+        willThrow(new IllegalStateException("db down")).given(tokenService).revoke("other-refresh");
+        mockMvc.perform(post("/auth/logout")
+                        .with(csrf())
+                        .cookie(new Cookie(CookieUtil.REFRESH_TOKEN, "other-refresh")))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(result -> assertThat(result.getResponse().getHeaders("Set-Cookie"))
+                        .filteredOn(c -> c.contains("Max-Age=0"))
+                        .hasSize(3));
     }
 
     @Test

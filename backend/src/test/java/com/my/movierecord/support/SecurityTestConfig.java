@@ -20,8 +20,9 @@ public class SecurityTestConfig {
 
     @Bean
     JwtProvider jwtProvider(@Value("${app.jwt.secret}") String secret,
-                            @Value("${app.jwt.access-token-ttl-seconds:900}") long accessTtl) {
-        return new JwtProvider(secret, accessTtl);
+                            @Value("${app.jwt.access-token-ttl-seconds:900}") long accessTtl,
+                            @Value("${app.jwt.refresh-token-ttl-seconds:1209600}") long refreshTtl) {
+        return new JwtProvider(secret, accessTtl, refreshTtl);
     }
 
     @Bean

@@ -136,14 +136,22 @@ public class TokenService {
 
     /**
      * 로그아웃: 로그인 id(액세스 토큰의 {@code sid} = family id)로 그 로그인의 리프레시 토큰을 모두 폐기한다. 리프레시 쿠키가
-     * 실리지 않는 경로({@code POST /auth/logout})에서 쓴다.
+     * 실리지 않는 경로({@code POST /auth/logout})에서 쓴다. 토큰의 사용자({@code userId})와 같은 사용자의 토큰만 폐기한다.
      */
     @Transactional
-    public void revokeSession(String familyId) {
-        if (familyId == null || familyId.isBlank()) {
+    public void revokeSession(String familyId, Long userId) {
+        if (familyId == null || familyId.isBlank() || userId == null) {
             return;
         }
-        revokeFamily(familyId, LocalDateTime.now());
+        LocalDateTime now = LocalDateTime.now();
+        refreshTokenRepository.findAllByFamilyIdAndRevokedAtIsNull(familyId).forEach(token -> {
+            if (!userId.equals(token.getUserId())) {
+                log.warn("로그아웃 요청의 사용자와 리프레시 토큰의 사용자가 달라 폐기하지 않음");
+                return;
+            }
+            token.revoke(now);
+            evictCache(token.getTokenHash());
+        });
     }
 
     private TokenPair issue(User user, String familyId) {

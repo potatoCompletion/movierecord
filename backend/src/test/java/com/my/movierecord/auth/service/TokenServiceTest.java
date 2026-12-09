@@ -203,16 +203,28 @@ class TokenServiceTest {
         RefreshToken active = validToken(1L, "fam-9");
         given(refreshTokenRepository.findAllByFamilyIdAndRevokedAtIsNull("fam-9")).willReturn(List.of(active));
 
-        tokenService.revokeSession("fam-9");
+        tokenService.revokeSession("fam-9", 1L);
 
         assertThat(active.isRevoked()).isTrue();
         verify(cacheService).evict("hash-fam-9");
     }
 
     @Test
+    @DisplayName("revokeSession: family 의 토큰이 다른 사용자 것이면 폐기하지 않는다")
+    void revokeSession_otherUsersFamily_notRevoked() {
+        RefreshToken othersToken = validToken(2L, "fam-9");
+        given(refreshTokenRepository.findAllByFamilyIdAndRevokedAtIsNull("fam-9")).willReturn(List.of(othersToken));
+
+        tokenService.revokeSession("fam-9", 1L);
+
+        assertThat(othersToken.isRevoked()).isFalse();
+        verify(cacheService, never()).evict(anyString());
+    }
+
+    @Test
     @DisplayName("revokeSession: 빈 값이면 아무것도 하지 않는다")
     void revokeSession_blank_noop() {
-        tokenService.revokeSession(" ");
+        tokenService.revokeSession(" ", 1L);
 
         verify(refreshTokenRepository, never()).findAllByFamilyIdAndRevokedAtIsNull(anyString());
     }

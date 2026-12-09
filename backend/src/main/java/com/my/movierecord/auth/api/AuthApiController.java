@@ -64,7 +64,10 @@ public class AuthApiController implements AuthApi {
     private final CookieUtil cookieUtil;
     private final Validator validator;
 
-    /** 토큰은 CSRF 필터가 매 요청 불러오고, 쿠키가 없으면 그 응답에 {@code XSRF-TOKEN}을 설정한다({@code csrf.spa()}). */
+    /**
+     * 토큰은 CSRF 필터가 매 요청 불러오고, 쿠키가 없으면 그 응답에 CSRF 쿠키를 설정한다({@code csrf.spa()}). 쿠키 이름은 지금
+     * {@code XSRF-TOKEN}이고, 운영은 다음 릴리스에 {@code __Host-XSRF-TOKEN}으로 바꾼다(docs/auth.md 3장, 두 단계 전환).
+     */
     @Override
     public ResponseEntity<Void> getCsrfToken() {
         return ResponseEntity.noContent().build();
@@ -127,6 +130,7 @@ public class AuthApiController implements AuthApi {
         return ResponseEntity.noContent().headers(setCookies(cookieUtil.tokenCookies(tokens))).build();
     }
 
+    /** 제출된 리프레시 토큰이 속한 로그인(family)의 토큰을 모두 폐기하고 인증 쿠키를 지운다. */
     @Override
     public ResponseEntity<Void> logout(@Nullable String refreshToken) {
         if (refreshToken != null && !refreshToken.isBlank()) {
