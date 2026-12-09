@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, customFetch, onSessionExpired, readCsrfCookie, resetHttpStateForTests } from './http';
+import { ApiError, customFetch, onSessionExpired, readCsrfCookie, resetHttpStateForTests, timeoutSignal } from './http';
 
 type Handler = (url: string, init: RequestInit) => Response | Promise<Response>;
 
@@ -383,5 +383,93 @@ describe('silent refresh', () => {
     });
     await customFetch('/api/me');
     expect(Number(localStorage.getItem('auth:lastRefreshAt'))).toBeGreaterThan(0);
+  });
+});
+
+/** AbortSignal.timeout 이 없는 브라우저(Safari 16 미만 등)를 흉내 낸다. 테스트가 끝나면 되돌린다. */
+function withoutNativeTimeout() {
+  const original = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout');
+  Object.defineProperty(AbortSignal, 'timeout', { value: undefined, configurable: true, writable: true });
+  return () => {
+    if (original) Object.defineProperty(AbortSignal, 'timeout', original);
+  };
+}
+
+describe('timeoutSignal', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('AbortSignal.timeout 이 없으면 타이머로 같은 시간 뒤 TimeoutError 로 끊는다', () => {
+    const restore = withoutNativeTimeout();
+    vi.useFakeTimers();
+    try {
+      const { signal } = timeoutSignal(1000);
+      vi.advanceTimersByTime(999);
+      expect(signal.aborted).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(signal.aborted).toBe(true);
+      expect((signal.reason as DOMException).name).toBe('TimeoutError');
+    } finally {
+      restore();
+    }
+  });
+
+  it('clear() 하면 타이머를 정리해 끊지 않는다', () => {
+    const restore = withoutNativeTimeout();
+    vi.useFakeTimers();
+    try {
+      const { signal, clear } = timeoutSignal(1000);
+      clear();
+      vi.advanceTimersByTime(5000);
+      expect(signal.aborted).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      restore();
+    }
+  });
+
+  it('AbortSignal.timeout 이 없어도 토큰 회전이 동작한다', async () => {
+    const restore = withoutNativeTimeout();
+    try {
+      setCookie('tok');
+      let rotated = false;
+      const { calls } = stubFetch((url) => {
+        if (url === '/api/auth/refresh') {
+          rotated = true;
+          return noContent();
+        }
+        return rotated ? json({ ok: true }) : problem(401, 'UNAUTHENTICATED');
+      });
+      await expect(customFetch('/api/me')).resolves.toEqual({ ok: true });
+      expect(refreshCalls(calls)).toBe(1);
+      expect(calls.find((c) => c.url === '/api/auth/refresh')).toBeTruthy();
+    } finally {
+      restore();
+    }
+  });
+
+  it('락 안에서 CSRF 쿠키 확보가 시간 제한을 넘기면 회전 실패로 끝낸다(비로그인 확정 아님)', async () => {
+    const restore = withoutNativeTimeout();
+    vi.useFakeTimers();
+    try {
+      const expired = vi.fn();
+      onSessionExpired(expired);
+      // 쿠키가 없어 회전 전에 GET /api/auth/csrf 를 부르는데, 그 응답이 오지 않는다.
+      const { calls } = stubFetch((url) =>
+        url === '/api/auth/csrf' ? new Promise<Response>(() => undefined) : problem(401, 'UNAUTHENTICATED'),
+      );
+      const result = customFetch('/api/me').catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(10_000);
+      const error = (await result) as ApiError;
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(0);
+      expect((error.cause as DOMException).name).toBe('TimeoutError');
+      expect(expired).not.toHaveBeenCalled();
+      expect(refreshCalls(calls)).toBe(0);
+    } finally {
+      restore();
+    }
   });
 });

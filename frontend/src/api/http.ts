@@ -71,11 +71,70 @@ function fetchCsrfCookie(): Promise<void> {
   return csrfInflight;
 }
 
-async function csrfTokenForRequest(): Promise<string | null> {
+/**
+ * signal 이 끊기면 기다리기를 그만두고 그 이유로 실패한다. 공유 중인 요청(CSRF 쿠키 확보)은 취소하지 않는다
+ * (다른 호출이 같은 Promise 를 기다리고 있을 수 있다).
+ */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | null | undefined): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortReason(signal));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(abortReason(signal));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
+}
+
+function abortReason(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  // DOMException 이 Error 를 상속하지 않는 환경(jsdom 등)도 있어 둘 다 본다. TimeoutError 를 그대로 살린다.
+  if (reason instanceof Error || reason instanceof DOMException) return reason;
+  return new DOMException('aborted', 'AbortError');
+}
+
+async function csrfTokenForRequest(signal?: AbortSignal | null): Promise<string | null> {
   const existing = readCsrfCookie();
   if (existing !== null) return existing;
-  await fetchCsrfCookie();
+  await untilAborted(fetchCsrfCookie(), signal);
   return readCsrfCookie();
+}
+
+/** 시간 제한 signal. clear() 로 남은 타이머를 정리한다. */
+export interface TimeoutSignal {
+  signal: AbortSignal;
+  clear: () => void;
+}
+
+/**
+ * 일정 시간 뒤 TimeoutError 로 끊기는 signal. AbortSignal.timeout 이 없는 브라우저(Safari 16 미만 등)에서는
+ * AbortController 와 타이머로 같은 동작을 만든다.
+ */
+export function timeoutSignal(ms: number): TimeoutSignal {
+  const native = (AbortSignal as Partial<typeof AbortSignal>).timeout;
+  if (typeof native === 'function') {
+    return { signal: native.call(AbortSignal, ms), clear: () => undefined };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException('signal timed out', 'TimeoutError'));
+  }, ms);
+  return {
+    signal: controller.signal,
+    clear: () => {
+      clearTimeout(timer);
+    },
+  };
 }
 
 // ── silent refresh (single-flight) ─────────────────────────────────────
@@ -140,21 +199,28 @@ function recordRefresh(): void {
 async function withRefreshLock(task: () => Promise<RefreshOutcome>): Promise<RefreshOutcome> {
   const locks: LockManager | undefined = (navigator as Partial<Navigator>).locks;
   if (!locks) return task();
+  const wait = timeoutSignal(REFRESH_LOCK_WAIT_MS);
   try {
-    return await locks.request(REFRESH_LOCK, { signal: AbortSignal.timeout(REFRESH_LOCK_WAIT_MS) }, task);
+    return await locks.request(REFRESH_LOCK, { signal: wait.signal }, task);
   } catch (error) {
     // 락을 기다리다 시간이 지났다(AbortError·TimeoutError). 로그인 상태는 알 수 없으므로 실패로 본다.
     return { kind: 'failed', error: toApiError(error) };
+  } finally {
+    wait.clear();
   }
 }
 
 async function rotateTokens(): Promise<RefreshOutcome> {
   let response: Response;
+  // 회전 한 번(필요하면 CSRF 쿠키 확보와 재시도 포함)에 같은 시간 제한을 건다.
+  const limit = timeoutSignal(REFRESH_TIMEOUT_MS);
   try {
-    response = await sendWithCsrfRetry(REFRESH_URL, { method: 'POST', signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS) });
+    response = await sendWithCsrfRetry(REFRESH_URL, { method: 'POST', signal: limit.signal });
   } catch (error) {
     // 시간 제한(TimeoutError)·취소(AbortError)·네트워크 오류 모두 "회전 실패"다. 비로그인으로 확정하지 않는다.
     return { kind: 'failed', error: toApiError(error) };
+  } finally {
+    limit.clear();
   }
   if (response.ok) {
     recordRefresh();
@@ -279,7 +345,7 @@ async function rawFetch(url: string, options?: RequestInit): Promise<Response> {
 async function send(url: string, options?: RequestInit): Promise<Response> {
   if (!UNSAFE_METHODS.has(methodOf(options)) || !isSameOrigin(url)) return rawFetch(url, options);
   const headers = new Headers(options?.headers);
-  const token = await csrfTokenForRequest();
+  const token = await csrfTokenForRequest(options?.signal);
   if (token !== null) headers.set(CSRF_HEADER, token);
   return rawFetch(url, { ...options, headers });
 }
@@ -290,7 +356,7 @@ async function sendWithCsrfRetry(url: string, options?: RequestInit): Promise<Re
   if (response.status !== 403 || !UNSAFE_METHODS.has(methodOf(options))) return response;
   const problem = await readProblem(response.clone());
   if (problem?.code !== 'CSRF_INVALID') return response;
-  await fetchCsrfCookie();
+  await untilAborted(fetchCsrfCookie(), options?.signal);
   return send(url, options);
 }
 
