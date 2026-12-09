@@ -96,7 +96,7 @@ HTTP 세션 없이 인증 상태를 유지합니다. 서버가 세션을 들고 
 
 리프레시 토큰은 원문을 저장하지 않고 SHA-256 해시만 `refresh_tokens` 테이블에 보관합니다. DB가 유출돼도 원문을 복원할 수 없습니다. Redis에는 해시 → userId 조회 캐시를 write-through로 함께 기록하되, DB가 유일한 원장(source of truth)이고 Redis는 best-effort입니다.
 
-Redis 접근은 별도 서킷브레이커(`refreshTokenCache`)로 감쌌습니다. 외부 API용 기본 설정은 HTTP 예외만 집계하므로 이 인스턴스는 `record-exceptions`를 재정의해 Redis 장애가 집계되도록 했고, Redis 호출은 외부 API보다 훨씬 빨라야 하므로 open-state 대기를 5초로 짧게 잡았습니다. 서킷이 열리거나 Redis가 죽으면 `TokenService`가 예외를 삼키고 DB 원장으로 폴백해 로그인 유지에는 영향이 없습니다.
+Redis 접근은 별도 서킷브레이커(`refreshTokenCache`)로 감쌌습니다. 외부 API용 기본 설정은 HTTP 예외만 집계하므로 이 인스턴스는 `record-exceptions`를 재정의해 Redis 장애가 집계되도록 했고, Redis 호출은 외부 API보다 훨씬 빨라야 하므로 open-state 대기를 5초로 짧게 잡았습니다. 회전 한 번이 Redis를 여러 번(조회·삭제·저장) 부르고 Redis가 멈추면 호출마다 타임아웃(1초)을 기다리므로, 실패 두 번이면 열고(`minimum-number-of-calls=2`) half-open 탐침은 한 번만 허용합니다(`permitted-number-of-calls-in-half-open-state=1`). 탐침이 실패하면 그 요청의 나머지 Redis 호출은 바로 거절되어, 탐침 요청도 타임아웃을 한 번만 기다립니다. 서킷이 열리거나 Redis가 죽으면 `TokenService`가 예외를 삼키고 DB 원장으로 폴백해 로그인 유지에는 영향이 없습니다.
 
 ```java
 // TokenService — Redis 캐시는 best-effort, 실패 시 DB 원장으로 폴백
