@@ -76,7 +76,7 @@ class WatchRecordEditPosterTest {
         RecordForm form = RecordForm.fromEntity(watchRecordService.get(id));
         form.setTitle("제목만 수정");
 
-        watchRecordService.update(id, form.toCommand(null));
+        watchRecordService.update(id, userId, form.toCommand(null));
         entityManager.flush();
         entityManager.clear();
 
@@ -91,7 +91,7 @@ class WatchRecordEditPosterTest {
         RecordForm form = RecordForm.fromEntity(watchRecordService.get(id));
         form.setPosterPath(null);
 
-        watchRecordService.update(id, form.toCommand(null));
+        watchRecordService.update(id, userId, form.toCommand(null));
         entityManager.flush();
         entityManager.clear();
 
@@ -115,7 +115,7 @@ class WatchRecordEditPosterTest {
 
         // 폼 검증에 막히지 않고 저장되며, 기존 행은 바꾸지 않는다(현재 동작).
         form.setTitle("제목만 수정");
-        watchRecordService.update(id, form.toCommand(null));
+        watchRecordService.update(id, userId, form.toCommand(null));
         entityManager.flush();
         entityManager.clear();
         assertThat(watchRecordService.get(id).getTitle()).isEqualTo("제목만 수정");

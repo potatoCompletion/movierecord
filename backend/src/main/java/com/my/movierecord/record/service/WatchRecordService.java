@@ -7,6 +7,7 @@ import com.my.movierecord.movie.service.ContentService;
 import com.my.movierecord.record.domain.WatchRecord;
 import com.my.movierecord.record.dto.RecordListItem;
 import com.my.movierecord.record.dto.RecordPageDto;
+import com.my.movierecord.record.exception.RecordAccessDeniedException;
 import com.my.movierecord.record.repository.WatchRecordRepository;
 import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
 import jakarta.persistence.EntityNotFoundException;
@@ -17,9 +18,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+/**
+ * 감상 기록 조회·저장. 수정·삭제는 요청한 사용자가 작성자이거나 관리자일 때만 한다(이 클래스가 검사한다).
+ * 화면·API 어느 경로든 수정·삭제는 여기의 {@link #update}, {@link #delete} 를 거쳐야 한다.
+ */
 @Service
 @Transactional(readOnly = true)
 public class WatchRecordService {
+
+    private static final String ROLE_ADMIN = "ROLE_ADMIN";
 
     private final WatchRecordRepository watchRecordRepository;
     private final ContentService contentService;
@@ -74,9 +81,19 @@ public class WatchRecordService {
         return RecordPageDto.of(page, items);
     }
 
+    /**
+     * 수정 화면에 채울 기록. 작성자나 관리자가 아니면 {@link RecordAccessDeniedException}.
+     */
+    public WatchRecord getForEdit(Long id, Long requesterId) {
+        return getEditable(id, requesterId);
+    }
+
+    /**
+     * @throws RecordAccessDeniedException requesterId 가 작성자도 관리자도 아닐 때(아무것도 바꾸지 않는다)
+     */
     @Transactional
-    public WatchRecord update(Long id, WatchRecordSaveCommand command) {
-        WatchRecord record = get(id);
+    public WatchRecord update(Long id, Long requesterId, WatchRecordSaveCommand command) {
+        WatchRecord record = getEditable(id, requesterId);
         Content content = resolveContent(command);
         record.update(
                 command.title(),
@@ -94,10 +111,33 @@ public class WatchRecordService {
         return record;
     }
 
+    /**
+     * @throws RecordAccessDeniedException requesterId 가 작성자도 관리자도 아닐 때(지우지 않는다)
+     */
     @Transactional
-    public void delete(Long id) {
-        WatchRecord record = get(id);
+    public void delete(Long id, Long requesterId) {
+        WatchRecord record = getEditable(id, requesterId);
         watchRecordRepository.delete(record);
+    }
+
+    private WatchRecord getEditable(Long id, Long requesterId) {
+        WatchRecord record = get(id);
+        if (!canEdit(record, requesterId)) {
+            throw new RecordAccessDeniedException(id);
+        }
+        return record;
+    }
+
+    private boolean canEdit(WatchRecord record, Long requesterId) {
+        if (requesterId == null) {
+            return false;
+        }
+        if (record.isOwnedBy(requesterId)) {
+            return true;
+        }
+        return userRepository.findById(requesterId)
+                .map(user -> ROLE_ADMIN.equals(user.getRole()))
+                .orElse(false);
     }
 
     private Content resolveContent(WatchRecordSaveCommand command) {

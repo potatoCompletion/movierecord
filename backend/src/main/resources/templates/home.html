@@ -220,7 +220,7 @@
         <div class="ratings-panel">
             <a class="rating-row"
                th:each="item, stat : ${topRatings}"
-               th:href="${item.tmdbId != null} ? ${'/' + item.mediaType + '/' + item.tmdbId} : '#'">
+               th:href="${item.tmdbId != null and item.mediaType != null} ? ${'/' + item.mediaType + '/' + item.tmdbId} : '#'">
                 <div class="rr-rank"
                      th:classappend="${stat.count <= 3 ? 'rr-rank--top' : null}"
                      th:text="${stat.count}"></div>

@@ -119,6 +119,11 @@ public class WatchRecord {
         this.content = content;
     }
 
+    /** 이 기록의 작성자인지. userId 가 null 이면 false. */
+    public boolean isOwnedBy(Long userId) {
+        return userId != null && user != null && userId.equals(user.getId());
+    }
+
     public void update(String title, LocalDate watchedDate, String oneLiner,
                        Immersion immersion, Story story, Set<Emotion> emotions,
                        String goodPoints, String badPoints, Taste taste,
