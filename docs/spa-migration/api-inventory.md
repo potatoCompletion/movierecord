@@ -40,6 +40,7 @@
 - 세션 없음(STATELESS). `JwtAuthenticationFilter`가 `ACCESS_TOKEN` 쿠키(HttpOnly, Path=/, SameSite=Lax, 15분)를 매 요청 검증한다.
 - `REFRESH_TOKEN` 쿠키는 HttpOnly, **Path=/auth**, 14일. 서버에는 SHA-256 해시로 보관하고, 재발급과 재사용 탐지(같은 family 전체 폐기)를 한다.
 - CSRF: `CookieCsrfTokenRepository.withHttpOnlyFalse()`(`XSRF-TOKEN` 쿠키)와 `NullAuthenticatedSessionStrategy`.
+  - 2026-12 PR #43 이후 운영 CSRF 쿠키 이름은 `__Host-XSRF-TOKEN`(로컬 HTTP 는 `XSRF-TOKEN`)이다. 이 문서의 CSRF 서술은 조사 당시 기록이며, 현행 동작은 [docs/auth.md 3장](../auth.md#3-인증-api와-csrf) 참고.
 - 미인증 처리(`RestAuthenticationEntryPoint`): `/api/` 경로이거나 Accept에 JSON이 있고 HTML이 없으면 401 JSON(`ApiErrorResponse`), 그 밖에는 `/auth/login`으로 리다이렉트.
 - 폼 로그인은 `POST /login`(Spring Security 처리)으로 받는다. 성공하면 토큰 쿠키를 발급하고 `/records`로 보낸다. 실패하면 `/auth/login?error|disabled|withdrawn`으로 보낸다.
 - OAuth2(google, naver): `/oauth2/authorization/{id}`에서 시작하고 `/login/oauth2/code/{id}`로 콜백을 받는다. 결과 처리는 폼 로그인과 같다.
@@ -103,7 +104,7 @@
 | GET `/records/{id}` | 공개 | `item: RecordDetail`(표시 라벨 문자열 사용: immersion, story, emotion은 ", "로 join, taste), `currentUserId`, `isAdmin` | 없으면 `EntityNotFoundException`으로 404 |
 | GET `/records/new?tmdbId&mediaType&title&posterPath` | 인증 | `movieForm: RecordForm`(쿼리로 미리 채움. mediaType이 movie·tv가 아니면 tmdbId·mediaType은 채우지 않음), `immersionOptions`, `storyOptions`, `emotionOptions`(code는 CSS용), `tasteOptions`, `mode=create`, `existingThumbnailUrl` | |
 | POST `/records` (form-urlencoded) | 인증 | `RecordForm` 검증: title(필수, ≤200), watchedDate(필수, ISO), tmdbId/mediaType/posterPath(선택. mediaType은 비어 있거나 movie·tv, tmdbId가 있으면 movie·tv 필수 — 오류 필드 `contentSelectionValid`), oneLiner(≤1000), immersion(필수), story(필수), emotions(≥1), goodPoints/badPoints(≤1000), taste(필수), rating(필수, 0.0~5.0) | 검증 실패면 같은 폼을 다시 렌더(BindingResult. 이때 existingThumbnailUrl이 null로 리셋되는 버그 있음). 성공하면 flash `success`를 남기고 `redirect:/records` |
-| GET `/records/{id}/edit` | 인증 | `RecordForm.fromEntity`(**posterPath를 채우지 않음**), `mode=edit`, `movieId`, `existingThumbnailUrl` | 본인도 관리자도 아니면 flash `error`를 남기고 `redirect:/records`. 권한 검사는 `WatchRecordService`(getForEdit·update·delete)가 하고 컨트롤러는 거부 예외를 이 응답으로 바꾼다 |
+| GET `/records/{id}/edit` | 인증 | `RecordForm.fromEntity`(연결된 작품의 tmdbId·mediaType·posterPath를 채움. 저장된 mediaType이 movie·tv가 아니면 작품을 옮기지 않고, posterPath는 형식에 맞을 때만 옮김), `mode=edit`, `movieId`, `existingThumbnailUrl`(폼의 posterPath 기준) | 본인도 관리자도 아니면 flash `error`를 남기고 `redirect:/records`. 권한 검사는 `WatchRecordService`(getForEdit·update·delete)가 하고 컨트롤러는 거부 예외를 이 응답으로 바꾼다 |
 | POST `/records/{id}` | 인증 | `RecordForm` | 권한이 없으면 flash error와 리다이렉트. 검증 실패면 폼 재렌더. 성공하면 flash success와 `redirect:/records` |
 | POST `/records/{id}/delete` | 인증 | 모달 폼(CSRF hidden을 직접 넣음) | 권한이 없으면 flash error. 성공하면 flash success와 `redirect:/records` |
 

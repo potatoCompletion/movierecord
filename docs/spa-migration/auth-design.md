@@ -64,6 +64,8 @@ XSS 방어는 쿠키 방식에서도 여전히 중요하다(요청 대행은 가
 
 ## 2. CSRF (Spring Security 7)
 
+> 2026-12 PR #43 이후 운영 CSRF 쿠키 이름은 `__Host-XSRF-TOKEN`(로컬 HTTP 는 `XSRF-TOKEN`)이다. 아래는 설계 당시 기록이며, 현행 동작은 [docs/auth.md 3장](../auth.md#3-인증-api와-csrf) 참고.
+
 ### 공식 권장안 확인 결과
 - Spring Security 7.0 레퍼런스 "Single-Page Applications" 절: `http.csrf((csrf) -> csrf.spa())` 사용을 권장 (Context7: docs.spring.io/spring-security/reference/7.0/servlet/exploits/csrf.html).
 - `CsrfConfigurer.spa()`는 7.0부터 존재(`@since 7.0`). 프로젝트가 쓰는 7.0.4 jar에서 `spa()`와 `CsrfConfigurer$SpaCsrfTokenRequestHandler`가 있는 것을 `javap`로 확인했다.

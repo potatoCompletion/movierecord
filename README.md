@@ -107,7 +107,7 @@ docs/       설계·운영 문서, 다이어그램, 스크린샷
 
 - **로그인**: `POST /api/auth/login`(아이디·비밀번호, JSON)과 Google·Naver OAuth2를 씁니다. 폼 로그인은 없습니다.
 - **토큰**: 액세스 토큰은 JWT(HS256)를 HttpOnly 쿠키 `ACCESS_TOKEN`(15분)으로, 리프레시 토큰은 HttpOnly 쿠키 `REFRESH_TOKEN`(14일, `Path=/api/auth`)으로 발급합니다. 리프레시 토큰은 SHA-256 해시로 DB `refresh_tokens`에 저장합니다. 재발급할 때마다 이전 토큰을 폐기하고, 이미 쓴 토큰이 다시 오면 같은 로그인 묶음(family) 전체를 폐기합니다.
-- **CSRF**: Spring Security `csrf.spa()` 를 씁니다. SPA는 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로, 서버 렌더링 폼은 `_csrf` 파라미터로 보냅니다. SPA는 `GET /api/auth/csrf`로 토큰을 받습니다.
+- **CSRF**: Spring Security `csrf.spa()` 를 씁니다. SPA는 CSRF 쿠키(운영 `__Host-XSRF-TOKEN`, 로컬 http `XSRF-TOKEN`, [docs/auth.md 3장](docs/auth.md#3-인증-api와-csrf)) 값을 `X-XSRF-TOKEN` 헤더로, 서버 렌더링 폼은 `_csrf` 파라미터로 보냅니다. SPA는 `GET /api/auth/csrf`로 토큰을 받습니다.
 - **권한**: `ROLE_USER`, `ROLE_ADMIN`. 홈·검색·작품·인물 상세와 기록 목록·상세는 공개입니다. 기록 작성·마이페이지·`/api/me`는 로그인이 필요하고, `/admin/**`는 관리자만 접근합니다.
 - **가입 상태**: 가입(또는 첫 OAuth2 로그인) 시 `PENDING` → 관리자 승인 시 `ACTIVE` → 강제 탈퇴 시 `WITHDRAWN`(리프레시 토큰 일괄 폐기).
 
