@@ -17,7 +17,10 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "refresh_tokens",
         uniqueConstraints = @UniqueConstraint(name = "uk_refresh_token_hash", columnNames = "token_hash"),
-        indexes = @Index(name = "idx_refresh_token_family", columnList = "family_id"))
+        indexes = {
+                @Index(name = "idx_refresh_token_family", columnList = "family_id"),
+                @Index(name = "idx_refresh_token_user", columnList = "user_id")
+        })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class RefreshToken {

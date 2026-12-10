@@ -197,6 +197,7 @@ nginx 로그는 awslogs 드라이버로 CloudWatch(`/movierecord/nginx`)에 갑�
 |------|------|
 | V1 | 초기 스키마. 운영 MySQL 8.4 덤프 기준. 운영 DB는 Flyway 이전에 만들어졌으므로 2026-09-17 첫 배포에서 V1을 실행하지 않고 baseline(version 1)으로 등록했습니다(`baseline-on-migrate`, 이후 제거) |
 | V2 | 엔티티 없이 운영에만 남아 있던 잔재 테이블 `daily_box_office` 삭제. 이후 운영 스키마와 새 설치 스키마가 동일해졌습니다 |
+| V3 | `refresh_tokens.user_id` 인덱스 `idx_refresh_token_user` 추가. 사용자 단위 리프레시 토큰 폐기(회원 탈퇴 처리)가 전체 스캔을 하지 않게 합니다. 단일 컬럼으로 두어 재발급·로그아웃마다 바뀌는 `revoked_at` 은 인덱스에 넣지 않았습니다. MySQL 8.4 에서는 online DDL(테이블 읽기·쓰기를 막지 않음)로 적용됩니다 |
 
 ## 이미지 빌드
 
