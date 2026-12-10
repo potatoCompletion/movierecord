@@ -65,8 +65,8 @@ public class AuthApiController implements AuthApi {
     private final Validator validator;
 
     /**
-     * 토큰은 CSRF 필터가 매 요청 불러오고, 쿠키가 없으면 그 응답에 CSRF 쿠키를 설정한다({@code csrf.spa()}). 쿠키 이름은 지금
-     * {@code XSRF-TOKEN}이고, 운영은 다음 릴리스에 {@code __Host-XSRF-TOKEN}으로 바꾼다(docs/auth.md 3장, 두 단계 전환).
+     * 토큰은 CSRF 필터가 매 요청 불러오고, 쿠키가 없으면 그 응답에 CSRF 쿠키를 설정한다({@code csrf.spa()}). 쿠키 이름은 운영
+     * (Secure 쿠키)이 {@code __Host-XSRF-TOKEN}, 로컬 http 가 {@code XSRF-TOKEN}이다({@code SecurityConfig}, docs/auth.md 3장).
      */
     @Override
     public ResponseEntity<Void> getCsrfToken() {
