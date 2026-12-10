@@ -7,6 +7,7 @@ import com.my.movierecord.common.controller.HomeController;
 import com.my.movierecord.config.SecurityConfig;
 import com.my.movierecord.kobis.dto.BoxOfficeItemDto;
 import com.my.movierecord.kobis.service.KobisService;
+import com.my.movierecord.record.repository.TopRatingProjection;
 import com.my.movierecord.record.repository.WatchRecordRepository;
 import com.my.movierecord.spotlight.service.SpotlightService;
 import com.my.movierecord.support.SecurityTestConfig;
@@ -85,5 +86,35 @@ class HomeControllerRenderTest {
 
         assertThat(html).contains("전일 기준", "D-DAY", "재개봉 · D-3", "up-dday--rerelease");
         assertThat(html).doesNotContain("실시간", "D--", "지난 작품");
+    }
+
+    @Test
+    void 이_주의_명화는_작품_종류가_허용_밖이면_링크를_만들지_않는다() throws Exception {
+        given(spotlightService.getSpotlights(any(LocalDate.class))).willReturn(List.of());
+        given(kobisService.getDailyBoxOffice()).willReturn(List.of());
+        given(tmdbHomeService.getNowPlaying()).willReturn(List.of());
+        given(tmdbHomeService.getUpcoming()).willReturn(List.of());
+        given(watchRecordRepository.findTopRated(any(LocalDateTime.class), any(Pageable.class)))
+                .willReturn(List.of(topRated(10L, "https://example.com"), topRated(11L, "tv")));
+        given(watchRecordRepository.findTop4ByOrderByCreatedAtDesc()).willReturn(List.of());
+
+        String html = mockMvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("href=\"/tv/11\"");
+        assertThat(html).containsPattern("class=\"rating-row\"\\s+href=\"#\"");
+        assertThat(html).doesNotContain("/10\"", "example.com", "/null/");
+    }
+
+    private static TopRatingProjection topRated(Long tmdbId, String mediaType) {
+        return new TopRatingProjection() {
+            public Long getTmdbId() { return tmdbId; }
+            public String getMediaType() { return mediaType; }
+            public String getTitle() { return "명화" + tmdbId; }
+            public String getPosterPath() { return null; }
+            public Double getAvgRating() { return 4.5; }
+            public Long getReviewCount() { return 1L; }
+        };
     }
 }

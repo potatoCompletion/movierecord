@@ -78,19 +78,19 @@ class ContentServiceTest {
 
     @Test
     void findOrCreate_다른_요청이_먼저_저장했으면_그_행을_반환한다() {
-        // 처음 조회 때는 없었지만, 넣기 직전에 다른 요청이 같은 키를 먼저 저장한 상황: 넣기는 아무것도 하지 않고(0),
+        // 처음 조회 때는 없었지만, 넣기 직전에 다른 요청이 같은 키를 먼저 저장한 상황: 넣기는 아무것도 바꾸지 않고,
         // 다시 읽은 행(다른 요청이 넣은 것)을 그대로 쓴다.
         ContentId id = ContentId.of(6L, "movie");
         Content theirs = Content.of(6L, "movie");
         theirs.updatePosterPath("/theirs.jpg");
         given(contentRepository.findById(id)).willReturn(Optional.empty());
-        given(contentRepository.insertIfAbsent(6L, "movie", "/mine.jpg")).willReturn(0);
         given(contentRepository.findLatestById(id)).willReturn(Optional.of(theirs));
 
         Content result = contentService.findOrCreate(6L, "movie", "/mine.jpg");
 
         assertThat(result).isSameAs(theirs);
         assertThat(result.getPosterPath()).isEqualTo("/theirs.jpg");
+        then(contentRepository).should().insertIfAbsent(6L, "movie", "/mine.jpg");
         then(contentRepository).should(never()).save(any());
     }
 

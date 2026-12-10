@@ -16,7 +16,8 @@ public interface ContentRepository extends JpaRepository<Content, ContentId> {
      * 행이 없을 때만 넣는다. 같은 키가 이미 있으면(다른 요청이 먼저 넣었으면) 아무것도 바꾸지 않고 오류도 내지 않는다.
      * 예외가 나지 않으므로 호출한 트랜잭션이 롤백 전용으로 바뀌지 않는다.
      *
-     * @return 새로 넣었으면 1, 이미 있었으면 0
+     * <p>반환값을 두지 않는다. 영향 행 수는 드라이버 설정에 따라 달라(MySQL Connector/J 기본값은 바뀌지 않은 중복 행도
+     * 1 로 센다) 삽입과 중복을 구분하는 데 쓸 수 없다. 결과는 {@link #findLatestById} 로 다시 읽어 확인한다.
      */
     @Modifying
     @Query(value = """
@@ -24,7 +25,7 @@ public interface ContentRepository extends JpaRepository<Content, ContentId> {
             VALUES (:tmdbId, :mediaType, :posterPath)
             ON DUPLICATE KEY UPDATE tmdb_id = tmdb_id
             """, nativeQuery = true)
-    int insertIfAbsent(@Param("tmdbId") Long tmdbId,
+    void insertIfAbsent(@Param("tmdbId") Long tmdbId,
                        @Param("mediaType") String mediaType,
                        @Param("posterPath") String posterPath);
 

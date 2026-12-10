@@ -170,10 +170,13 @@ public class RecordController {
         if (!model.containsAttribute("movieForm")) {
             model.addAttribute("movieForm", RecordForm.fromEntity(record));
         }
+        RecordForm form = (RecordForm) model.getAttribute("movieForm");
         populateFormReferences(model);
         model.addAttribute("mode", "edit");
         model.addAttribute("movieId", id);
-        model.addAttribute("existingThumbnailUrl", thumbnailUrl(record));
+        // 썸네일은 저장된 기록이 아니라 폼 기준으로 만든다. 폼에 옮기지 않은 작품(작품 종류가 허용 밖인 기존 연결)은
+        // 화면에도 "포스터 없음"으로 보여, 저장하면 그 연결이 해제된다는 것과 화면이 어긋나지 않게 한다.
+        model.addAttribute("existingThumbnailUrl", images.poster(form.getPosterPath(), PosterSize.W342));
         return "records/form";
     }
 
@@ -237,12 +240,5 @@ public class RecordController {
         model.addAttribute("storyOptions", Story.values());
         model.addAttribute("emotionOptions", Emotion.values());
         model.addAttribute("tasteOptions", Taste.values());
-    }
-
-    private String thumbnailUrl(WatchRecord record) {
-        if (record.getContent() == null) {
-            return null;
-        }
-        return images.poster(record.getContent().getPosterPath(), PosterSize.W342);
     }
 }

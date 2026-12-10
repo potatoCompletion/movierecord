@@ -484,6 +484,24 @@ class RecordControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void GET_contents_id_edit_작품_종류가_허용_밖으로_저장된_작품은_연결_없음으로_보인다() throws Exception {
+        WatchRecord record = WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg");
+        org.springframework.test.util.ReflectionTestUtils.setField(record.getContent().getId(), "mediaType", "Movie");
+        given(watchRecordService.getForEdit(1L, USER_ID)).willReturn(record);
+
+        mockMvc.perform(get("/records/1/edit").with(user(mockPrincipal())))
+                .andExpect(status().isOk())
+                .andExpect(result -> {
+                    // 폼에 작품을 옮기지 않으므로 썸네일도 없어야 한다(저장하면 이 연결이 해제된다는 것과 화면이 일치).
+                    RecordForm form = (RecordForm) result.getModelAndView().getModel().get("movieForm");
+                    assertThat(form.getTmdbId()).isNull();
+                    assertThat(form.getPosterPath()).isNull();
+                    assertThat(result.getModelAndView().getModel().get("existingThumbnailUrl")).isNull();
+                    assertThat(result.getResponse().getContentAsString()).doesNotContain("background-image:url(");
+                });
+    }
+
     // ===== 수정·삭제 권한(서비스가 거부하면 안내 메시지와 함께 목록으로) =====
 
     @Test

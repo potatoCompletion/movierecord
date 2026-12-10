@@ -96,6 +96,7 @@ public class RecordForm {
         form.taste = wr.getTaste();
         form.rating = wr.getRating();
         // 작품 종류가 허용된 값이 아닌 채로 저장돼 있으면 작품을 옮기지 않는다(수정 저장이 검증에 막히지 않도록).
+        // 그런 연결은 화면에서도 "포스터 없음"으로 보이고, 이 폼을 저장하면 해제된다(WatchRecordService.update).
         if (wr.getContent() != null && ContentMediaTypes.isValid(wr.getContent().getId().getMediaType())) {
             form.tmdbId = wr.getContent().getId().getTmdbId();
             form.mediaType = wr.getContent().getId().getMediaType();

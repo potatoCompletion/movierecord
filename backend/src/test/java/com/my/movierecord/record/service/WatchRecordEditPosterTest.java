@@ -2,6 +2,7 @@ package com.my.movierecord.record.service;
 
 import com.my.movierecord.auth.domain.User;
 import com.my.movierecord.config.JpaAuditingConfig;
+import com.my.movierecord.movie.domain.Content;
 import com.my.movierecord.movie.service.ContentService;
 import com.my.movierecord.record.domain.WatchRecord;
 import com.my.movierecord.record.dto.RecordDetail;
@@ -119,6 +120,38 @@ class WatchRecordEditPosterTest {
         entityManager.flush();
         entityManager.clear();
         assertThat(watchRecordService.get(id).getTitle()).isEqualTo("제목만 수정");
+    }
+
+    @Test
+    void 작품_종류가_허용_밖으로_저장된_연결은_수정_폼을_저장하면_해제된다() {
+        // 검증이 없던 때 저장된 행을 흉내 낸다(서비스를 거치지 않고 직접 넣는다).
+        Content legacy = Content.of(551L, "Movie");
+        legacy.updatePosterPath(POSTER);
+        entityManager.persist(legacy);
+        Long id = entityManager.persistAndFlush(WatchRecord.builder()
+                .title("예전 기록")
+                .watchedDate(LocalDate.of(2024, 6, 1))
+                .immersion(Immersion.GOOD)
+                .story(Story.CONVINCING)
+                .emotions(Set.of(Emotion.FUNNY))
+                .taste(Taste.MATCH)
+                .rating(new BigDecimal("4.0"))
+                .user(entityManager.find(User.class, userId))
+                .content(legacy)
+                .build()).getId();
+        entityManager.clear();
+
+        RecordForm form = RecordForm.fromEntity(watchRecordService.get(id));
+        assertThat(form.getTmdbId()).isNull();
+        assertThat(form.isContentSelectionValid()).isTrue();
+
+        watchRecordService.update(id, userId, form.toCommand(null));
+        entityManager.flush();
+        entityManager.clear();
+
+        WatchRecord updated = watchRecordService.get(id);
+        assertThat(updated.getContent()).as("허용 밖 작품 연결은 다음 저장 때 해제된다").isNull();
+        assertThat(updated.getTitle()).isEqualTo("예전 기록");
     }
 
     private Long createRecordWithPoster() {

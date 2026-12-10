@@ -89,6 +89,10 @@ public class WatchRecordService {
     }
 
     /**
+     * 기록 전체를 command 값으로 바꾼다. 작품도 command 기준이라, tmdbId 가 없으면 작품 연결을 해제한다.
+     * 작품 종류가 허용 밖({@code ContentMediaTypes})인 채로 저장된 기존 연결은 수정 폼에 옮기지 않으므로
+     * ({@code RecordForm.fromEntity}) 다음 저장 때 해제된다.
+     *
      * @throws RecordAccessDeniedException requesterId 가 작성자도 관리자도 아닐 때(아무것도 바꾸지 않는다)
      */
     @Transactional
