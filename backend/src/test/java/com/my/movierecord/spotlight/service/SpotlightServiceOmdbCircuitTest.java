@@ -11,6 +11,7 @@ import com.my.movierecord.tmdb.dto.TmdbDiscoverResponse;
 import com.my.movierecord.tmdb.dto.TmdbMovieDetail;
 import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.time.LocalDate;
 import java.util.List;
@@ -21,9 +22,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
@@ -47,12 +51,16 @@ import static org.mockito.Mockito.verifyNoInteractions;
 /**
  * OMDb 서킷이 닫혀 있지 않으면 스포트라이트가 외부 API 를 부르지 않고 바로 폴백하고, 그때 나온 덜 채워진 결과는
  * {@code todaySpotlight} 캐시에 남기지 않는지 실제 캐시 프록시로 검증한다. 같은 날짜 이력 중복 저장 방지도 본다.
+ *
+ * <p>23시 워밍 경로({@code warmSpotlights})만 HALF_OPEN 시험 호출을 쓰는 것도 본다. 이 테스트들은 목 OMDb 클라이언트의
+ * 응답을 실제 서킷에 통과시켜({@link #throughCircuit}) 시험 호출 결과에 따라 서킷이 닫히거나 다시 열리게 한다.
  */
 @SpringJUnitConfig
 class SpotlightServiceOmdbCircuitTest {
 
     private static final LocalDate DATE = LocalDate.of(2026, 12, 9);
     private static final List<OmdbRating> GOOD = List.of(new OmdbRating("IMDb", "8.1/10", "rating-imdb"));
+    private static final int HALF_OPEN_PERMITS = 3;
 
     @Configuration
     @EnableCaching
@@ -65,7 +73,10 @@ class SpotlightServiceOmdbCircuitTest {
 
         @Bean
         CircuitBreakerRegistry circuitBreakerRegistry() {
-            return CircuitBreakerRegistry.ofDefaults();
+            // 운영 설정(application.properties)과 같은 HALF_OPEN 시험 호출 허용 수.
+            return CircuitBreakerRegistry.of(CircuitBreakerConfig.custom()
+                    .permittedNumberOfCallsInHalfOpenState(HALF_OPEN_PERMITS)
+                    .build());
         }
 
         @Bean
@@ -123,6 +134,25 @@ class SpotlightServiceOmdbCircuitTest {
         return SpotlightHistory.builder().tmdbId(tmdbId).title("이력" + tmdbId).selectedAt(selectedAt).build();
     }
 
+    private void toHalfOpen() {
+        omdbCircuit().transitionToOpenState();
+        omdbCircuit().transitionToHalfOpenState();
+    }
+
+    /**
+     * 실제 {@link OmdbClient#getRatings} 처럼 서킷을 거쳐 {@code upstream} 을 부르고, 거절({@code CallNotPermittedException})과
+     * 실패는 클라이언트 폴백처럼 빈 평점으로 바꾼다.
+     */
+    private Answer<List<OmdbRating>> throughCircuit(Supplier<List<OmdbRating>> upstream) {
+        return inv -> {
+            try {
+                return omdbCircuit().executeSupplier(upstream);
+            } catch (RuntimeException e) {
+                return List.of();
+            }
+        };
+    }
+
     /** 그 날짜 이력이 없을 때 메서드 본문이 돈 횟수(캐시를 거치지 않은 횟수). */
     private void verifyComputedWithoutHistory(int times) {
         verify(repository, times(times)).findFirstBySelectedAtBeforeOrderBySelectedAtDescIdDesc(DATE);
@@ -165,6 +195,105 @@ class SpotlightServiceOmdbCircuitTest {
         verifyNoInteractions(tmdbClient, omdbClient);
         verifyComputedWithoutHistory(2);
         assertThat(omdbCircuit().getState()).isEqualTo(CircuitBreaker.State.HALF_OPEN);
+    }
+
+    @Test
+    void 워밍은_HALF_OPEN_에서_시험_호출로_OMDb를_부르고_서킷이_닫히면_계속_골라_3편을_캐시한다() {
+        // 앞의 두 호출은 성공이지만 평점이 없어 후보가 탈락하고, 그다음부터 품질을 통과한다.
+        AtomicInteger calls = new AtomicInteger();
+        given(omdbClient.getRatings(anyString())).willAnswer(throughCircuit(
+                () -> calls.incrementAndGet() <= 2 ? List.of() : GOOD));
+        toHalfOpen();
+
+        assertThat(spotlightService.warmSpotlights(DATE)).hasSize(3);
+
+        // 시험 호출 3번이 성공해 서킷이 닫힌 뒤에도 허용 수를 넘겨 계속 골랐다.
+        assertThat(omdbCircuit().getState()).isEqualTo(CircuitBreaker.State.CLOSED);
+        verify(omdbClient, times(5)).getRatings(anyString());
+        verify(repository, times(1)).save(any());
+        // 같은 캐시 항목이라 다음 홈 요청은 캐시에서 나온다.
+        assertThat(spotlightService.getSpotlights(DATE)).hasSize(3);
+        verifyComputedWithoutHistory(1);
+    }
+
+    @Test
+    void 워밍_시험_호출이_실패하면_허용_수만큼만_부르고_서킷이_다시_열려_전날_이력으로_폴백하며_캐시하지_않는다() {
+        given(repository.findFirstBySelectedAtBeforeOrderBySelectedAtDescIdDesc(DATE))
+                .willReturn(Optional.of(history(9L, DATE.minusDays(1))));
+        given(omdbClient.getRatings(anyString())).willAnswer(throughCircuit(() -> {
+            throw new IllegalStateException("OMDb 장애");
+        }));
+        toHalfOpen();
+
+        List<SpotlightDto> first = spotlightService.warmSpotlights(DATE);
+        assertThat(first).hasSize(1);
+        assertThat(first.get(0).tmdbId()).isEqualTo(9L);
+        assertThat(omdbCircuit().getState()).isEqualTo(CircuitBreaker.State.OPEN);
+        verify(omdbClient, times(HALF_OPEN_PERMITS)).getRatings(anyString());
+
+        // 덜 채워진 결과는 캐시되지 않아 다시 계산되지만, 서킷이 열려 있어 OMDb 는 더 부르지 않는다.
+        assertThat(spotlightService.warmSpotlights(DATE)).hasSize(1);
+        verifyComputedWithoutHistory(2);
+        verify(omdbClient, times(HALF_OPEN_PERMITS)).getRatings(anyString());
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void 시험_허가를_다른_요청이_모두_가져가도_워밍은_허용_수만큼만_시도하고_멈추며_캐시하지_않는다() {
+        given(omdbClient.getRatings(anyString())).willAnswer(throughCircuit(() -> GOOD));
+        toHalfOpen();
+        // 상세 화면 요청들이 시험 허가를 모두 가져가 아직 끝나지 않은 상황.
+        for (int i = 0; i < HALF_OPEN_PERMITS; i++) {
+            assertThat(omdbCircuit().tryAcquirePermission()).isTrue();
+        }
+
+        assertThat(spotlightService.warmSpotlights(DATE)).isEmpty();
+
+        // 거절된 호출은 클라이언트 폴백으로 빈 평점이 되어 후보가 탈락하고, 허용 수만큼 시도한 뒤 멈춘다.
+        verify(omdbClient, times(HALF_OPEN_PERMITS)).getRatings(anyString());
+        verify(tmdbClient, times(HALF_OPEN_PERMITS)).getMovieDetail(anyLong());
+        assertThat(omdbCircuit().getMetrics().getNumberOfNotPermittedCalls()).isEqualTo(HALF_OPEN_PERMITS);
+        assertThat(omdbCircuit().getState()).isEqualTo(CircuitBreaker.State.HALF_OPEN);
+        verify(repository, never()).save(any());
+
+        // 캐시하지 않았으므로 홈 요청이 다시 계산하지만, 홈 경로는 HALF_OPEN 에서 OMDb 를 부르지 않는다.
+        assertThat(spotlightService.getSpotlights(DATE)).isEmpty();
+        verifyComputedWithoutHistory(2);
+        verify(omdbClient, times(HALF_OPEN_PERMITS)).getRatings(anyString());
+    }
+
+    @Test
+    void 워밍도_서킷이_열려_있으면_TMDB와_OMDb를_부르지_않고_캐시하지_않는다() {
+        omdbCircuit().transitionToOpenState();
+
+        assertThat(spotlightService.warmSpotlights(DATE)).isEmpty();
+        assertThat(spotlightService.warmSpotlights(DATE)).isEmpty();
+
+        verifyNoInteractions(tmdbClient, omdbClient);
+        verifyComputedWithoutHistory(2);
+    }
+
+    @Test
+    void 워밍도_강제로_열린_서킷에서는_TMDB와_OMDb를_부르지_않는다() {
+        omdbCircuit().transitionToForcedOpenState();
+
+        assertThat(spotlightService.warmSpotlights(DATE)).isEmpty();
+
+        verifyNoInteractions(tmdbClient, omdbClient);
+    }
+
+    @Test
+    void 오늘_이력이_있고_HALF_OPEN_이면_워밍은_시험_호출로_보조_슬라이드를_채운다() {
+        given(repository.findFirstBySelectedAtOrderByIdAsc(DATE)).willReturn(Optional.of(history(7L, DATE)));
+        given(omdbClient.getRatings(anyString())).willAnswer(throughCircuit(() -> GOOD));
+        toHalfOpen();
+
+        List<SpotlightDto> result = spotlightService.warmSpotlights(DATE);
+
+        assertThat(result).hasSize(3);
+        assertThat(result.get(0).tmdbId()).isEqualTo(7L);
+        verify(omdbClient, times(2)).getRatings(anyString());
+        verify(repository, never()).save(any());
     }
 
     @Test
