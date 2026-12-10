@@ -119,7 +119,7 @@ describe('SiteHeader 로그인 상태', () => {
     const login = await within(header).findByRole('link', { name: '로그인' });
     expect(login.getAttribute('href')).toBe('/auth/login?next=%2Fperson%2F287%3Ftab%3Dfilms');
     expect(within(header).queryByRole('button', { name: '로그아웃' })).toBeNull();
-    // GET /api/me 401 → 회전 1회(401) → 비로그인 확정. 더 부르지 않는다.
+    // GET /api/me 401 → 재발급 1회(401) → 비로그인 확정. 더 부르지 않는다.
     expect(api.keys()).toEqual(['GET /api/me', 'GET /api/auth/csrf', 'POST /api/auth/refresh']);
   });
 
@@ -152,7 +152,7 @@ describe('SiteHeader 로그인 상태', () => {
     expect(admin.getAttribute('href')).toBe('/admin/members');
   });
 
-  it('액세스 토큰이 만료됐어도 회전에 성공하면 로그인 상태로 보인다', async () => {
+  it('액세스 토큰이 만료됐어도 재발급에 성공하면 로그인 상태로 보인다', async () => {
     let rotated = false;
     const api = mockAuthApi({
       routes: {
@@ -238,7 +238,7 @@ describe('SiteHeader 로그인 상태', () => {
 
   it.each([
     ['/api/me 503', { 'GET /api/me': () => problemResponse(503, 'EXTERNAL_UNAVAILABLE') }],
-    ['회전 429', { 'POST /api/auth/refresh': () => problemResponse(429, 'RATE_LIMITED') }],
+    ['재발급 429', { 'POST /api/auth/refresh': () => problemResponse(429, 'RATE_LIMITED') }],
   ])('%s 처럼 로그인 상태를 모르면 로그인 링크도 로그아웃 버튼도 두지 않는다', async (_name, routes) => {
     const api = mockAuthApi({ routes });
     const { header } = renderHeader();

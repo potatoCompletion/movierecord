@@ -24,8 +24,8 @@ import java.util.concurrent.Future;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 리프레시 토큰 회전의 one-time-use 보장을 실제 동시성으로 검증한다(H1 TOCTOU 레이스 회귀 방지).
- * 동일 유효 리프레시 토큰으로 두 요청이 동시에 들어와도 정확히 하나만 회전에 성공하고,
+ * 리프레시 토큰 재발급의 one-time-use 보장을 실제 동시성으로 검증한다(H1 TOCTOU 레이스 회귀 방지).
+ * 동일 유효 리프레시 토큰으로 두 요청이 동시에 들어와도 정확히 하나만 재발급에 성공하고,
  * 나머지는 재사용으로 간주되어 실패해야 한다.
  */
 @SpringBootTest
@@ -50,7 +50,7 @@ class TokenServiceConcurrencyTest {
     }
 
     @Test
-    @DisplayName("동일 리프레시 토큰으로 동시 회전 시 정확히 하나만 성공하고 하나는 재사용으로 실패")
+    @DisplayName("동일 리프레시 토큰으로 동시 재발급 시 정확히 하나만 성공하고 하나는 재사용으로 실패")
     void concurrentRefresh_onlyOneWins() throws Exception {
         User user = userRepository.save(User.builder()
                 .username("race-user")
@@ -93,7 +93,7 @@ class TokenServiceConcurrencyTest {
         }
         pool.shutdownNow();
 
-        assertThat(success).as("정확히 하나의 회전만 성공해야 한다").isEqualTo(1);
+        assertThat(success).as("정확히 하나의 재발급만 성공해야 한다").isEqualTo(1);
         assertThat(reuseFailures).as("나머지 하나는 재사용으로 실패해야 한다").isEqualTo(1);
         // 초기 토큰 1 + 승자가 발급한 신규 토큰 1 = 2. 패자는 신규 토큰을 만들지 않는다.
         assertThat(refreshTokenRepository.count()).isEqualTo(2);

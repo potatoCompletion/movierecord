@@ -37,7 +37,7 @@ api/        openapi.yaml
 | 현재 사용자 (Q4) | `GET /api/me`는 DB를 조회해 최신 닉네임 등을 준다. 닉네임 변경 때 토큰을 다시 발급하지 않는다 | 결정, 인증 1단계에서 구현 |
 | CSRF 부트스트랩 (Q6) | 전용 `GET /api/auth/csrf`(비로그인도 204, `XSRF-TOKEN` 쿠키 발급). CSRF 설정은 `csrf.spa()` | 결정, 인증 1단계에서 구현 |
 | 인증 오류 본문 | 다른 API와 같은 RFC 9457 `Problem` + `code`. 코드 값은 기존 규칙대로 대문자 snake_case(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_WITHDRAWN`, `VALIDATION_FAILED`, `USERNAME_TAKEN`, `REFRESH_INVALID`, `REFRESH_EXPIRED`, `UNAUTHENTICATED`, `FORBIDDEN`, `CSRF_INVALID`) | 결정, 인증 1단계에서 구현 |
-| refresh grace window (Q1) | 넣지 않음. 동시 회전은 클라이언트 single-flight로 막는다 | 결정 |
+| refresh grace window (Q1) | 넣지 않음. 동시 재발급은 클라이언트 single-flight로 막는다 | 결정 |
 | `ACCESS_TOKEN` Path (Q5) | `/` 유지. 서버 렌더링 화면이 아직 읽는다 | 결정 |
 | `AUTH_HINT` 쿠키 (Q8) | 넣지 않음 | 결정 |
 | OAuth2 리다이렉트 대상 | 설정(`app.auth.oauth2-redirect.*`)의 고정 경로. 실패는 SPA 로그인 화면의 안내 쿼리(취소·실패는 `?oauthError`), 성공은 `/records`. `/auth/callback` 없음 | 인증 1·2단계에서 구현 |

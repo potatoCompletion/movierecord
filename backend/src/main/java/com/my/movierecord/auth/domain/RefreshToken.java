@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
  * 서버 보관 리프레시 토큰 원장(source of truth).
  *
  * <p>원문 토큰은 저장하지 않고 SHA-256 해시만 보관해 DB 유출 시에도 원문을 복원할 수 없게 한다.
- * 회전(rotation) 체인은 {@code familyId}로 묶으며, 폐기된 토큰이 재사용되면 같은 family 전체를 폐기한다.
+ * 재발급(rotation) 체인은 {@code familyId}로 묶으며, 폐기된 토큰이 재사용되면 같은 family 전체를 폐기한다.
  */
 @Entity
 @Table(name = "refresh_tokens",

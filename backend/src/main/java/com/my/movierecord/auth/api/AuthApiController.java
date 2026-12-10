@@ -49,7 +49,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
  *
  * <p>아이디·비밀번호 로그인과 회원가입은 이 API 만 받는다(SPA 로그인·회원가입 화면이 부른다). 서버 렌더링 화면의 로그아웃 대체 경로
  * ({@code POST /auth/logout})와 같은 서비스를 쓴다. 실패 응답은 {@code ApiExceptionHandler}가 {@code Problem}으로 바꾸고, 요청 본문 검증 실패와
- * 토큰 회전 실패만 이 컨트롤러의 {@code @ExceptionHandler}가 맡는다(메시지 원천 통일, 죽은 리프레시 쿠키 삭제).
+ * 토큰 재발급 실패만 이 컨트롤러의 {@code @ExceptionHandler}가 맡는다(메시지 원천 통일, 죽은 리프레시 쿠키 삭제).
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -158,8 +158,8 @@ public class AuthApiController implements AuthApi {
     }
 
     /**
-     * 토큰 회전 실패(401)는 쓸 수 없는 리프레시 쿠키를 함께 지운다. 남겨 두면 클라이언트가 같은 쿠키로 회전을 되풀이한다.
-     * 두 예외는 토큰 회전에서만 나온다.
+     * 토큰 재발급 실패(401)는 쓸 수 없는 리프레시 쿠키를 함께 지운다. 남겨 두면 클라이언트가 같은 쿠키로 재발급을 되풀이한다.
+     * 두 예외는 토큰 재발급에서만 나온다.
      */
     @ExceptionHandler({InvalidRefreshTokenException.class, ExpiredRefreshTokenException.class})
     public ResponseEntity<ProblemDetail> handleRefreshFailure(RuntimeException ex, HttpServletRequest request) {
@@ -177,7 +177,7 @@ public class AuthApiController implements AuthApi {
                 .body(body);
     }
 
-    /** 리프레시 쿠키 자체가 없는 회전 요청. 응답은 다른 회전 실패와 같고(401 REFRESH_INVALID) 로그 수준만 다르다. */
+    /** 리프레시 쿠키 자체가 없는 재발급 요청. 응답은 다른 재발급 실패와 같고(401 REFRESH_INVALID) 로그 수준만 다르다. */
     static final class MissingRefreshTokenException extends InvalidRefreshTokenException {
         MissingRefreshTokenException() {
             super("Missing refresh token cookie");

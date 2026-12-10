@@ -240,7 +240,7 @@ describe('CSRF', () => {
 });
 
 describe('silent refresh', () => {
-  it('동시 401 N개는 토큰 회전을 한 번만 하고 각 요청을 한 번씩 다시 보낸다', async () => {
+  it('동시 401 N개는 토큰 재발급을 한 번만 하고 각 요청을 한 번씩 다시 보낸다', async () => {
     setCookie('tok');
     let rotated = false;
     const { calls } = stubFetch((url) => {
@@ -261,7 +261,7 @@ describe('silent refresh', () => {
     expect(calls.find((c) => c.url === '/api/auth/refresh')?.headers.get('X-XSRF-TOKEN')).toBe('tok');
   });
 
-  it('회전이 끝난 뒤 도착한, 회전 전에 보낸 요청의 401 은 다시 회전하지 않고 재시도만 한다', async () => {
+  it('재발급이 끝난 뒤 도착한, 재발급 전에 보낸 요청의 401 은 다시 재발급하지 않고 재시도만 한다', async () => {
     setCookie('tok');
     let rotated = false;
     let releaseLate: (() => void) | undefined;
@@ -287,7 +287,7 @@ describe('silent refresh', () => {
     expect(refreshCalls(calls)).toBe(1);
   });
 
-  it('회전이 401(REFRESH_INVALID)이면 비로그인으로 확정하고 원래 401 을 던진다', async () => {
+  it('재발급이 401(REFRESH_INVALID)이면 비로그인으로 확정하고 원래 401 을 던진다', async () => {
     setCookie('tok');
     const expired = vi.fn();
     onSessionExpired(expired);
@@ -309,7 +309,7 @@ describe('silent refresh', () => {
     expect(calls.filter((c) => c.url === '/api/me')).toHaveLength(1);
   });
 
-  it('다시 보낸 요청도 401 이면 더 회전하지 않는다(루프 없음)', async () => {
+  it('다시 보낸 요청도 401 이면 더 재발급하지 않는다(루프 없음)', async () => {
     setCookie('tok');
     const { calls } = stubFetch((url) => (url === '/api/auth/refresh' ? noContent() : problem(401, 'UNAUTHENTICATED')));
     const error = (await customFetch('/api/me').catch((e: unknown) => e)) as ApiError;
@@ -319,7 +319,7 @@ describe('silent refresh', () => {
   });
 
   it.each(['/api/auth/login', '/api/auth/signup', '/api/auth/refresh', '/api/auth/logout'])(
-    '인증 API(%s)의 401 은 회전하지 않는다',
+    '인증 API(%s)의 401 은 재발급하지 않는다',
     async (path) => {
       setCookie('tok');
       const { calls } = stubFetch(() => problem(401, 'INVALID_CREDENTIALS'));
@@ -329,7 +329,7 @@ describe('silent refresh', () => {
     },
   );
 
-  it('회전이 429·5xx 면 로그인 상태를 바꾸지 않고 그 오류를 던진다', async () => {
+  it('재발급이 429·5xx 면 로그인 상태를 바꾸지 않고 그 오류를 던진다', async () => {
     setCookie('tok');
     const expired = vi.fn();
     onSessionExpired(expired);
@@ -340,7 +340,7 @@ describe('silent refresh', () => {
     expect(expired).not.toHaveBeenCalled();
   });
 
-  it('회전 요청이 CSRF_INVALID 면 토큰을 다시 받아 한 번 더 회전한다', async () => {
+  it('재발급 요청이 CSRF_INVALID 면 토큰을 다시 받아 한 번 더 재발급한다', async () => {
     setCookie('stale');
     let refreshes = 0;
     stubFetch((url) => {
@@ -355,7 +355,7 @@ describe('silent refresh', () => {
     expect(refreshes).toBe(2);
   });
 
-  it('Web Locks 가 있으면 회전을 탭 사이 락 안에서 하고, 다른 탭이 먼저 회전했으면 회전하지 않는다', async () => {
+  it('Web Locks 가 있으면 재발급을 탭 사이 락 안에서 하고, 다른 탭이 먼저 재발급했으면 재발급하지 않는다', async () => {
     setCookie('tok');
     const lockNames: string[] = [];
     // http.ts 는 navigator.locks 만 읽는다.
@@ -363,7 +363,7 @@ describe('silent refresh', () => {
       locks: {
         request: (name: string, _options: LockOptions, task: () => Promise<unknown>) => {
           lockNames.push(name);
-          // 락을 기다리는 동안 다른 탭이 회전을 마친 상황.
+          // 락을 기다리는 동안 다른 탭이 재발급을 마친 상황.
           localStorage.setItem('auth:lastRefreshAt', String(Date.now() + 1000));
           return task();
         },
@@ -384,7 +384,7 @@ describe('silent refresh', () => {
     expect(refreshCalls(calls)).toBe(0);
   });
 
-  it('회전 요청에는 시간 제한 signal 을 달고, 시간 초과(TimeoutError)는 비로그인으로 확정하지 않고 실패로 낸다', async () => {
+  it('재발급 요청에는 시간 제한 signal 을 달고, 시간 초과(TimeoutError)는 비로그인으로 확정하지 않고 실패로 낸다', async () => {
     setCookie('tok');
     const expired = vi.fn();
     onSessionExpired(expired);
@@ -407,8 +407,8 @@ describe('silent refresh', () => {
     expect(expired).not.toHaveBeenCalled();
   });
 
-  it('회전 응답이 기다리는 한도(10초)보다 늦어도 회전 요청은 끊지 않고, 늦게 온 응답(새 쿠키)으로 회전을 마친다', async () => {
-    // 끊으면 서버는 회전을 마쳤는데 브라우저는 새 쿠키를 받지 못해, 다음 회전에서 이미 쓴 토큰을 다시 내게 된다.
+  it('재발급 응답이 기다리는 한도(10초)보다 늦어도 재발급 요청은 끊지 않고, 늦게 온 응답(새 쿠키)으로 재발급을 마친다', async () => {
+    // 끊으면 서버는 재발급을 마쳤는데 브라우저는 새 쿠키를 받지 못해, 다음 재발급에서 이미 쓴 토큰을 다시 내게 된다.
     const restore = withoutNativeTimeout();
     vi.useFakeTimers();
     try {
@@ -438,7 +438,7 @@ describe('silent refresh', () => {
       expect(error.status).toBe(0);
       expect((error.cause as DOMException).name).toBe('TimeoutError');
 
-      // 회전이 아직 진행 중일 때 온 401 은 새 회전을 보내지 않고 진행 중인 회전에 합류한다.
+      // 재발급이 아직 진행 중일 때 온 401 은 새 재발급을 보내지 않고 진행 중인 재발급에 합류한다.
       const second = customFetch('/api/b');
       await vi.advanceTimersByTimeAsync(2_000);
       await expect(second).resolves.toEqual({ ok: true });
@@ -453,7 +453,7 @@ describe('silent refresh', () => {
     }
   });
 
-  it('회전 응답이 끝내 오지 않으면 상한(120초)에서 회전 요청을 끊고 다음 401 에서 다시 회전한다', async () => {
+  it('재발급 응답이 끝내 오지 않으면 상한(120초)에서 재발급 요청을 끊고 다음 401 에서 다시 재발급한다', async () => {
     const restore = withoutNativeTimeout();
     vi.useFakeTimers();
     try {
@@ -476,7 +476,7 @@ describe('silent refresh', () => {
       await vi.advanceTimersByTimeAsync(10_000);
       expect(await first).toBeInstanceOf(ApiError);
 
-      // 상한 전에는 진행 중인 회전에 합류한다(새 회전 없음).
+      // 상한 전에는 진행 중인 재발급에 합류한다(새 재발급 없음).
       const joined = customFetch('/api/b').catch((e: unknown) => e);
       await vi.advanceTimersByTimeAsync(10_000);
       expect(await joined).toBeInstanceOf(ApiError);
@@ -491,7 +491,7 @@ describe('silent refresh', () => {
     }
   });
 
-  it('회전 요청이 취소(AbortError)돼도 실패로 낸다', async () => {
+  it('재발급 요청이 취소(AbortError)돼도 실패로 낸다', async () => {
     setCookie('tok');
     vi.stubGlobal(
       'fetch',
@@ -506,7 +506,7 @@ describe('silent refresh', () => {
     expect(error.status).toBe(0);
   });
 
-  it('회전에 성공하면 다른 탭이 볼 수 있게 시각을 남긴다', async () => {
+  it('재발급에 성공하면 다른 탭이 볼 수 있게 시각을 남긴다', async () => {
     setCookie('tok');
     let rotated = false;
     stubFetch((url) => {
@@ -524,12 +524,12 @@ describe('silent refresh', () => {
 const logoutCalls = (calls: { url: string }[]) =>
   calls.filter((c) => c.url === '/api/auth/logout' || c.url === '/auth/logout').length;
 
-describe('로그아웃과 토큰 회전의 순서', () => {
+describe('로그아웃과 토큰 재발급의 순서', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it('탭 안에서 회전이 진행 중이면 로그아웃은 회전이 끝난 뒤에 보낸다', async () => {
+  it('탭 안에서 재발급이 진행 중이면 로그아웃은 재발급이 끝난 뒤에 보낸다', async () => {
     setCookie('tok');
     let releaseRefresh: (() => void) | undefined;
     const refreshGate = new Promise<void>((resolve) => {
@@ -562,7 +562,7 @@ describe('로그아웃과 토큰 회전의 순서', () => {
     expect(logoutCalls(calls)).toBe(1);
   });
 
-  it('Web Locks 가 있으면 로그아웃을 회전과 같은 락 안에서 보낸다(대체 경로도)', async () => {
+  it('Web Locks 가 있으면 로그아웃을 재발급과 같은 락 안에서 보낸다(대체 경로도)', async () => {
     setCookie('tok');
     const lockNames: string[] = [];
     vi.stubGlobal('navigator', {
@@ -611,7 +611,7 @@ describe('로그아웃과 토큰 회전의 순서', () => {
     }
   });
 
-  it('로그아웃을 보낸 뒤에 끝난 회전(새 쿠키)은 로그아웃을 한 번 더 보내 되살리지 않는다', async () => {
+  it('로그아웃을 보낸 뒤에 끝난 재발급(새 쿠키)은 로그아웃을 한 번 더 보내 되살리지 않는다', async () => {
     const restore = withoutNativeTimeout();
     vi.useFakeTimers();
     try {
@@ -634,13 +634,13 @@ describe('로그아웃과 토큰 회전의 순서', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(refreshCalls(calls)).toBe(1);
 
-      // 회전을 기다리는 한도(5초)를 넘겨 로그아웃은 먼저 나간다.
+      // 재발급을 기다리는 한도(5초)를 넘겨 로그아웃은 먼저 나간다.
       const logout = customFetch('/api/auth/logout', { method: 'POST' });
       await vi.advanceTimersByTimeAsync(5_000);
       await expect(logout).resolves.toBeUndefined();
       expect(logoutCalls(calls)).toBe(1);
 
-      // 회전 응답이 그 뒤에 오면 로그아웃을 한 번 더 보내고, 회전은 비로그인으로 끝낸다.
+      // 재발급 응답이 그 뒤에 오면 로그아웃을 한 번 더 보내고, 재발급은 비로그인으로 끝낸다.
       await vi.advanceTimersByTimeAsync(3_000);
       expect(logoutCalls(calls)).toBe(2);
       const error = (await request) as ApiError;
@@ -651,7 +651,7 @@ describe('로그아웃과 토큰 회전의 순서', () => {
     }
   });
 
-  it('되살린 회전은 회전 시각을 남기지 않는다(다른 탭이 새 쿠키로 착각하지 않게)', async () => {
+  it('되살린 재발급은 재발급 시각을 남기지 않는다(다른 탭이 새 쿠키로 착각하지 않게)', async () => {
     setCookie('tok');
     let releaseRefresh: (() => void) | undefined;
     const refreshGate = new Promise<void>((resolve) => {
@@ -677,7 +677,7 @@ describe('로그아웃과 토큰 회전의 순서', () => {
     expect(localStorage.getItem('auth:lastRefreshAt')).toBeNull();
   });
 
-  it('미래 시각의 로그아웃 기록(기기 시계가 앞서 있던 때)이 남아 있어도 새 회전은 로그아웃하지 않는다', async () => {
+  it('미래 시각의 로그아웃 기록(기기 시계가 앞서 있던 때)이 남아 있어도 새 재발급은 로그아웃하지 않는다', async () => {
     setCookie('tok');
     localStorage.setItem('auth:logoutAt', String(Date.now() + 60 * 60 * 1000));
     let rotated = false;
@@ -693,7 +693,7 @@ describe('로그아웃과 토큰 회전의 순서', () => {
     expect(logoutCalls(calls)).toBe(0);
   });
 
-  it('회전 상한(120초)보다 오래된 로그아웃 기록은 무시한다', async () => {
+  it('재발급 상한(120초)보다 오래된 로그아웃 기록은 무시한다', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     setCookie('tok');
     let releaseRefresh: (() => void) | undefined;
@@ -714,7 +714,7 @@ describe('로그아웃과 토큰 회전의 순서', () => {
     await vi.waitFor(() => {
       expect(refreshCalls(calls)).toBe(1);
     });
-    // 회전을 시작한 뒤의 기록이지만, 회전이 끝날 때는 이미 상한보다 오래됐다(시계가 크게 바뀐 경우).
+    // 재발급을 시작한 뒤의 기록이지만, 재발급이 끝날 때는 이미 상한보다 오래됐다(시계가 크게 바뀐 경우).
     localStorage.setItem('auth:logoutAt', String(Date.now() + 1));
     vi.setSystemTime(Date.now() + 200_000);
     releaseRefresh?.();
@@ -761,7 +761,7 @@ describe('로그아웃과 토큰 회전의 순서', () => {
     }
   });
 
-  it('다른 탭이 로그아웃한 뒤에 끝난 회전도 로그아웃을 한 번 더 보낸다', async () => {
+  it('다른 탭이 로그아웃한 뒤에 끝난 재발급도 로그아웃을 한 번 더 보낸다', async () => {
     setCookie('tok');
     let releaseRefresh: (() => void) | undefined;
     const refreshGate = new Promise<void>((resolve) => {
@@ -831,7 +831,7 @@ describe('timeoutSignal', () => {
     }
   });
 
-  it('AbortSignal.timeout 이 없어도 토큰 회전이 동작한다', async () => {
+  it('AbortSignal.timeout 이 없어도 토큰 재발급이 동작한다', async () => {
     const restore = withoutNativeTimeout();
     try {
       setCookie('tok');
@@ -851,7 +851,7 @@ describe('timeoutSignal', () => {
     }
   });
 
-  it('락 안에서 CSRF 쿠키 확보가 시간 제한을 넘기면 회전 실패로 끝낸다(비로그인 확정 아님)', async () => {
+  it('락 안에서 CSRF 쿠키 확보가 시간 제한을 넘기면 재발급 실패로 끝낸다(비로그인 확정 아님)', async () => {
     const restore = withoutNativeTimeout();
     vi.useFakeTimers();
     try {
@@ -870,7 +870,7 @@ describe('timeoutSignal', () => {
           },
         },
       });
-      // 쿠키가 없어 회전 전에 GET /api/auth/csrf 를 부르는데, 그 응답이 오지 않는다.
+      // 쿠키가 없어 재발급 전에 GET /api/auth/csrf 를 부르는데, 그 응답이 오지 않는다.
       const { calls } = stubFetch((url) =>
         url === '/api/auth/csrf' ? new Promise<Response>(() => undefined) : problem(401, 'UNAUTHENTICATED'),
       );
@@ -884,14 +884,14 @@ describe('timeoutSignal', () => {
       expect((error.cause as DOMException).name).toBe('TimeoutError');
       expect(expired).not.toHaveBeenCalled();
       expect(refreshCalls(calls)).toBe(0);
-      // 기다리기만 끊었다. 회전(CSRF 확보 포함)은 상한(120초)까지 락을 쥔다.
+      // 기다리기만 끊었다. 재발급(CSRF 확보 포함)은 상한(120초)까지 락을 쥔다.
       expect(holds).toHaveLength(1);
       expect(holds[0]?.releasedAt).toBeUndefined();
 
       await vi.advanceTimersByTimeAsync(110_000);
       expect(holds[0]?.releasedAt).toBe(startedAt + 120_000);
 
-      // 상한이 지나면 다음 401 은 새 회전을 시작한다(락을 다시 잡는다).
+      // 상한이 지나면 다음 401 은 새 재발급을 시작한다(락을 다시 잡는다).
       const next = customFetch('/api/me').catch((e: unknown) => e);
       await vi.advanceTimersByTimeAsync(10_000);
       expect(await next).toBeInstanceOf(ApiError);

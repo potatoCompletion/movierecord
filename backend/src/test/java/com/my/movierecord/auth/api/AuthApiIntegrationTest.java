@@ -129,7 +129,7 @@ class AuthApiIntegrationTest {
                 .noneMatch(c -> c.startsWith(CookieUtil.ACCESS_TOKEN + "=") || c.startsWith(CookieUtil.REFRESH_TOKEN + "="));
     }
 
-    /** 로그인 → 현재 사용자 → 토큰 회전 → 로그아웃 → 로그아웃한 토큰으로 회전 실패. */
+    /** 로그인 → 현재 사용자 → 토큰 재발급 → 로그아웃 → 로그아웃한 토큰으로 재발급 실패. */
     @Test
     void 로그인부터_로그아웃까지_실제_토큰으로_이어진다() throws Exception {
         Cookie xsrf = fetchXsrfCookie();

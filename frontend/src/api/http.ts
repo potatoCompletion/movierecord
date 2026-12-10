@@ -46,7 +46,7 @@ const FALLBACK_LOGOUT_URL = '/auth/logout';
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /**
- * 401 을 받아도 토큰 회전을 시도하지 않는 경로. 회전 자체, 로그인 전에 부르는 요청, 로그아웃이다(무한 루프 방지).
+ * 401 을 받아도 토큰 재발급을 시도하지 않는 경로. 재발급 자체, 로그인 전에 부르는 요청, 로그아웃이다(무한 루프 방지).
  */
 const NO_REFRESH_PATHS = new Set([CSRF_URL, REFRESH_URL, LOGIN_URL, '/api/auth/signup', LOGOUT_URL]);
 
@@ -158,49 +158,49 @@ export function timeoutSignal(ms: number): TimeoutSignal {
 
 // ── silent refresh (single-flight) ─────────────────────────────────────
 // 같은 리프레시 토큰을 두 번 내면 서버는 탈취로 보고 그 로그인의 토큰을 모두 폐기한다(docs/auth.md).
-// 그래서 401 이 동시에 여러 개 와도 회전은 탭 안에서 한 번(Promise 공유), 탭 사이에서도 한 번(Web Locks)만 한다.
+// 그래서 401 이 동시에 여러 개 와도 재발급은 탭 안에서 한 번(Promise 공유), 탭 사이에서도 한 번(Web Locks)만 한다.
 
 const REFRESH_LOCK = 'movierecord-auth-refresh';
 const LAST_REFRESH_KEY = 'auth:lastRefreshAt';
-/** 마지막으로 로그아웃을 보낸 시각(탭 사이 공유). 그 뒤에 끝난 회전은 지운 쿠키를 되살리므로 로그아웃을 다시 보낸다. */
+/** 마지막으로 로그아웃을 보낸 시각(탭 사이 공유). 그 뒤에 끝난 재발급은 지운 쿠키를 되살리므로 로그아웃을 다시 보낸다. */
 const LOGOUT_AT_KEY = 'auth:logoutAt';
 /**
- * 회전을 기다리는 한도. 넘으면 기다리던 요청은 실패(로그인 상태 유지)로 끝내지만 회전 요청 자체는 끊지 않는다.
- * 서버가 회전을 마친 뒤 끊으면 브라우저가 새 쿠키를 받지 못해, 다음 회전에서 이미 쓴 토큰을 다시 내게 된다.
+ * 재발급을 기다리는 한도. 넘으면 기다리던 요청은 실패(로그인 상태 유지)로 끝내지만 재발급 요청 자체는 끊지 않는다.
+ * 서버가 재발급을 마친 뒤 끊으면 브라우저가 새 쿠키를 받지 못해, 다음 재발급에서 이미 쓴 토큰을 다시 내게 된다.
  */
 const REFRESH_WAIT_MS = 10_000;
 /**
- * 회전 요청 자체를 끊는 상한. 응답이 끝내 오지 않을 때 락을 계속 쥐지 않게 한다. 운영에서는 nginx 의 upstream 응답 대기
+ * 재발급 요청 자체를 끊는 상한. 응답이 끝내 오지 않을 때 락을 계속 쥐지 않게 한다. 운영에서는 nginx 의 upstream 응답 대기
  * (기본 60초)가 먼저 끝나므로, 늦게라도 올 수 있는 응답을 끊지 않을 만큼 길게 잡는다.
  */
 const REFRESH_ABORT_MS = 120_000;
-/** 다른 탭이 락을 놓지 않을 때(그 탭이 멈춤 등) 기다리는 한도. 넘으면 이번 회전은 실패로 본다. */
+/** 다른 탭이 락을 놓지 않을 때(그 탭이 멈춤 등) 기다리는 한도. 넘으면 이번 재발급은 실패로 본다. */
 const REFRESH_LOCK_WAIT_MS = 15_000;
-/** 로그아웃이 진행 중인 회전·락을 기다리는 한도. 넘으면 기다리지 않고 보낸다(늦게 끝난 회전은 로그아웃을 다시 보낸다). */
+/** 로그아웃이 진행 중인 재발급·락을 기다리는 한도. 넘으면 기다리지 않고 보낸다(늦게 끝난 재발급은 로그아웃을 다시 보낸다). */
 const LOGOUT_WAIT_MS = 5_000;
 /** 로그아웃 요청 한 번의 상한. 넘으면 실패로 보고 호출한 쪽의 실패 처리(대체 경로 등)로 넘긴다. */
 const LOGOUT_REQUEST_TIMEOUT_MS = 30_000;
 /**
- * 로그아웃 기록을 회전 판단에 쓰는 기간. 회전은 REFRESH_ABORT_MS 안에 끝나므로 그보다 오래된 기록은 지난 로그아웃이다.
- * 기기 시계가 바뀐 뒤 남은 기록이 이후 회전마다 로그아웃을 다시 보내지 않게 한다.
+ * 로그아웃 기록을 재발급 판단에 쓰는 기간. 재발급은 REFRESH_ABORT_MS 안에 끝나므로 그보다 오래된 기록은 지난 로그아웃이다.
+ * 기기 시계가 바뀐 뒤 남은 기록이 이후 재발급할 때마다 로그아웃을 다시 보내지 않게 한다.
  */
 const LOGOUT_RECORD_TTL_MS = REFRESH_ABORT_MS + 30_000;
 
 type RefreshOutcome =
-  /** 회전에 성공했거나, 이 요청을 보낸 뒤 다른 요청·탭이 이미 회전했다. 원 요청을 한 번 다시 보낸다. */
+  /** 재발급에 성공했거나, 이 요청을 보낸 뒤 다른 요청·탭이 이미 재발급했다. 원 요청을 한 번 다시 보낸다. */
   | { kind: 'refreshed' }
   /** 리프레시 토큰이 없거나 만료·폐기됐다. 비로그인 상태로 확정한다. */
   | { kind: 'expired' }
-  /** 회전 요청 자체가 실패했다(429, 5xx, 네트워크). 로그인 상태는 알 수 없으므로 그 오류를 그대로 낸다. */
+  /** 재발급 요청 자체가 실패했다(429, 5xx, 네트워크). 로그인 상태는 알 수 없으므로 그 오류를 그대로 낸다. */
   | { kind: 'failed'; error: ApiError };
 
 let refreshInflight: Promise<RefreshOutcome> | null = null;
 /** 이 탭에서 로그아웃을 보낸 시각(저장소를 쓸 수 없는 환경용). */
 let logoutRequestedAt = 0;
-/** 이 탭에서 회전에 성공한 횟수. 요청을 보낼 때 값과 비교해 "보낸 뒤 이미 회전했는지"를 시계 없이 판단한다. */
+/** 이 탭에서 재발급에 성공한 횟수. 요청을 보낼 때 값과 비교해 "보낸 뒤 이미 재발급했는지"를 시계 없이 판단한다. */
 let refreshGeneration = 0;
 
-/** 요청을 보낸 시점. 탭 안은 회전 횟수로, 탭 사이는 localStorage 의 회전 시각으로 비교한다. */
+/** 요청을 보낸 시점. 탭 안은 재발급 횟수로, 탭 사이는 localStorage 의 재발급 시각으로 비교한다. */
 interface SentMark {
   generation: number;
   at: number;
@@ -271,7 +271,7 @@ function recordRefresh(): void {
 }
 
 /**
- * 탭 사이 직렬화. Web Locks 를 지원하지 않는 브라우저에서는 탭 안의 single-flight 만 한다(탭 사이 동시 회전은 막지 못한다.
+ * 탭 사이 직렬화. Web Locks 를 지원하지 않는 브라우저에서는 탭 안의 single-flight 만 한다(탭 사이 동시 재발급은 막지 못한다.
  * 다른 수단으로 보완하지 않았다. docs/auth.md 4장).
  */
 async function withRefreshLock(task: () => Promise<RefreshOutcome>): Promise<RefreshOutcome> {
@@ -290,7 +290,7 @@ async function withRefreshLock(task: () => Promise<RefreshOutcome>): Promise<Ref
 
 async function rotateTokens(): Promise<RefreshOutcome> {
   const startedAt = Date.now();
-  // 회전 한 번(필요하면 CSRF 쿠키 확보와 재시도 포함)에 상한을 건다. 기다리는 쪽의 한도(REFRESH_WAIT_MS)와 따로다.
+  // 재발급 한 번(필요하면 CSRF 쿠키 확보와 재시도 포함)에 상한을 건다. 기다리는 쪽의 한도(REFRESH_WAIT_MS)와 따로다.
   // 오류 본문을 다 읽을 때까지 같은 상한을 둔다(타이머로 만든 signal 도 그때 정리한다).
   const limit = timeoutSignal(REFRESH_ABORT_MS);
   try {
@@ -298,11 +298,11 @@ async function rotateTokens(): Promise<RefreshOutcome> {
     try {
       response = await sendWithCsrfRetry(REFRESH_URL, { method: 'POST', signal: limit.signal });
     } catch (error) {
-      // 상한(TimeoutError)·취소(AbortError)·네트워크 오류 모두 "회전 실패"다. 비로그인으로 확정하지 않는다.
+      // 상한(TimeoutError)·취소(AbortError)·네트워크 오류 모두 "재발급 실패"다. 비로그인으로 확정하지 않는다.
       return { kind: 'failed', error: toApiError(error) };
     }
     if (response.ok) {
-      // 로그아웃 뒤에 끝난 회전은 "회전했다"고 남기지 않는다(다른 탭이 되살아난 쿠키로 다시 보내지 않게).
+      // 로그아웃 뒤에 끝난 재발급은 "재발급했다"고 남기지 않는다(다른 탭이 되살아난 쿠키로 다시 보내지 않게).
       if (logoutRequestedSince(startedAt)) return await endSessionRevivedByRefresh();
       recordRefresh();
       return { kind: 'refreshed' };
@@ -315,8 +315,8 @@ async function rotateTokens(): Promise<RefreshOutcome> {
 }
 
 /**
- * 회전이 이 탭이나 다른 탭의 로그아웃보다 늦게 끝났다. 회전 응답이 로그아웃이 지운 쿠키를 다시 설정했으므로 로그아웃을 한 번 더
- * 보내 지우고, 비로그인으로 끝낸다. 회전 락 안이라 락을 다시 잡지 않고 바로 보낸다.
+ * 재발급이 이 탭이나 다른 탭의 로그아웃보다 늦게 끝났다. 재발급 응답이 로그아웃이 지운 쿠키를 다시 설정했으므로 로그아웃을 한 번 더
+ * 보내 지우고, 비로그인으로 끝낸다. 재발급 락 안이라 락을 다시 잡지 않고 바로 보낸다.
  */
 async function endSessionRevivedByRefresh(): Promise<RefreshOutcome> {
   const limit = timeoutSignal(LOGOUT_REQUEST_TIMEOUT_MS);
@@ -351,12 +351,12 @@ function eitherSignal(first: AbortSignal | null | undefined, second: AbortSignal
 }
 
 /**
- * 로그아웃 요청을 회전과 직렬화한다. 탭 안에서 진행 중인 회전이 끝나기를, 그다음 탭 사이 회전 락을 LOGOUT_WAIT_MS 안에서
- * 기다린 뒤 락 안에서 보낸다. 시간 안에 못 잡거나 Web Locks 가 없으면 그대로 보낸다. 그 경우 로그아웃보다 늦게 끝난 회전은
+ * 로그아웃 요청을 재발급과 직렬화한다. 탭 안에서 진행 중인 재발급이 끝나기를, 그다음 탭 사이 재발급 락을 LOGOUT_WAIT_MS 안에서
+ * 기다린 뒤 락 안에서 보낸다. 시간 안에 못 잡거나 Web Locks 가 없으면 그대로 보낸다. 그 경우 로그아웃보다 늦게 끝난 재발급은
  * rotateTokens 가 로그아웃을 다시 보낸다(보낸 시각을 남겨 두는 이유).
  */
 async function sendLogout(sendRequest: (signal: AbortSignal) => Promise<Response>): Promise<Response> {
-  // 보내기 직전 시각을 남긴다. 기다리는 동안 끝난 회전은 로그아웃보다 먼저 끝난 것이다.
+  // 보내기 직전 시각을 남긴다. 기다리는 동안 끝난 재발급은 로그아웃보다 먼저 끝난 것이다.
   // 요청 한 번에 상한을 둔다(끊기면 실패로 낸다).
   const send = async () => {
     recordLogoutRequested();
@@ -390,14 +390,14 @@ async function sendLogout(sendRequest: (signal: AbortSignal) => Promise<Response
 }
 
 /**
- * 401 을 받은 요청을 보낸 뒤에 이미 회전했다면 회전 없이 다시 보내기만 한다(새 쿠키는 브라우저에 이미 있다).
- * 아니면 진행 중인 회전에 합류하거나 새로 시작한다. 기다리기는 REFRESH_WAIT_MS 까지만 하고, 회전은 그 뒤에도 끝까지 진행한다
- * (응답이 늦어도 새 쿠키를 받고, 그동안 온 401 은 같은 회전에 합류한다).
+ * 401 을 받은 요청을 보낸 뒤에 이미 재발급했다면 재발급 없이 다시 보내기만 한다(새 쿠키는 브라우저에 이미 있다).
+ * 아니면 진행 중인 재발급에 합류하거나 새로 시작한다. 기다리기는 REFRESH_WAIT_MS 까지만 하고, 재발급은 그 뒤에도 끝까지 진행한다
+ * (응답이 늦어도 새 쿠키를 받고, 그동안 온 401 은 같은 재발급에 합류한다).
  */
 function recoverSession(sent: SentMark): Promise<RefreshOutcome> {
   if (refreshedSince(sent)) return Promise.resolve({ kind: 'refreshed' });
   refreshInflight ??= withRefreshLock(async () => {
-    // 락을 기다리는 동안 다른 탭이 회전했을 수 있다.
+    // 락을 기다리는 동안 다른 탭이 재발급했을 수 있다.
     if (refreshedSince(sent)) return { kind: 'refreshed' } as const;
     return rotateTokens();
   }).finally(() => {
@@ -411,7 +411,7 @@ async function waitForRefresh(rotation: Promise<RefreshOutcome>): Promise<Refres
   try {
     return await untilAborted(rotation, wait.signal);
   } catch (error) {
-    // 기다리는 한도를 넘겼다. 로그인 상태는 알 수 없으므로 실패로 본다(회전은 계속된다).
+    // 기다리는 한도를 넘겼다. 로그인 상태는 알 수 없으므로 실패로 본다(재발급은 계속된다).
     return { kind: 'failed', error: toApiError(error) };
   } finally {
     wait.clear();
@@ -423,7 +423,7 @@ async function waitForRefresh(rotation: Promise<RefreshOutcome>): Promise<Refres
 type SessionExpiredListener = () => void;
 const sessionExpiredListeners = new Set<SessionExpiredListener>();
 
-/** 토큰 회전이 401 로 실패해 비로그인 상태가 확정되면 부른다. 등록 해제 함수를 돌려준다. */
+/** 토큰 재발급이 401 로 실패해 비로그인 상태가 확정되면 부른다. 등록 해제 함수를 돌려준다. */
 export function onSessionExpired(listener: SessionExpiredListener): () => void {
   sessionExpiredListeners.add(listener);
   return () => {
@@ -435,7 +435,7 @@ function notifySessionExpired(): void {
   for (const listener of sessionExpiredListeners) listener();
 }
 
-/** 테스트 사이에 모듈 상태(진행 중인 요청, 마지막 회전 시각, 리스너)를 지운다. */
+/** 테스트 사이에 모듈 상태(진행 중인 요청, 마지막 재발급 시각, 리스너)를 지운다. */
 export function resetHttpStateForTests(): void {
   csrfInflight = null;
   refreshInflight = null;
@@ -567,9 +567,9 @@ export async function logoutViaServerFallback(): Promise<boolean> {
  * 생성 클라이언트가 모든 요청에 쓰는 fetch 래퍼. 2xx 가 아니면 ApiError 를 던진다.
  *
  * - 상태를 바꾸는 요청: CSRF 쿠키 값을 X-XSRF-TOKEN 헤더로 보낸다. 403 CSRF_INVALID 면 한 번 다시 시도한다.
- * - 로그아웃(POST /api/auth/logout): 진행 중인 토큰 회전과 순서를 맞춰 보낸다(sendLogout).
- * - 401: 토큰 회전(single-flight)을 한 번 시도하고, 성공하면 원 요청을 한 번만 다시 보낸다. 회전이 401 이면 비로그인으로
- *   확정하고(onSessionExpired) 원래 401 을 던진다. 인증 API 자체(NO_REFRESH_PATHS)는 회전하지 않는다.
+ * - 로그아웃(POST /api/auth/logout): 진행 중인 토큰 재발급과 순서를 맞춰 보낸다(sendLogout).
+ * - 401: 토큰 재발급(single-flight)을 한 번 시도하고, 성공하면 원 요청을 한 번만 다시 보낸다. 재발급이 401 이면 비로그인으로
+ *   확정하고(onSessionExpired) 원래 401 을 던진다. 인증 API 자체(NO_REFRESH_PATHS)는 재발급하지 않는다.
  */
 export async function customFetch<T>(url: string, options?: RequestInit): Promise<T> {
   const sent = markSent();

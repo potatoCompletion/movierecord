@@ -53,7 +53,7 @@ class RefreshTokenFamilyRevokeIsolationTest {
 
         int[] revoked = new int[1];
         current.executeWithoutResult(status -> {
-            // 회전이 처음 토큰을 읽는 것과 같다.
+            // 재발급이 처음 토큰을 읽는 것과 같다.
             assertThat(repository.findByTokenHash(first)).isPresent();
 
             // 다른 트랜잭션(다른 스레드)이 같은 family 에 새 토큰을 넣고 커밋한다.

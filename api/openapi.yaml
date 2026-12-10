@@ -9,11 +9,11 @@ info:
     오류 응답은 모두 `application/problem+json`(RFC 9457) 형식에 기계 판독용 `code`를 더한 `Problem`이다.
 
     인증은 HttpOnly 쿠키로 한다. `ACCESS_TOKEN`(JWT, 15분, Path=/)과 `REFRESH_TOKEN`(14일, Path=/api/auth)은
-    로그인·토큰 회전 응답의 `Set-Cookie`로 받고, 브라우저가 알아서 보낸다. 같은 오리진이라 CORS 설정은 없다.
+    로그인·토큰 재발급 응답의 `Set-Cookie`로 받고, 브라우저가 알아서 보낸다. 같은 오리진이라 CORS 설정은 없다.
 
     상태를 바꾸는 요청(POST·PUT·PATCH·DELETE)은 CSRF 토큰이 필요하다. `GET /api/auth/csrf`(또는 어떤 응답이든)가 내려 주는
     `XSRF-TOKEN` 쿠키(HttpOnly 아님)의 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣는다. 없거나 틀리면 403 `CSRF_INVALID`이다.
-    로그인 CSRF를 막기 위해 로그인·회원가입·토큰 회전·로그아웃도 예외가 아니다.
+    로그인 CSRF를 막기 위해 로그인·회원가입·토큰 재발급·로그아웃도 예외가 아니다.
 
     `Accept` 헤더는 보내지 않거나(`*/*`) `application/json, application/problem+json`을 보낸다. 성공 응답에 본문이 없는
     엔드포인트(204)는 오류 형식이 `application/problem+json`뿐이라, `Accept: application/json`만 보내면 406이다.
@@ -22,7 +22,7 @@ servers:
     description: 같은 오리진의 API 기본 경로
 tags:
   - name: auth
-    description: 로그인, 회원가입, 토큰 회전, 로그아웃, 현재 사용자, CSRF 토큰
+    description: 로그인, 회원가입, 토큰 재발급, 로그아웃, 현재 사용자, CSRF 토큰
   - name: person
     description: 인물(배우, 감독 등) 정보
 paths:
@@ -139,7 +139,7 @@ paths:
     post:
       tags: [auth]
       operationId: refreshTokens
-      summary: 토큰 회전
+      summary: 토큰 재발급
       description: |
         `REFRESH_TOKEN` 쿠키를 한 번 쓰고 폐기한 뒤 새 `ACCESS_TOKEN`·`REFRESH_TOKEN` 쿠키를 설정한다.
         이미 폐기된 토큰을 다시 내면 탈취로 보고 같은 로그인에서 이어진 토큰을 모두 폐기한다.
@@ -150,15 +150,15 @@ paths:
         - $ref: '#/components/parameters/RefreshTokenCookie'
       responses:
         '204':
-          description: 회전 성공
+          description: 재발급 성공
           headers:
             Set-Cookie:
               $ref: '#/components/headers/SetTokenCookies'
         '401':
           description: |
-            회전할 수 없음. 다시 로그인해야 한다.
+            재발급할 수 없음. 다시 로그인해야 한다.
             `code`=`REFRESH_INVALID`(쿠키 없음, 모르는 토큰, 재사용, 사용자 비활성), `REFRESH_EXPIRED`(만료).
-            쓸 수 없는 `REFRESH_TOKEN` 쿠키는 이 응답에서 지운다(`Max-Age=0`). 다시 회전을 시도하지 않는다
+            쓸 수 없는 `REFRESH_TOKEN` 쿠키는 이 응답에서 지운다(`Max-Age=0`). 다시 재발급을 시도하지 않는다
           headers:
             Set-Cookie:
               description: '`REFRESH_TOKEN`(Path=/api/auth)을 `Max-Age=0`으로 지운다'
@@ -205,7 +205,7 @@ paths:
       summary: 현재 사용자
       description: |
         액세스 토큰의 사용자를 DB에서 다시 읽어 반환한다. 닉네임을 바꾼 직후에도 최신 값이다.
-        로그인하지 않았거나 액세스 토큰이 만료됐으면 401이다. SPA는 401을 받으면 토큰 회전을 한 번 시도한다.
+        로그인하지 않았거나 액세스 토큰이 만료됐으면 401이다. SPA는 401을 받으면 토큰 재발급을 한 번 시도한다.
       security:
         - accessTokenCookie: []
       responses:
@@ -264,7 +264,7 @@ components:
       type: apiKey
       in: cookie
       name: ACCESS_TOKEN
-      description: 로그인·토큰 회전 응답이 설정하는 HttpOnly 쿠키(JWT, 15분). 브라우저가 자동으로 보낸다
+      description: 로그인·토큰 재발급 응답이 설정하는 HttpOnly 쿠키(JWT, 15분). 브라우저가 자동으로 보낸다
     csrfHeader:
       type: apiKey
       in: header
@@ -306,7 +306,7 @@ components:
     RateLimited:
       description: |
         요청이 너무 많음 (`code`=`RATE_LIMITED`). 서버 앞단(nginx)이 IP별로 제한하며 이 응답도 nginx가 만든다.
-        로그인·회원가입은 합쳐서 분당 5회(순간 5회 추가 허용), 토큰 회전은 분당 30회(순간 10회 추가 허용).
+        로그인·회원가입은 합쳐서 분당 5회(순간 5회 추가 허용), 토큰 재발급은 분당 30회(순간 10회 추가 허용).
         `Retry-After`는 보내지 않는다. 잠시 기다린 뒤 다시 시도한다
       content:
         application/problem+json:

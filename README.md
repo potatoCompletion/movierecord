@@ -39,7 +39,7 @@
 
 각 결정의 대가(포기한 것)까지 상세 문서에 적어 두었습니다.
 
-- **세션 없는 인증**: JWT 액세스 토큰과 서버에 보관하는 리프레시 토큰을 씁니다. 리프레시 토큰은 SHA-256 해시로 DB에 두고, 회전·재사용 탐지로 탈취에 대응합니다. 동시 회전 요청은 조건부 UPDATE 하나로 하나만 통과시킵니다. 대가: 이미 발급된 액세스 토큰은 서버가 회수할 수 없어 강제 탈퇴 후에도 최대 15분간 유효합니다. 액세스 토큰 TTL을 짧게 잡은 이유이고, 블랙리스트는 필요해질 때의 선택지로 남겼습니다. → [docs/auth.md](docs/auth.md#2-토큰-기반-stateless-인증--jwt-액세스-토큰--서버-보관-리프레시-토큰)
+- **세션 없는 인증**: JWT 액세스 토큰과 서버에 보관하는 리프레시 토큰을 씁니다. 리프레시 토큰은 SHA-256 해시로 DB에 두고, 재발급할 때마다 이전 토큰을 폐기하고 재사용을 탐지해 탈취에 대응합니다. 동시 재발급 요청은 조건부 UPDATE 하나로 하나만 통과시킵니다. 대가: 이미 발급된 액세스 토큰은 서버가 회수할 수 없어 강제 탈퇴 후에도 최대 15분간 유효합니다. 액세스 토큰 TTL을 짧게 잡은 이유이고, 블랙리스트는 필요해질 때의 선택지로 남겼습니다. → [docs/auth.md](docs/auth.md#2-토큰-기반-stateless-인증--jwt-액세스-토큰--서버-보관-리프레시-토큰)
 - **화면 중요도에 따른 장애 격리**: 외부 API를 Resilience4j로 감쌉니다. 핵심 콘텐츠는 503으로 명확히 실패시키고, 부가 영역(평점·예매 링크·스포트라이트 등)은 빈 결과로 대체해 화면은 그대로 렌더링합니다. 대가: 부가 정보가 빠진 화면이 나갈 수 있습니다. 예를 들어 OMDb 평점은 1s/2s 타임아웃 뒤 배지 없이 렌더합니다. → [docs/resilience.md](docs/resilience.md#중요도별-장애-대응-정책)
 - **점진적 SPA 전환과 spec-first API**: 화면 단위로 React SPA로 옮기고, 옮긴 경로만 nginx가 SPA로 서빙합니다. API 계약은 [api/openapi.yaml](api/openapi.yaml)에 먼저 씁니다. 여기서 백엔드 인터페이스(openapi-generator)와 프런트 클라이언트(orval)를 생성하고, 계약 테스트로 응답이 스펙과 맞는지 확인합니다. 전환 기간에는 서버 렌더링과 SPA가 함께 돌아 인증 경로가 두 갈래(JSON 로그인, 서버 렌더링 폼의 `_csrf`)입니다. → [docs/spa-migration/README.md](docs/spa-migration/README.md)
 - **관측 데이터를 서버 외부로 분리**: 지표·로그·알람을 CloudWatch로 보내, 서버가 죽어도 마지막 상태가 남습니다. → [docs/monitoring.md](docs/monitoring.md)
@@ -83,7 +83,7 @@ AWS EC2 단일 인스턴스에서 Docker Compose로 nginx · Spring Boot · MySQ
 | `/api/*` | Spring Boot JSON API (spec-first) |
 | 그 밖의 화면 (`/`, `/search`, `/movie/*`, `/tv/*`, `/records/*`, `/my-page/*`, `/admin/*`), OAuth2 리다이렉트 | Spring Boot (Thymeleaf 서버 렌더링) |
 
-nginx는 IP 단위 요청 제한(일반·로그인/회원가입·토큰 회전 구역)과 SPA 경로의 보안 헤더(CSP 등)를 맡습니다.
+nginx는 IP 단위 요청 제한(일반·로그인/회원가입·토큰 재발급 구역)과 SPA 경로의 보안 헤더(CSP 등)를 맡습니다.
 
 ![서버 아키텍처](docs/images/architecture.svg)
 
@@ -106,12 +106,12 @@ docs/       설계·운영 문서, 다이어그램, 스크린샷
 ## 인증과 인가
 
 - **로그인**: `POST /api/auth/login`(아이디·비밀번호, JSON)과 Google·Naver OAuth2를 씁니다. 폼 로그인은 없습니다.
-- **토큰**: 액세스 토큰은 JWT(HS256)를 HttpOnly 쿠키 `ACCESS_TOKEN`(15분)으로, 리프레시 토큰은 HttpOnly 쿠키 `REFRESH_TOKEN`(14일, `Path=/api/auth`)으로 발급합니다. 리프레시 토큰은 SHA-256 해시로 DB `refresh_tokens`에 저장합니다. 회전할 때마다 이전 토큰을 폐기하고, 이미 쓴 토큰이 다시 오면 같은 로그인 묶음(family) 전체를 폐기합니다.
+- **토큰**: 액세스 토큰은 JWT(HS256)를 HttpOnly 쿠키 `ACCESS_TOKEN`(15분)으로, 리프레시 토큰은 HttpOnly 쿠키 `REFRESH_TOKEN`(14일, `Path=/api/auth`)으로 발급합니다. 리프레시 토큰은 SHA-256 해시로 DB `refresh_tokens`에 저장합니다. 재발급할 때마다 이전 토큰을 폐기하고, 이미 쓴 토큰이 다시 오면 같은 로그인 묶음(family) 전체를 폐기합니다.
 - **CSRF**: Spring Security `csrf.spa()` 를 씁니다. SPA는 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로, 서버 렌더링 폼은 `_csrf` 파라미터로 보냅니다. SPA는 `GET /api/auth/csrf`로 토큰을 받습니다.
 - **권한**: `ROLE_USER`, `ROLE_ADMIN`. 홈·검색·작품·인물 상세와 기록 목록·상세는 공개입니다. 기록 작성·마이페이지·`/api/me`는 로그인이 필요하고, `/admin/**`는 관리자만 접근합니다.
 - **가입 상태**: 가입(또는 첫 OAuth2 로그인) 시 `PENDING` → 관리자 승인 시 `ACTIVE` → 강제 탈퇴 시 `WITHDRAWN`(리프레시 토큰 일괄 폐기).
 
-리프레시 토큰 회전(`POST /api/auth/refresh`)은 다음과 같이 판정합니다. 만료된 토큰은 그 토큰만 폐기하고 401을 돌려주며, 그림에서는 생략했습니다.
+리프레시 토큰 재발급(`POST /api/auth/refresh`)은 다음과 같이 판정합니다. 만료된 토큰은 그 토큰만 폐기하고 401을 돌려주며, 그림에서는 생략했습니다.
 
 ```mermaid
 sequenceDiagram
@@ -125,7 +125,7 @@ sequenceDiagram
     S-->>B: 401 (쿠키 삭제)
   else 활성 토큰
     S->>D: UPDATE … WHERE token_hash = ? AND revoked_at IS NULL
-    alt 0행 (동시 회전에서 짐)
+    alt 0행 (동시 재발급에서 짐)
       S->>D: family 조건부 UPDATE (승자가 막 받은 토큰까지)
       S-->>B: 401 (쿠키 삭제)
     else 1행
@@ -163,9 +163,9 @@ sequenceDiagram
 
 ### 1. MySQL에서 리프레시 토큰 family 폐기가 새 토큰을 놓칠 수 있던 문제
 
-- **문제**: 재사용 탐지나 동시 회전에서 진 요청은 같은 family의 토큰을 모두 폐기해야 합니다. 그런데 처음에는 "조회 후 엔티티별 폐기"였습니다. MySQL InnoDB의 기본 격리 수준(REPEATABLE READ)에서는 조회가 트랜잭션의 첫 읽기 스냅샷을 보므로, 그 뒤 다른 트랜잭션이 커밋한 토큰(동시 회전의 승자가 막 받은 토큰)을 놓칠 수 있습니다. 테스트는 H2에서만 돌아 이 차이가 드러나지 않았습니다.
+- **문제**: 재사용 탐지나 동시 재발급에서 진 요청은 같은 family의 토큰을 모두 폐기해야 합니다. 그런데 처음에는 "조회 후 엔티티별 폐기"였습니다. MySQL InnoDB의 기본 격리 수준(REPEATABLE READ)에서는 조회가 트랜잭션의 첫 읽기 스냅샷을 보므로, 그 뒤 다른 트랜잭션이 커밋한 토큰(동시 재발급의 승자가 막 받은 토큰)을 놓칠 수 있습니다. 테스트는 H2에서만 돌아 이 차이가 드러나지 않았습니다.
 - **해결**: family·사용자 단위 폐기를 조건부 UPDATE 한 문장으로 바꿨습니다. UPDATE는 최신 커밋 기준으로 행을 고릅니다(InnoDB current read). ([RefreshTokenRepository.java](backend/src/main/java/com/my/movierecord/auth/repository/RefreshTokenRepository.java))
-- **검증**: [RefreshTokenMySqlRevokeTest](backend/src/test/java/com/my/movierecord/auth/repository/RefreshTokenMySqlRevokeTest.java)가 Testcontainers로 `mysql:8.4`를 띄웁니다. 같은 트랜잭션 안에서 일반 조회는 나중에 커밋된 토큰을 보지 못하고(대조군) 조건부 UPDATE는 두 토큰을 모두 폐기하는지 함께 단언합니다. 동시 회전 시나리오는 5회 반복합니다. Docker가 없으면 이 테스트가 건너뛰어지므로, CI에서는 [DockerAvailableInCiTest](backend/src/test/java/com/my/movierecord/support/DockerAvailableInCiTest.java)가 Docker를 쓸 수 없을 때 실패시킵니다. 같은 PR에서 판정에 쓰이지 않던 리프레시 토큰 Redis 캐시를 지웠습니다(PR #35).
+- **검증**: [RefreshTokenMySqlRevokeTest](backend/src/test/java/com/my/movierecord/auth/repository/RefreshTokenMySqlRevokeTest.java)가 Testcontainers로 `mysql:8.4`를 띄웁니다. 같은 트랜잭션 안에서 일반 조회는 나중에 커밋된 토큰을 보지 못하고(대조군) 조건부 UPDATE는 두 토큰을 모두 폐기하는지 함께 단언합니다. 동시 재발급 시나리오는 5회 반복합니다. Docker가 없으면 이 테스트가 건너뛰어지므로, CI에서는 [DockerAvailableInCiTest](backend/src/test/java/com/my/movierecord/support/DockerAvailableInCiTest.java)가 Docker를 쓸 수 없을 때 실패시킵니다. 같은 PR에서 판정에 쓰이지 않던 리프레시 토큰 Redis 캐시를 지웠습니다(PR #35).
 
 ### 2. OMDb 무응답 때 작품 상세가 약 16초 멈춘 장애 (운영)
 
@@ -174,10 +174,10 @@ sequenceDiagram
 - **해결**: 연결 1s·읽기 2s, 타임아웃은 재시도하지 않고 5xx·429만 한 번 더 시도합니다. 스포트라이트는 OMDb 서킷이 닫혀 있지 않으면 외부 호출 없이 이력으로 폴백합니다. 평점은 바뀔 수 있어 캐시하지 않습니다.
 - **검증**: 응답하지 않는 로컬 소켓으로 타임아웃을 확인하는 [OmdbConfigTimeoutTest](backend/src/test/java/com/my/movierecord/omdb/config/OmdbConfigTimeoutTest.java)와 [OmdbClientResilienceTest](backend/src/test/java/com/my/movierecord/omdb/client/OmdbClientResilienceTest.java). 원인 계산과 설정 표는 [docs/resilience.md](docs/resilience.md#omdb-평점--짧은-타임아웃-타임아웃은-재시도하지-않음)에 있습니다(PR #30).
 
-### 3. 회전 실패 경로의 토큰 폐기가 롤백되던 문제
+### 3. 재발급 실패 경로의 토큰 폐기가 롤백되던 문제
 
 - **문제**: 재사용 탐지·비활성 사용자·만료 경로에서 토큰을 폐기한 뒤 예외를 던지면, 그 예외 때문에 트랜잭션이 롤백돼 폐기도 함께 사라졌습니다.
-- **해결**: 회전 메서드가 두 인증 예외로는 롤백하지 않게 했습니다(`@Transactional(noRollbackFor = …)`). 새 토큰 발급은 예외가 없는 성공 경로에서만 하므로, 예외 경로에서 커밋되는 변경은 폐기뿐입니다.
+- **해결**: 재발급 메서드가 두 인증 예외로는 롤백하지 않게 했습니다(`@Transactional(noRollbackFor = …)`). 새 토큰 발급은 예외가 없는 성공 경로에서만 하므로, 예외 경로에서 커밋되는 변경은 폐기뿐입니다.
 - **검증**: 목이 아닌 실제 트랜잭션으로 폐기가 커밋되는지 보는 [TokenServiceRevocationIntegrationTest](backend/src/test/java/com/my/movierecord/auth/service/TokenServiceRevocationIntegrationTest.java)(PR #33).
 
 그 밖의 사례(JSESSIONID 발급, 폼 POST 403, 음수 D-Day, 배포 직후 500 등)는 [docs/troubleshooting.md](docs/troubleshooting.md)에 증상·원인·해결 순으로 있습니다.
@@ -232,7 +232,7 @@ master에서 CI가 성공하면 [CD](.github/workflows/cd.yml)가 이어서 실�
 | [docs/testing.md](docs/testing.md) | 테스트 계층, 설계 결정 검증 테스트 |
 | [docs/monitoring.md](docs/monitoring.md) | CloudWatch 지표·로그·헬스 체크·알람 |
 | [docs/deploy.md](docs/deploy.md) | CI와 Docker 빌드, CD(자동 배포)와 롤백, Flyway 마이그레이션 |
-| [docs/troubleshooting.md](docs/troubleshooting.md) | 개발·운영 중 겪은 문제와 해결 |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | 개발·운영 중 겪은 문제와 해결, 설계 단계에서 막은 문제 |
 | [docs/spa-migration/README.md](docs/spa-migration/README.md) | React SPA 전환 설계: API 인벤토리, 인증, OpenAPI 도구, 디자인 방향 (진행 중) |
 | [frontend/README.md](frontend/README.md) | React SPA 로컬 실행, API 코드 생성, web 이미지 빌드 |
 
