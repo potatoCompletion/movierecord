@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 토큰 회전이 실패로 끝나는 경로에서 한 폐기가 실제 트랜잭션에서 확정되는지 본다. 단위 테스트(Mockito)로는 트랜잭션 경계가 보이지
+ * 토큰 재발급이 실패로 끝나는 경로에서 한 폐기가 실제 트랜잭션에서 확정되는지 본다. 단위 테스트(Mockito)로는 트랜잭션 경계가 보이지
  * 않으므로 실제 컨텍스트(H2, MODE=MySQL)와 실제 {@link TokenService} 프록시로 확인한다.
  */
 @SpringBootTest
@@ -63,7 +63,7 @@ class TokenServiceRevocationIntegrationTest {
     }
 
     @Test
-    @DisplayName("이미 회전된 토큰을 다시 내면 401 이고, 같은 family 의 최신 토큰도 폐기돼 이후 회전도 실패한다")
+    @DisplayName("이미 재발급에 쓴 토큰을 다시 내면 401 이고, 같은 family 의 최신 토큰도 폐기돼 이후 재발급도 실패한다")
     void reuse_revokesFamilyDurably() {
         TokenPair first = tokenService.issueTokenPair(user);
         TokenPair second = tokenService.refresh(first.refreshToken());
@@ -77,7 +77,7 @@ class TokenServiceRevocationIntegrationTest {
     }
 
     @Test
-    @DisplayName("사용자가 ACTIVE 가 아니면 회전은 401 이고, 그 family 의 토큰은 폐기된 채로 남는다")
+    @DisplayName("사용자가 ACTIVE 가 아니면 재발급은 401 이고, 그 family 의 토큰은 폐기된 채로 남는다")
     void inactiveUser_revokesFamilyDurably() {
         TokenPair pair = tokenService.issueTokenPair(user);
         ReflectionTestUtils.setField(user, "status", UserStatus.WITHDRAWN);

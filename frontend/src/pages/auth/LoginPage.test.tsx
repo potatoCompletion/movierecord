@@ -201,7 +201,7 @@ describe('LoginPage', () => {
     expect(api.keys().filter((key) => key === 'POST /api/auth/login')).toHaveLength(1);
   });
 
-  it('이미 로그인돼 있으면(만료된 액세스 토큰을 회전으로 살린 경우 포함) 폼 없이 next 로 이동한다', async () => {
+  it('이미 로그인돼 있으면(만료된 액세스 토큰을 재발급으로 살린 경우 포함) 폼 없이 next 로 이동한다', async () => {
     const assign = stubNavigation();
     let rotated = false;
     mockAuthApi({

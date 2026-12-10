@@ -24,10 +24,10 @@ import java.util.Base64;
 import java.util.UUID;
 
 /**
- * 액세스/리프레시 토큰 발급·회전·폐기.
+ * 액세스/리프레시 토큰 발급·재발급·폐기.
  *
- * <p>리프레시 토큰은 원문이 아니라 SHA-256 해시로 DB에 저장하고 DB 만으로 판정한다. 회전 시 이전 토큰을 폐기(rotation)하고, 이미 폐기된 토큰이
- * 다시 제출되면 같은 family 전체를 폐기한다(재사용 탐지). 매 회전마다 사용자 상태를 DB에서 재확인한다.
+ * <p>리프레시 토큰은 원문이 아니라 SHA-256 해시로 DB에 저장하고 DB 만으로 판정한다. 재발급할 때 이전 토큰을 폐기(rotation)하고, 이미 폐기된 토큰이
+ * 다시 제출되면 같은 family 전체를 폐기한다(재사용 탐지). 재발급할 때마다 사용자 상태를 DB에서 재확인한다.
  */
 @Service
 @Slf4j
@@ -57,7 +57,7 @@ public class TokenService {
     }
 
     /**
-     * 회전. 실패 경로(재사용·동시 회전 패배·비활성 사용자 → family 폐기, 만료 → 그 토큰 폐기)는 폐기한 뒤 예외를 던진다. 이 폐기는
+     * 재발급. 실패 경로(재사용·동시 재발급 패배·비활성 사용자 → family 폐기, 만료 → 그 토큰 폐기)는 폐기한 뒤 예외를 던진다. 이 폐기는
      * 오류 응답과 함께 확정돼야 하므로 두 예외로는 롤백하지 않는다({@code noRollbackFor}). 새 토큰 발급은 예외를 던지지 않는 성공
      * 경로에서만 하므로, 예외 경로에서 커밋되는 변경은 폐기뿐이다. 그 밖의 예외(DB 오류 등)는 그대로 롤백한다.
      */
@@ -80,9 +80,9 @@ public class TokenService {
             throw new ExpiredRefreshTokenException("Refresh token expired");
         }
 
-        // 원자적 one-time-use 소비(CAS): WHERE revoked_at IS NULL 조건부 UPDATE 로 동시 회전을 직렬화한다.
+        // 원자적 one-time-use 소비(CAS): WHERE revoked_at IS NULL 조건부 UPDATE 로 동시 재발급을 직렬화한다.
         // 동일 토큰으로 두 요청이 동시에 들어와도 DB 행 잠금으로 정확히 하나만 1행을 갱신(승자)하고,
-        // 나머지는 0행 → 이미 회전/폐기된 것으로 간주해 재사용 탐지(family 전체 폐기)를 트리거한다.
+        // 나머지는 0행 → 이미 재발급에 쓰였거나 폐기된 것으로 간주해 재사용 탐지(family 전체 폐기)를 트리거한다.
         // (findByTokenHash 스냅샷만으로는 TOCTOU 레이스를 막을 수 없어 이 원자적 갱신이 유일한 게이트다.)
         int claimed = refreshTokenRepository.revokeIfActive(hash, now);
         if (claimed == 0) {
@@ -96,7 +96,7 @@ public class TokenService {
             throw new InvalidRefreshTokenException("User is not active: " + user.getStatus());
         }
 
-        // 회전: 같은 family 로 새 쌍 발급(현재 토큰은 위 CAS 로 이미 폐기됨).
+        // 재발급: 같은 family 로 새 쌍 발급(현재 토큰은 위 CAS 로 이미 폐기됨).
         return issue(user, token.getFamilyId());
     }
 

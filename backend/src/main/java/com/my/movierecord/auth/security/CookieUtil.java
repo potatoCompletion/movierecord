@@ -17,7 +17,7 @@ import java.util.Optional;
  *
  * <p>둘 다 {@code HttpOnly}. {@code Secure}는 prod(https)에서만 true. OAuth2 외부 IdP 리다이렉트
  * 이후에도 쿠키가 설정되도록 {@code SameSite=Lax}를 쓴다. 리프레시 쿠키는 노출 최소화를 위해
- * {@code Path=/api/auth}로 스코프를 좁혀 토큰 회전·로그아웃 API({@code /api/auth/*})에만 전송된다.
+ * {@code Path=/api/auth}로 스코프를 좁혀 토큰 재발급·로그아웃 API({@code /api/auth/*})에만 전송된다.
  *
  * <p>예전 리프레시 쿠키는 {@code Path=/auth}였다. 이 쿠키는 새 경로로 전송되지 않으므로 서버에서 폐기할 수 없고
  * (14일 뒤 자연 만료), 로그아웃할 때 {@code Max-Age=0}으로 브라우저에서만 지운다.
@@ -61,7 +61,7 @@ public class CookieUtil {
                 cookie(REFRESH_TOKEN, "", LEGACY_REFRESH_PATH, Duration.ZERO));
     }
 
-    /** 리프레시 쿠키만 지우는 쿠키(Max-Age=0). 토큰 회전이 실패했을 때 쓴다. */
+    /** 리프레시 쿠키만 지우는 쿠키(Max-Age=0). 토큰 재발급이 실패했을 때 쓴다. */
     public ResponseCookie clearingRefreshCookie() {
         return cookie(REFRESH_TOKEN, "", REFRESH_PATH, Duration.ZERO);
     }

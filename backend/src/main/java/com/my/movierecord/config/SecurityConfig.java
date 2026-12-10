@@ -115,7 +115,7 @@ public class SecurityConfig {
                                 "/api/tmdb/search/unified"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/logout").permitAll()
-                        // 인증 API. 로그인 전에 부르거나(로그인·회원가입·CSRF), 액세스 토큰이 만료된 뒤에 부른다(회전·로그아웃).
+                        // 인증 API. 로그인 전에 부르거나(로그인·회원가입·CSRF), 액세스 토큰이 만료된 뒤에 부른다(재발급·로그아웃).
                         // CSRF 는 그대로 검사한다(로그인 CSRF 방지). /api/me 는 아래 anyRequest().authenticated() 를 따른다.
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST,

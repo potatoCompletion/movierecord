@@ -80,7 +80,7 @@ class AuthControllerTest {
         then(tokenService).shouldHaveNoInteractions();
     }
 
-    // 토큰 회전은 POST /api/auth/refresh 로 옮겼다(AuthApiContractTest). 옛 경로는 더 이상 없다.
+    // 토큰 재발급은 POST /api/auth/refresh 로 옮겼다(AuthApiContractTest). 옛 경로는 더 이상 없다.
     @Test
     void POST_auth_token_refresh_는_더이상_토큰을_회전하지_않는다() throws Exception {
         mockMvc.perform(post("/auth/token/refresh")

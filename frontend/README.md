@@ -46,7 +46,7 @@ http://localhost:5173/person/287, http://localhost:5173/auth/login 처럼 엽니
 - 출력은 `src/api/generated/`입니다. 태그별 react-query 훅(`useGetPerson` 등)과 모델 타입이 들어갑니다. **커밋하지 않습니다**(`.gitignore`).
 - `dev`, `build`, `test`, `typecheck`, `lint` 전에 npm의 `pre*` 스크립트가 자동으로 다시 생성합니다. 스펙을 바꾸면 그대로 다시 실행하면 됩니다.
 - 모든 요청은 [src/api/http.ts](src/api/http.ts)의 `customFetch`를 거칩니다. 2xx가 아니면 `ApiError`를 던지고, 서버가 보낸 `application/problem+json` 본문(스펙의 `Problem`)과 `Retry-After`를 담습니다. 훅의 `error` 타입도 `ApiError<Problem>`입니다.
-- `customFetch`는 상태를 바꾸는 요청에 CSRF 헤더(`X-XSRF-TOKEN`)를 붙이고, 401 이면 토큰 회전을 탭 안·탭 사이에서 한 번만 해 원 요청을 한 번 다시 보냅니다. 규칙은 [docs/auth.md 4장](../docs/auth.md#4-spa-로그인회원가입-화면)에 있습니다.
+- `customFetch`는 상태를 바꾸는 요청에 CSRF 헤더(`X-XSRF-TOKEN`)를 붙이고, 401 이면 토큰 재발급을 탭 안·탭 사이에서 한 번만 해 원 요청을 한 번 다시 보냅니다. 규칙은 [docs/auth.md 4장](../docs/auth.md#4-spa-로그인회원가입-화면)에 있습니다.
 - 자동 재시도는 네트워크 오류와 503이 아닌 5xx에 한 번만 합니다. 404와 503은 화면에서 사용자가 직접 다시 시도합니다.
 
 ## 구조

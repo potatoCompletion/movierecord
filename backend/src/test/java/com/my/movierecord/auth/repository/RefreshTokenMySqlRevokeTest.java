@@ -91,7 +91,7 @@ class RefreshTokenMySqlRevokeTest {
         int[] seenBySelect = new int[1];
         int[] revoked = new int[1];
         current.executeWithoutResult(status -> {
-            // 스냅샷을 만든다(회전이 처음 토큰을 읽는 것과 같다).
+            // 스냅샷을 만든다(재발급이 처음 토큰을 읽는 것과 같다).
             assertThat(repository.findByTokenHash(first)).isPresent();
 
             // 다른 트랜잭션(다른 스레드)이 같은 family 에 새 토큰을 넣고 커밋한다.
@@ -109,7 +109,7 @@ class RefreshTokenMySqlRevokeTest {
     }
 
     @RepeatedTest(5)
-    @DisplayName("같은 토큰으로 동시 회전하면 하나만 성공하고, family 전체(승자가 받은 새 토큰 포함)가 폐기된다")
+    @DisplayName("같은 토큰으로 동시 재발급하면 하나만 성공하고, family 전체(승자가 받은 새 토큰 포함)가 폐기된다")
     void concurrentRefresh_revokesWholeFamily() throws Exception {
         User user = createUser("mysql-race-" + UUID.randomUUID().toString().substring(0, 8));
         TokenPair initial = tokenService.issueTokenPair(user);

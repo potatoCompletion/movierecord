@@ -15,7 +15,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
 
     /**
      * 원자적 one-time-use 소비: 아직 미폐기(revoked_at IS NULL)인 경우에만 폐기하고 갱신된 행 수를 반환한다.
-     * 동시 회전 요청을 DB 행 잠금으로 직렬화해 정확히 하나만 1을 받게 하여 TOCTOU 레이스를 차단한다.
+     * 동시 재발급 요청을 DB 행 잠금으로 직렬화해 정확히 하나만 1을 받게 하여 TOCTOU 레이스를 차단한다.
      */
     @Modifying
     @Query("update RefreshToken r set r.revokedAt = :now where r.tokenHash = :hash and r.revokedAt is null")

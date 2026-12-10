@@ -38,7 +38,7 @@
 | 그 외 전부 | authenticated. `GET /api/tmdb/search`, `GET /records/{id}/edit`, `POST /records/**`, `/my-page/**`가 여기에 해당 |
 
 - 세션 없음(STATELESS). `JwtAuthenticationFilter`가 `ACCESS_TOKEN` 쿠키(HttpOnly, Path=/, SameSite=Lax, 15분)를 매 요청 검증한다.
-- `REFRESH_TOKEN` 쿠키는 HttpOnly, **Path=/auth**, 14일. 서버에는 SHA-256 해시로 보관하고, 회전과 재사용 탐지(같은 family 전체 폐기)를 한다.
+- `REFRESH_TOKEN` 쿠키는 HttpOnly, **Path=/auth**, 14일. 서버에는 SHA-256 해시로 보관하고, 재발급과 재사용 탐지(같은 family 전체 폐기)를 한다.
 - CSRF: `CookieCsrfTokenRepository.withHttpOnlyFalse()`(`XSRF-TOKEN` 쿠키)와 `NullAuthenticatedSessionStrategy`.
 - 미인증 처리(`RestAuthenticationEntryPoint`): `/api/` 경로이거나 Accept에 JSON이 있고 HTML이 없으면 401 JSON(`ApiErrorResponse`), 그 밖에는 `/auth/login`으로 리다이렉트.
 - 폼 로그인은 `POST /login`(Spring Security 처리)으로 받는다. 성공하면 토큰 쿠키를 발급하고 `/records`로 보낸다. 실패하면 `/auth/login?error|disabled|withdrawn`으로 보낸다.
@@ -114,7 +114,7 @@
 | GET `/my-page` | 인증 | `stats: MyPageStats`: totalCount, yearlyCount, monthlyCount, averageRating, tasteMatchRate(0~1, null 가능), monthlyCounts[12](yearMonth.monthValue, count), maxMonthlyCount, emotionSegments[](code, label, count, percent, offset: SVG 도넛용), `activeTab`, `currentUserId`, `isAdmin` | |
 | GET `/my-page/records?page&sort` | 인증 | `/records?filter=mine`과 같은 모델 | |
 | GET `/my-page/profile` | 인증 | `nicknameForm`, `currentNickname`, `activeTab`. `?success`면 "닉네임이 변경되었습니다." 표시 | |
-| POST `/my-page/profile` | 인증 | `NicknameUpdateForm.nickname`: NotBlank, 2~50자, `^[가-힣a-zA-Z0-9_]+$`. 중복이면 rejectValue. 저장 중 `DataIntegrityViolationException`도 중복으로 처리 | 성공하면 `redirect:/my-page/profile?success`. **JWT의 nickname 클레임은 갱신하지 않아** 헤더 표시는 다음 토큰 회전 전까지 옛 닉네임 |
+| POST `/my-page/profile` | 인증 | `NicknameUpdateForm.nickname`: NotBlank, 2~50자, `^[가-힣a-zA-Z0-9_]+$`. 중복이면 rejectValue. 저장 중 `DataIntegrityViolationException`도 중복으로 처리 | 성공하면 `redirect:/my-page/profile?success`. **JWT의 nickname 클레임은 갱신하지 않아** 헤더 표시는 다음 토큰 재발급 전까지 옛 닉네임 |
 | GET `/my-page/check-nickname?nickname=` (`@ResponseBody`) | 인증 | `Map{available: boolean, message: String}` | 형식이 틀려도 200으로 available=false |
 | 내비 링크 `/admin/users` | ADMIN | `AdminController`가 `/admin/members`로 리다이렉트 | |
 
@@ -459,7 +459,7 @@ AdminUser:                    # User 엔티티 노출 대체 — password, provi
 - **401과 refresh**: 액세스 토큰 TTL은 15분인데 현재 프런트는 refresh를 호출하지 않는다. SPA에는 다음이 필요하다.
   - fetch 래퍼가 401을 받으면 `POST refresh`를 한 번 호출한 뒤 원 요청을 재시도한다. refresh도 실패하면 로그인 화면으로 보낸다.
   - **refresh는 반드시 single-flight(동시 1회)여야 한다.** 리프레시 토큰은 일회용이고 재사용을 탐지하면 family 전체를 폐기한다. 병렬 요청 여러 개가 동시에 401을 받아 같은 refresh 쿠키로 갱신을 시도하면, 두 번째 요청이 "재사용"으로 판정되어 **사용자가 강제 로그아웃된다.** 여러 탭에서도 같은 일이 생길 수 있다. 이 경우 BroadcastChannel/Web Locks로 조율하거나, 서버에 짧은 유예(grace) 창을 두는 것을 검토한다(확인 필요).
-- **nickname 클레임 지연**: 닉네임을 바꿔도 JWT 클레임은 다음 회전 때까지 옛 값이다. M2에서 액세스 토큰을 재발급하거나 `/api/auth/me`가 DB를 조회하도록 한다.
+- **nickname 클레임 지연**: 닉네임을 바꿔도 JWT 클레임은 다음 재발급 때까지 옛 값이다. M2에서 액세스 토큰을 재발급하거나 `/api/auth/me`가 DB를 조회하도록 한다.
 - **refresh 쿠키 Path**: 2.1에서 다룬 `/auth`와 `/api/auth` 결정 사항.
 
 ### 3.5 브라우저 리다이렉트로 남아야 하는 것

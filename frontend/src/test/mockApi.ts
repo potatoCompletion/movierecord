@@ -43,7 +43,7 @@ export function routeKey(input: RequestInfo | URL, init?: RequestInit): string {
 export type Route = (init: RequestInit) => Response | Promise<Response>;
 
 /**
- * 모든 화면의 헤더가 부르는 인증 API 기본 응답. 기본은 비로그인(GET /api/me 401 → 회전 401).
+ * 모든 화면의 헤더가 부르는 인증 API 기본 응답. 기본은 비로그인(GET /api/me 401 → 재발급 401).
  * CSRF 쿠키 발급도 흉내 낸다.
  */
 function sessionRoutes(user: CurrentUser | null): Record<string, Route> {

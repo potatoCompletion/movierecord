@@ -82,7 +82,7 @@ done
 # 100ms(= general 의 요청 간격) 이상 띄우면 general 존은 초과분이 쌓이지 않는다. 인증 존(분 단위)에는 영향이 없다.
 pace() { sleep 0.1; }
 
-# 회전 레이트리밋은 리프레시 쿠키가 실린 요청만 센다. 쿠키를 실어 보낼 때 쓰는 curl 인자.
+# 재발급 레이트리밋은 리프레시 쿠키가 실린 요청만 센다. 쿠키를 실어 보낼 때 쓰는 curl 인자.
 refresh_cookie=(-b 'REFRESH_TOKEN=web-smoke')
 
 # 헤더를 소문자 이름으로 정리해 파일에 받는다. $1 경로(http:// 로 시작하면 그 URL 그대로), $2 저장 접두사,
@@ -249,8 +249,8 @@ codes="$(post_codes /api/auth/login 8)"
 # 회원가입 API 는 로그인과 같은 auth_post 존(IP 당 합산)이라 이미 소진돼 있다.
 codes="$(post_codes /api/auth/signup 1)"
 [[ "$codes" == "429 " ]] || fail "POST /api/auth/signup: want 429 from shared auth_post zone ($codes)"
-# 토큰 회전은 리프레시 쿠키가 실린 POST 만 센다(auth_refresh_session). 쿠키 없는 회전(비로그인 방문자의 확인)은
-# 같은 횟수를 보내도 회전 한도에 걸리지 않는다.
+# 토큰 재발급은 리프레시 쿠키가 실린 POST 만 센다(auth_refresh_session). 쿠키 없는 재발급(비로그인 방문자의 확인)은
+# 같은 횟수를 보내도 재발급 한도에 걸리지 않는다.
 codes="$(post_codes /api/auth/refresh 14)"
 [[ "$codes" != *429* ]] || fail "POST /api/auth/refresh without cookie: must not be rate limited ($codes)"
 # 쿠키가 있으면 별도 존(30r/m, burst 10)이라 로그인 한도와 무관하게 통과하다가, 한도를 넘으면 429.
@@ -259,7 +259,7 @@ codes="$(post_codes /api/auth/refresh 14 "${refresh_cookie[@]}")"
 [[ "$codes" == *429* ]] || fail "POST /api/auth/refresh with cookie: no 429 within 14 requests ($codes)"
 # 아래 단언은 존이 얼마나 비었는지(시간)에 기대지 않는다. 세지 않는 요청은 몇 번을 보내도 429 가 없고,
 # 세는 요청은 존이 비어 있어도 14회 안에 반드시 429 가 난다(burst 10 + 분당 30).
-# 회전 존이 소진된 뒤에도 쿠키 없는 회전과 값이 빈 리프레시 쿠키는 세지 않는다.
+# 재발급 존이 소진된 뒤에도 쿠키 없는 재발급과 값이 빈 리프레시 쿠키는 세지 않는다.
 codes="$(post_codes /api/auth/refresh 14)"
 [[ "$codes" != *429* ]] || fail "POST /api/auth/refresh without cookie after limit: must not be rate limited ($codes)"
 codes="$(post_codes /api/auth/refresh 14 -b 'REFRESH_TOKEN=')"
@@ -288,7 +288,7 @@ expect_header limited_api '^content-type: application/problem+json'
 expect_body limited_api '"code":"RATE_LIMITED"'
 expect_body limited_api '"status":429'
 expect_body limited_api '"instance":"/api/auth/login"'
-# 회전 존은 초당 0.5 씩 비므로, 429 가 날 때까지(최대 14회) 보낸 뒤 그 응답을 본다.
+# 재발급 존은 초당 0.5 씩 비므로, 429 가 날 때까지(최대 14회) 보낸 뒤 그 응답을 본다.
 for _ in $(seq 1 14); do
     fetch /api/auth/refresh limited_refresh POST "${refresh_cookie[@]}"
     [[ "$(cat "$work/limited_refresh.status")" == 429 ]] && break

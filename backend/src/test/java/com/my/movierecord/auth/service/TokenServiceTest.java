@@ -61,7 +61,7 @@ class TokenServiceTest {
     }
 
     @Test
-    @DisplayName("refresh: 유효 토큰이면 이전 토큰 폐기 후 같은 family 로 회전 발급")
+    @DisplayName("refresh: 유효 토큰이면 이전 토큰 폐기 후 같은 family 로 재발급")
     void refresh_rotatesWithinSameFamily() {
         User user = activeUser(1L, "alice");
         RefreshToken current = validToken(1L, "fam-1");
@@ -81,11 +81,11 @@ class TokenServiceTest {
     }
 
     @Test
-    @DisplayName("refresh: 동시 회전 레이스에서 CAS 패배(0행) 시 재사용으로 간주해 family 폐기 후 401")
+    @DisplayName("refresh: 동시 재발급 레이스에서 CAS 패배(0행) 시 재사용으로 간주해 family 폐기 후 401")
     void refresh_lostRotationRace_reuseDetected() {
         RefreshToken current = validToken(1L, "fam-1");
         given(refreshTokenRepository.findByTokenHash(anyString())).willReturn(Optional.of(current));
-        // 스냅샷은 미폐기지만, 조건부 UPDATE 가 0행 → 다른 동시 요청이 먼저 회전을 소비함.
+        // 스냅샷은 미폐기지만, 조건부 UPDATE 가 0행 → 다른 동시 요청이 먼저 토큰을 소비해 재발급함.
         given(refreshTokenRepository.revokeIfActive(anyString(), any())).willReturn(0);
 
         assertThatThrownBy(() -> tokenService.refresh("raw-refresh"))
@@ -127,7 +127,7 @@ class TokenServiceTest {
     }
 
     @Test
-    @DisplayName("refresh: WITHDRAWN 사용자면 family 폐기 후 401 (매 회전마다 상태 재확인)")
+    @DisplayName("refresh: WITHDRAWN 사용자면 family 폐기 후 401 (재발급할 때마다 상태 재확인)")
     void refresh_withdrawnUser_rejected() {
         User withdrawn = user(1L, "alice", UserStatus.WITHDRAWN);
         RefreshToken current = validToken(1L, "fam-1");

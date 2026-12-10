@@ -38,7 +38,7 @@ public class AuthController {
      * 액세스 토큰이 만료됐어도 서명이 유효하고 만료된 지 리프레시 토큰 수명 이내면 받고, 그 토큰의 사용자 토큰만 폐기한다. 이전 Path
      * 쿠키가 실려 오면(전환 직후) 그 토큰도 폐기한다. 폐기가 실패해도 쿠키 삭제와 리다이렉트는 한다.
      *
-     * <p>토큰 회전({@code POST /auth/token/refresh})은 {@code POST /api/auth/refresh}로 옮겼다. 리프레시 쿠키가 더 이상 이 경로로
+     * <p>토큰 재발급({@code POST /auth/token/refresh})은 {@code POST /api/auth/refresh}로 옮겼다. 리프레시 쿠키가 더 이상 이 경로로
      * 오지 않고, 서버 렌더링 화면에서 부르는 코드도 없다.
      */
     @PostMapping("/logout")
