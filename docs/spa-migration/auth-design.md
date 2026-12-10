@@ -19,7 +19,7 @@
 | 토큰 쿠키 | `ACCESS_TOKEN`(Path=/), `REFRESH_TOKEN`(Path=**/auth**), 둘 다 HttpOnly·SameSite=Lax·prod Secure | `auth/security/CookieUtil.java:27-29, 43-46, 61-70`, `docs/auth.md:76-78` |
 | JWT 필터 | 매 요청 `ACCESS_TOKEN` 쿠키 파싱 → SecurityContext 구성. 실패는 조용히 무시 | `JwtAuthenticationFilter.java:33-37` |
 | 리프레시 | `POST /auth/token/refresh` → 204 + 새 쿠키, 로그아웃 `POST /auth/logout` → `redirect:/` | `AuthController.java:82-90, 96-101`, permitAll: `SecurityConfig.java:107` |
-| 재발급/재사용 탐지 | 폐기된 토큰 재제출 또는 CAS 0행이면 **family 전체 폐기** | `TokenService.java:77-81, 92-96`, `docs/auth.md:100-102`, `docs/troubleshooting.md:19-23` |
+| 재발급/재사용 탐지 | 폐기된 토큰 재제출 또는 CAS 0행이면 **family 전체 폐기** | `TokenService.java:77-81, 92-96`, `docs/auth.md:100-102`, [docs/troubleshooting.md](../troubleshooting.md#리프레시-토큰-동시-재발급-레이스) |
 | CSRF | `CookieCsrfTokenRepository.withHttpOnlyFalse()` + `NullAuthenticatedSessionStrategy`(XSRF 쿠키 삭제 회귀 방지) | `SecurityConfig.java:117-125`, `docs/troubleshooting.md:13-17`, `docs/auth.md:125` |
 | 미인증 처리 | `/api/` 또는 JSON Accept면 401 JSON, 아니면 `/auth/login` 302 | `RestAuthenticationEntryPoint.java:29-46` |
 | 접근 거부 | 필터 단계: 별도 핸들러 없음(기본 403). MVC 단계: `GlobalExceptionHandler`가 뷰 또는 JSON | `SecurityConfig.java:137`, `GlobalExceptionHandler.java:86-92, 123-128` |
@@ -79,7 +79,7 @@ XSS 방어는 쿠키 방식에서도 여전히 중요하다(요청 대행은 가
         .spa()
         // 기존 회귀 방지 유지: JWT 필터가 매 요청 인증을 채우므로 기본 CsrfAuthenticationStrategy가
         // 매 요청 XSRF 쿠키를 삭제/재발급하게 된다. spa()는 eager 로딩이라 "삭제만 되고 재발급 안 됨" 문제는
-        // 사라지지만, 대신 매 요청 토큰이 회전되어 동시 요청 간 쿠키 churn이 생긴다. 세션이 없으므로 no-op 유지.
+        // 사라지지만, 대신 매 요청 토큰이 재발급되어 동시 요청 간 쿠키 churn이 생긴다. 세션이 없으므로 no-op 유지.
         .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy()))
 ```
 - 현재 `SecurityConfig.java:118`의 `csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())`를 `spa()`로 교체. 현재는 기본 `XorCsrfTokenRequestAttributeHandler`라서 JS가 쿠키 원문을 헤더로 보내면 **XOR 디코딩 실패로 403**이 된다 — SPA 전환 시 반드시 바꿔야 하는 부분.
@@ -281,7 +281,7 @@ SPA는 `code`로만 분기하고 `message`는 표시용.
 
 ### 왜 반드시 single-flight여야 하나
 - 같은 리프레시 토큰으로 두 요청이 동시에 오면 CAS(`TokenService.java:92-96`)로 정확히 하나만 이기고, **진 쪽은 재사용으로 판정되어 family 전체를 폐기**한다. 이긴 쪽이 방금 발급받은 새 리프레시 토큰도 같은 family라(`TokenService.java:107`) 함께 폐기될 수 있다 → 15분 후 사용자가 강제 로그아웃된다.
-- 즉 `docs/troubleshooting.md:19-23`의 레이스 수정은 "탈취 탐지 정확성"을 지킨 것이고, 정상 클라이언트의 동시 refresh는 **클라이언트가 막아야** 한다.
+- 즉 [docs/troubleshooting.md](../troubleshooting.md#리프레시-토큰-동시-재발급-레이스)의 레이스 수정은 "탈취 탐지 정확성"을 지킨 것이고, 정상 클라이언트의 동시 refresh는 **클라이언트가 막아야** 한다.
 - SPA에서는 동시 401이 흔하다(대시보드가 API 여러 개를 병렬 호출 → 모두 401). 멀티탭도 쿠키 jar를 공유하므로 탭 간에도 같은 문제가 있다.
 
 ### 설계
@@ -418,7 +418,7 @@ server {
 서버(MockMvc 슬라이스 + 일부 통합):
 1. **로그인 API**: 200 + 두 쿠키(HttpOnly, `REFRESH_TOKEN` Path=/api/auth), 잘못된 비밀번호 401 `invalid_credentials`, PENDING 403 `account_pending`, WITHDRAWN 403 `account_withdrawn`, OAuth 전용 계정 401 `invalid_credentials`(구분 불가 확인), 빈 필드 400.
 2. **CSRF 실제 경로(SPA 방식)**: `.with(csrf())` 포스트프로세서를 쓰지 말고, `GET /api/me`로 받은 `XSRF-TOKEN` 쿠키 원문을 `X-XSRF-TOKEN` 헤더에 넣은 POST가 통과하는지(평문 비교 경로 검증). 헤더 없음 → 403 `csrf_invalid`. 쿠키 없을 때 `GET`이 `XSRF-TOKEN`(HttpOnly 아님) Set-Cookie를 내리는지.
-3. **CSRF 회귀(확장)**: JWT 인증 상태에서 `GET /api/**` 연속 호출 시 XSRF 쿠키가 회전/삭제되지 않음(`NullAuthenticatedSessionStrategy` 유지 검증).
+3. **CSRF 회귀(확장)**: JWT 인증 상태에서 `GET /api/**` 연속 호출 시 XSRF 쿠키가 재발급/삭제되지 않음(`NullAuthenticatedSessionStrategy` 유지 검증).
 4. **엔트리포인트**: 미인증 `GET /api/me`, `POST /api/records` → 401 JSON, `Location` 없음, `Accept: text/html`이어도 JSON.
 5. **AccessDeniedHandler**: ROLE_USER → `/api/admin/**` 403 `forbidden`; CSRF 실패와 코드가 구분되는지.
 6. **`/api/me`**: DB 닉네임 반환(JWT 클레임과 다른 경우 DB 값 우선).

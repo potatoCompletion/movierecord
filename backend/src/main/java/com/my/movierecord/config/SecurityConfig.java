@@ -140,7 +140,7 @@ public class SecurityConfig {
                         // SessionManagementFilter 가 등록되어, JWT 필터가 인증을 채운 매 요청마다 이 전략이
                         // 실행된다. 폼을 렌더링하지 않는 JSON 응답(예: /api/tmdb/search) 은 새 토큰을 저장하지
                         // 않으므로 브라우저 쿠키만 사라지고, 이어지는 폼 POST 가 403 이 된다.
-                        // 세션이 없어 토큰 고정(fixation) 회전이 의미 없으므로 no-op 전략으로 바꾼다.
+                        // 세션이 없어 세션 고정(fixation) 방어용 토큰 재발급이 의미 없으므로 no-op 전략으로 바꾼다.
                         .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy()))
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))

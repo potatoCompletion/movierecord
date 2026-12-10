@@ -13,7 +13,7 @@
 ## JSON 응답 뒤 폼 POST가 403
 
 - **증상**: 검색 자동완성(JSON API)을 한 번 호출하고 나면 그 뒤 폼 제출이 CSRF 403.
-- **원인**: JWT 필터가 매 요청 인증을 채우자 기본 `CsrfAuthenticationStrategy`가 "인증 시 토큰 회전"을 매 요청 실행. 기존 `XSRF-TOKEN` 쿠키는 삭제되지만 폼을 렌더링하지 않는 JSON 응답은 새 토큰을 내리지 않아 브라우저 쿠키만 사라짐.
+- **원인**: JWT 필터가 매 요청 인증을 채우자 기본 `CsrfAuthenticationStrategy`가 "인증 시 토큰 재발급"을 매 요청 실행. 기존 `XSRF-TOKEN` 쿠키는 삭제되지만 폼을 렌더링하지 않는 JSON 응답은 새 토큰을 내리지 않아 브라우저 쿠키만 사라짐.
 - **해결**: 세션이 없어 토큰 고정 방어가 의미 없으므로 `NullAuthenticatedSessionStrategy`로 교체. `SecurityConfigCsrfCookieTest`로 회귀 방지.
 
 ## 박스오피스 포스터가 엉뚱한 작품으로 매칭
