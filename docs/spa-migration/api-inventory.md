@@ -101,9 +101,9 @@
 |---|---|---|---|
 | GET `/records?page=0&sort=latest&filter=all` | 공개(`filter=mine`은 비로그인이면 `/auth/login`으로 리다이렉트) | `items: List<RecordListItem>`: id, title, watchedDate, thumbnailUrl, rating, emotions[](code, displayName), detail.*(모달용 data-* 속성으로 전부 사용: title, watchedDate, thumbnailUrl, oneLiner, immersion, story, emotion, goodPoints, badPoints, taste, rating, nickname, userId)<br>`page: Page<WatchRecord>` **(엔티티 Page 노출)**: totalPages, number, isFirst, isLast<br>`currentSort: SortOption`(code, label), `sortOptions`, `currentFilter`, `recordCount`(totalElements), `currentUserId`, `isAdmin`(모달의 수정/삭제 버튼 노출 판단) | 페이지 크기는 20으로 고정. sort 값이 잘못되면 조용히 LATEST로 바뀜 |
 | GET `/records/{id}` | 공개 | `item: RecordDetail`(표시 라벨 문자열 사용: immersion, story, emotion은 ", "로 join, taste), `currentUserId`, `isAdmin` | 없으면 `EntityNotFoundException`으로 404 |
-| GET `/records/new?tmdbId&mediaType&title&posterPath` | 인증 | `movieForm: RecordForm`(쿼리로 미리 채움), `immersionOptions`, `storyOptions`, `emotionOptions`(code는 CSS용), `tasteOptions`, `mode=create`, `existingThumbnailUrl` | |
-| POST `/records` (form-urlencoded) | 인증 | `RecordForm` 검증: title(필수, ≤200), watchedDate(필수, ISO), tmdbId/mediaType/posterPath(선택), oneLiner(≤1000), immersion(필수), story(필수), emotions(≥1), goodPoints/badPoints(≤1000), taste(필수), rating(필수, 0.0~5.0) | 검증 실패면 같은 폼을 다시 렌더(BindingResult. 이때 existingThumbnailUrl이 null로 리셋되는 버그 있음). 성공하면 flash `success`를 남기고 `redirect:/records` |
-| GET `/records/{id}/edit` | 인증 | `RecordForm.fromEntity`(**posterPath를 채우지 않음**), `mode=edit`, `movieId`, `existingThumbnailUrl` | 본인도 관리자도 아니면 flash `error`를 남기고 `redirect:/records` |
+| GET `/records/new?tmdbId&mediaType&title&posterPath` | 인증 | `movieForm: RecordForm`(쿼리로 미리 채움. mediaType이 movie·tv가 아니면 tmdbId·mediaType은 채우지 않음), `immersionOptions`, `storyOptions`, `emotionOptions`(code는 CSS용), `tasteOptions`, `mode=create`, `existingThumbnailUrl` | |
+| POST `/records` (form-urlencoded) | 인증 | `RecordForm` 검증: title(필수, ≤200), watchedDate(필수, ISO), tmdbId/mediaType/posterPath(선택. mediaType은 비어 있거나 movie·tv, tmdbId가 있으면 movie·tv 필수 — 오류 필드 `contentSelectionValid`), oneLiner(≤1000), immersion(필수), story(필수), emotions(≥1), goodPoints/badPoints(≤1000), taste(필수), rating(필수, 0.0~5.0) | 검증 실패면 같은 폼을 다시 렌더(BindingResult. 이때 existingThumbnailUrl이 null로 리셋되는 버그 있음). 성공하면 flash `success`를 남기고 `redirect:/records` |
+| GET `/records/{id}/edit` | 인증 | `RecordForm.fromEntity`(**posterPath를 채우지 않음**), `mode=edit`, `movieId`, `existingThumbnailUrl` | 본인도 관리자도 아니면 flash `error`를 남기고 `redirect:/records`. 권한 검사는 `WatchRecordService`(getForEdit·update·delete)가 하고 컨트롤러는 거부 예외를 이 응답으로 바꾼다 |
 | POST `/records/{id}` | 인증 | `RecordForm` | 권한이 없으면 flash error와 리다이렉트. 검증 실패면 폼 재렌더. 성공하면 flash success와 `redirect:/records` |
 | POST `/records/{id}/delete` | 인증 | 모달 폼(CSRF hidden을 직접 넣음) | 권한이 없으면 flash error. 성공하면 flash success와 `redirect:/records` |
 
@@ -309,7 +309,7 @@ BookingLink:                 # 재사용(booking.dto.BookingLink), 직렬화 형
 RecordRequest:                 # RecordForm 대체(JSON). 제약 그대로 이관
   title: string (1..200, required)
   watchedDate: date (required)
-  tmdbId: int64?               # tmdbId 있으면 mediaType 필수(현행은 검증 없음 → 추가 권장)
+  tmdbId: int64?               # tmdbId 있으면 mediaType 필수(현행 RecordForm 도 검증함)
   mediaType: enum [movie, tv]?
   posterPath: string?          # TMDB 원본 경로 "/abc.jpg" — 패턴 검증 권장 ^/[A-Za-z0-9._-]+$
   oneLiner: string? (≤1000)

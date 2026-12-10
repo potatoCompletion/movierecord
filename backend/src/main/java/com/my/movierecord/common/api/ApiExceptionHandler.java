@@ -21,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.authentication.LockedException;
@@ -143,6 +144,17 @@ public class ApiExceptionHandler {
         }
         return problem(HttpStatus.UNAUTHORIZED, ApiErrorCode.INVALID_CREDENTIALS, "아이디 또는 비밀번호가 올바르지 않습니다.",
                 null);
+    }
+
+    /**
+     * 컨트롤러·서비스가 던진 접근 거부(예: 남의 감상 기록 수정) → 403 {@code FORBIDDEN}. 보안 필터 단계의 거부
+     * ({@code ApiAccessDeniedHandler})와 같은 코드·문구다. 이 처리기가 없으면 아래 {@code Exception} 처리기가 골라져 500 이 된다.
+     * 필터 단계의 거부(인가 규칙·CSRF)는 MVC 까지 오지 않으므로 이 처리기와 겹치지 않는다.
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ProblemDetail> handleAccessDenied(AccessDeniedException ex, HttpServletRequest request) {
+        log.warn("403 Forbidden at {}: {}", request.getRequestURI(), ex.getClass().getSimpleName());
+        return problem(HttpStatus.FORBIDDEN, ApiErrorCode.FORBIDDEN, "접근 권한이 없습니다.", null);
     }
 
     @ExceptionHandler(UserAlreadyExistsException.class)

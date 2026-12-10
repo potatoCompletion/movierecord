@@ -10,6 +10,7 @@ import com.my.movierecord.record.dto.RecordForm;
 import com.my.movierecord.record.dto.RecordListItem;
 import com.my.movierecord.record.dto.RecordPageDto;
 import com.my.movierecord.record.dto.SortOption;
+import com.my.movierecord.record.exception.RecordAccessDeniedException;
 import com.my.movierecord.record.service.WatchRecordSaveCommand;
 import com.my.movierecord.record.service.WatchRecordService;
 import com.my.movierecord.support.SecurityTestConfig;
@@ -49,6 +50,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({SecurityConfig.class, SecurityTestConfig.class, TmdbImageUrlProvider.class})
 @ActiveProfiles("test")
 class RecordControllerTest {
+
+    /** {@link WatchRecordFixture#createUser()} 의 id(로그인 사용자). */
+    private static final Long USER_ID = 1L;
 
     @Autowired
     MockMvc mockMvc;
@@ -155,7 +159,7 @@ class RecordControllerTest {
     @Test
     void GET_contents_id_edit_기존값_채워짐() throws Exception {
         WatchRecord record = WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg");
-        given(watchRecordService.get(1L)).willReturn(record);
+        given(watchRecordService.getForEdit(1L, USER_ID)).willReturn(record);
 
         mockMvc.perform(get("/records/1/edit").with(user(mockPrincipal())))
                 .andExpect(status().isOk())
@@ -168,7 +172,7 @@ class RecordControllerTest {
     @Test
     void GET_contents_id_edit_숨은_posterPath_필드에_기존_포스터_경로() throws Exception {
         WatchRecord record = WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg");
-        given(watchRecordService.get(1L)).willReturn(record);
+        given(watchRecordService.getForEdit(1L, USER_ID)).willReturn(record);
 
         mockMvc.perform(get("/records/1/edit").with(user(mockPrincipal())))
                 .andExpect(status().isOk())
@@ -185,7 +189,7 @@ class RecordControllerTest {
     @Test
     void GET_contents_id_edit_썸네일_없으면_url_null() throws Exception {
         WatchRecord record = WatchRecordFixture.createWatchRecordWithId(1L);
-        given(watchRecordService.get(1L)).willReturn(record);
+        given(watchRecordService.getForEdit(1L, USER_ID)).willReturn(record);
 
         mockMvc.perform(get("/records/1/edit").with(user(mockPrincipal())))
                 .andExpect(status().isOk())
@@ -295,7 +299,6 @@ class RecordControllerTest {
 
     @Test
     void POST_contents_id_수정_성공_리다이렉트() throws Exception {
-        given(watchRecordService.get(1L)).willReturn(WatchRecordFixture.createWatchRecordWithId(1L));
 
         mockMvc.perform(post("/records/1")
                 .with(csrf()).with(user(mockPrincipal()))
@@ -308,7 +311,6 @@ class RecordControllerTest {
 
     @Test
     void POST_contents_id_수정_service_호출() throws Exception {
-        given(watchRecordService.get(1L)).willReturn(WatchRecordFixture.createWatchRecordWithId(1L));
 
         mockMvc.perform(post("/records/1")
                 .with(csrf()).with(user(mockPrincipal()))
@@ -316,13 +318,13 @@ class RecordControllerTest {
                 .params(validFormParams()))
                 .andExpect(status().is3xxRedirection());
 
-        then(watchRecordService).should().update(eq(1L), any(WatchRecordSaveCommand.class));
+        then(watchRecordService).should().update(eq(1L), eq(USER_ID), any(WatchRecordSaveCommand.class));
     }
 
     @Test
     void POST_contents_id_수정_검증_실패_existingThumbnailUrl_복원() throws Exception {
         WatchRecord record = WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg");
-        given(watchRecordService.get(1L)).willReturn(record);
+        given(watchRecordService.getForEdit(1L, USER_ID)).willReturn(record);
 
         // 수정 폼은 기존 작품의 posterPath 를 숨은 필드로 함께 보낸다(RecordForm.fromEntity).
         org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
@@ -339,13 +341,13 @@ class RecordControllerTest {
                 .andExpect(view().name("records/form"))
                 .andExpect(model().attribute("existingThumbnailUrl", "https://image.tmdb.org/t/p/w342/abc.jpg"));
 
-        then(watchRecordService).should().get(1L);
+        then(watchRecordService).should().getForEdit(1L, USER_ID);
     }
 
     @Test
     void POST_contents_id_수정_검증_실패_다른_작품을_골랐으면_그_작품_썸네일() throws Exception {
         WatchRecord record = WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg");
-        given(watchRecordService.get(1L)).willReturn(record);
+        given(watchRecordService.getForEdit(1L, USER_ID)).willReturn(record);
 
         org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
         params.set("title", "");
@@ -361,7 +363,7 @@ class RecordControllerTest {
                 .andExpect(view().name("records/form"))
                 .andExpect(model().attribute("existingThumbnailUrl", "https://image.tmdb.org/t/p/w342/other.jpg"));
 
-        then(watchRecordService).should(org.mockito.Mockito.never()).update(any(), any());
+        then(watchRecordService).should(org.mockito.Mockito.never()).update(any(), any(), any());
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -391,7 +393,7 @@ class RecordControllerTest {
 
     @Test
     void POST_contents_id_posterPath_형식이_아니면_폼_오류() throws Exception {
-        given(watchRecordService.get(1L)).willReturn(WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg"));
+        given(watchRecordService.getForEdit(1L, USER_ID)).willReturn(WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg"));
 
         org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
         params.add("tmdbId", "12345");
@@ -408,7 +410,7 @@ class RecordControllerTest {
                 .andExpect(result ->
                         assertThat(result.getModelAndView().getModel().get("existingThumbnailUrl")).isNull());
 
-        then(watchRecordService).should(org.mockito.Mockito.never()).update(any(), any());
+        then(watchRecordService).should(org.mockito.Mockito.never()).update(any(), any(), any());
     }
 
     @Test
@@ -443,6 +445,7 @@ class RecordControllerTest {
     void 저장된_posterPath가_형식이_아니면_상세_수정_화면에서_포스터_없음() throws Exception {
         WatchRecord record = WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg)");
         given(watchRecordService.get(1L)).willReturn(record);
+        given(watchRecordService.getForEdit(1L, USER_ID)).willReturn(record);
 
         mockMvc.perform(get("/records/1").with(user(mockPrincipal())))
                 .andExpect(status().isOk())
@@ -463,7 +466,6 @@ class RecordControllerTest {
 
     @Test
     void POST_contents_id_delete_성공_리다이렉트() throws Exception {
-        given(watchRecordService.get(1L)).willReturn(WatchRecordFixture.createWatchRecordWithId(1L));
 
         mockMvc.perform(post("/records/1/delete")
                 .with(csrf()).with(user(mockPrincipal())))
@@ -480,6 +482,205 @@ class RecordControllerTest {
         mockMvc.perform(post("/records/1/delete")
                 .with(user(mockPrincipal())))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void GET_contents_id_edit_작품_종류가_허용_밖으로_저장된_작품은_연결_없음으로_보인다() throws Exception {
+        WatchRecord record = WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg");
+        org.springframework.test.util.ReflectionTestUtils.setField(record.getContent().getId(), "mediaType", "Movie");
+        given(watchRecordService.getForEdit(1L, USER_ID)).willReturn(record);
+
+        mockMvc.perform(get("/records/1/edit").with(user(mockPrincipal())))
+                .andExpect(status().isOk())
+                .andExpect(result -> {
+                    // 폼에 작품을 옮기지 않으므로 썸네일도 없어야 한다(저장하면 이 연결이 해제된다는 것과 화면이 일치).
+                    RecordForm form = (RecordForm) result.getModelAndView().getModel().get("movieForm");
+                    assertThat(form.getTmdbId()).isNull();
+                    assertThat(form.getPosterPath()).isNull();
+                    assertThat(result.getModelAndView().getModel().get("existingThumbnailUrl")).isNull();
+                    assertThat(result.getResponse().getContentAsString()).doesNotContain("background-image:url(");
+                });
+    }
+
+    // ===== 수정·삭제 권한(서비스가 거부하면 안내 메시지와 함께 목록으로) =====
+
+    @Test
+    void GET_contents_id_edit_권한_없으면_목록으로_리다이렉트() throws Exception {
+        given(watchRecordService.getForEdit(1L, USER_ID)).willThrow(new RecordAccessDeniedException(1L));
+
+        mockMvc.perform(get("/records/1/edit").with(user(mockPrincipal())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/records"))
+                .andExpect(flash().attribute("error", "본인의 감상평만 수정할 수 있습니다."));
+    }
+
+    @Test
+    void POST_contents_id_수정_권한_없으면_목록으로_리다이렉트() throws Exception {
+        given(watchRecordService.update(eq(1L), eq(USER_ID), any(WatchRecordSaveCommand.class)))
+                .willThrow(new RecordAccessDeniedException(1L));
+
+        mockMvc.perform(post("/records/1")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(validFormParams()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/records"))
+                .andExpect(flash().attribute("error", "본인의 감상평만 수정할 수 있습니다."))
+                .andExpect(flash().attributeCount(1));
+    }
+
+    @Test
+    void POST_contents_id_수정_권한_없으면_입력_오류보다_먼저_거부() throws Exception {
+        given(watchRecordService.getForEdit(1L, USER_ID)).willThrow(new RecordAccessDeniedException(1L));
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.set("title", "");
+
+        mockMvc.perform(post("/records/1")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(params))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/records"))
+                .andExpect(flash().attribute("error", "본인의 감상평만 수정할 수 있습니다."));
+
+        then(watchRecordService).should(org.mockito.Mockito.never()).update(any(), any(), any());
+    }
+
+    @Test
+    void POST_contents_id_delete_권한_없으면_목록으로_리다이렉트() throws Exception {
+        org.mockito.BDDMockito.willThrow(new RecordAccessDeniedException(1L))
+                .given(watchRecordService).delete(1L, USER_ID);
+
+        mockMvc.perform(post("/records/1/delete")
+                .with(csrf()).with(user(mockPrincipal())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/records"))
+                .andExpect(flash().attribute("error", "본인의 감상평만 삭제할 수 있습니다."))
+                .andExpect(flash().attributeCount(1));
+    }
+
+    @Test
+    void POST_contents_id_delete_로그인_사용자_id로_서비스_호출() throws Exception {
+        mockMvc.perform(post("/records/1/delete")
+                .with(csrf()).with(user(mockPrincipal())))
+                .andExpect(status().is3xxRedirection());
+
+        then(watchRecordService).should().delete(1L, USER_ID);
+    }
+
+    @Test
+    void POST_contents_id_delete_미인증이면_서비스_호출_없음() throws Exception {
+        mockMvc.perform(post("/records/1/delete").with(csrf()))
+                .andExpect(status().is3xxRedirection());
+
+        then(watchRecordService).shouldHaveNoInteractions();
+    }
+
+    // ===== 작품 종류(mediaType) 검증 =====
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"movie", "tv"})
+    void POST_contents_mediaType_movie_tv는_통과(String mediaType) throws Exception {
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.add("tmdbId", "12345");
+        params.add("mediaType", mediaType);
+
+        mockMvc.perform(post("/records")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(params))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/records"));
+
+        then(watchRecordService).should().create(org.mockito.ArgumentMatchers.argThat(
+                command -> mediaType.equals(command.mediaType()) && Long.valueOf(12345L).equals(command.tmdbId())));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", " ", "Movie", "TV", "MOVIE", " movie", "movie ",
+            "person", "https://example.com", "//example.com", "movie/1", "../tv"})
+    void POST_contents_mediaType_허용되지_않은_값이면_폼_오류(String mediaType) throws Exception {
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.add("tmdbId", "12345");
+        params.add("mediaType", mediaType);
+
+        mockMvc.perform(post("/records")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(params))
+                .andExpect(status().isOk())
+                .andExpect(view().name("records/form"))
+                .andExpect(model().attributeHasFieldErrors("movieForm", "contentSelectionValid"))
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .contains("작품 정보가 올바르지 않습니다."));
+
+        then(watchRecordService).shouldHaveNoInteractions();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"Movie", "person", "https://example.com"})
+    void POST_contents_작품을_고르지_않아도_mediaType이_허용_밖이면_폼_오류(String mediaType) throws Exception {
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.add("tmdbId", "");
+        params.add("mediaType", mediaType);
+
+        mockMvc.perform(post("/records")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(params))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeHasFieldErrors("movieForm", "contentSelectionValid"));
+
+        then(watchRecordService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void POST_contents_id_mediaType_허용되지_않은_값이면_수정하지_않음() throws Exception {
+        given(watchRecordService.getForEdit(1L, USER_ID)).willReturn(WatchRecordFixture.createWatchRecordWithContent(1L, "/abc.jpg"));
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.add("tmdbId", "12345");
+        params.add("mediaType", "https://example.com");
+
+        mockMvc.perform(post("/records/1")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(params))
+                .andExpect(status().isOk())
+                .andExpect(view().name("records/form"))
+                .andExpect(model().attributeHasFieldErrors("movieForm", "contentSelectionValid"));
+
+        then(watchRecordService).should(org.mockito.Mockito.never()).update(any(), any(), any());
+    }
+
+    @Test
+    void GET_contents_new_mediaType이_허용되지_않은_값이면_작품을_채우지_않음() throws Exception {
+        mockMvc.perform(get("/records/new")
+                        .param("tmdbId", "12345")
+                        .param("mediaType", "https://example.com")
+                        .param("title", "영화")
+                        .with(user(mockPrincipal())))
+                .andExpect(status().isOk())
+                .andExpect(result -> {
+                    RecordForm form = (RecordForm) result.getModelAndView().getModel().get("movieForm");
+                    assertThat(form.getTmdbId()).isNull();
+                    assertThat(form.getMediaType()).isNull();
+                    assertThat(form.getTitle()).isEqualTo("영화");
+                    assertThat(result.getResponse().getContentAsString()).doesNotContain("https://example.com");
+                });
+    }
+
+    @Test
+    void GET_contents_new_mediaType이_tv면_작품을_채움() throws Exception {
+        mockMvc.perform(get("/records/new")
+                        .param("tmdbId", "12345")
+                        .param("mediaType", "tv")
+                        .with(user(mockPrincipal())))
+                .andExpect(status().isOk())
+                .andExpect(result -> {
+                    RecordForm form = (RecordForm) result.getModelAndView().getModel().get("movieForm");
+                    assertThat(form.getTmdbId()).isEqualTo(12345L);
+                    assertThat(form.getMediaType()).isEqualTo("tv");
+                });
     }
 
     // ===== 헬퍼 =====

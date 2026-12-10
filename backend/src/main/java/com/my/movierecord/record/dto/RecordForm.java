@@ -1,5 +1,6 @@
 package com.my.movierecord.record.dto;
 
+import com.my.movierecord.movie.domain.ContentMediaTypes;
 import com.my.movierecord.record.domain.WatchRecord;
 import com.my.movierecord.record.enums.Emotion;
 import com.my.movierecord.record.enums.Immersion;
@@ -7,6 +8,7 @@ import com.my.movierecord.record.enums.Story;
 import com.my.movierecord.record.enums.Taste;
 import com.my.movierecord.record.service.WatchRecordSaveCommand;
 import com.my.movierecord.tmdb.image.TmdbImagePath;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -34,6 +36,7 @@ public class RecordForm {
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     private LocalDate watchedDate;
 
+    // 작품을 고르면 둘 다 채워진다. 검사는 isContentSelectionValid() 에서 함께 한다.
     private Long tmdbId;
     private String mediaType;
     // 빈 값은 '포스터 없음'(작품을 고르지 않고 제목만 입력한 경우)이므로 허용한다.
@@ -67,6 +70,19 @@ public class RecordForm {
     @DecimalMax(value = "5.0", message = "별점은 5점 이하여야 합니다.")
     private BigDecimal rating;
 
+    /**
+     * 작품 선택 정보 검사. mediaType 은 비어 있거나 {@link ContentMediaTypes} 의 값(movie, tv)이어야 하고,
+     * 작품을 골랐으면(tmdbId 있음) 반드시 그 값 중 하나여야 한다. 대소문자도 구분한다.
+     */
+    @AssertTrue(message = "작품 정보가 올바르지 않습니다. 작품을 다시 선택해주세요.")
+    public boolean isContentSelectionValid() {
+        boolean mediaTypeEmpty = mediaType == null || mediaType.isEmpty();
+        if (tmdbId == null && mediaTypeEmpty) {
+            return true;
+        }
+        return ContentMediaTypes.isValid(mediaType);
+    }
+
     public static RecordForm fromEntity(WatchRecord wr) {
         RecordForm form = new RecordForm();
         form.title = wr.getTitle();
@@ -79,7 +95,9 @@ public class RecordForm {
         form.badPoints = wr.getBadPoints();
         form.taste = wr.getTaste();
         form.rating = wr.getRating();
-        if (wr.getContent() != null) {
+        // 작품 종류가 허용된 값이 아닌 채로 저장돼 있으면 작품을 옮기지 않는다(수정 저장이 검증에 막히지 않도록).
+        // 그런 연결은 화면에서도 "포스터 없음"으로 보이고, 이 폼을 저장하면 해제된다(WatchRecordService.update).
+        if (wr.getContent() != null && ContentMediaTypes.isValid(wr.getContent().getId().getMediaType())) {
             form.tmdbId = wr.getContent().getId().getTmdbId();
             form.mediaType = wr.getContent().getId().getMediaType();
             // 형식에 맞지 않는 값이 저장돼 있어도 수정 저장이 검증에 막히지 않도록 폼에는 옮기지 않는다.

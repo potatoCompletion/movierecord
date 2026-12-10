@@ -5,6 +5,7 @@ import com.my.movierecord.auth.repository.UserRepository;
 import com.my.movierecord.movie.service.ContentService;
 import com.my.movierecord.record.domain.WatchRecord;
 import com.my.movierecord.record.dto.RecordPageDto;
+import com.my.movierecord.record.exception.RecordAccessDeniedException;
 import com.my.movierecord.record.repository.WatchRecordRepository;
 import com.my.movierecord.support.WatchRecordFixture;
 import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
@@ -26,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
 class WatchRecordServiceTest {
@@ -44,6 +46,11 @@ class WatchRecordServiceTest {
 
     @InjectMocks
     WatchRecordService watchRecordService;
+
+    /** {@link WatchRecordFixture} 의 기록 작성자 id. */
+    private static final Long OWNER_ID = 1L;
+    private static final Long OTHER_ID = 2L;
+    private static final Long ADMIN_ID = 3L;
 
     @Test
     void list_repository_위임() {
@@ -90,30 +97,94 @@ class WatchRecordServiceTest {
     }
 
     @Test
-    void update_성공() {
+    void update_작성자면_성공() {
         WatchRecord record = WatchRecordFixture.createWatchRecordWithId(1L);
         given(watchRecordRepository.findByIdWithFetch(1L)).willReturn(Optional.of(record));
 
-        WatchRecord result = watchRecordService.update(1L, WatchRecordFixture.createCommand());
+        WatchRecord result = watchRecordService.update(1L, OWNER_ID, WatchRecordFixture.createCommand());
 
         assertThat(result.getTitle()).isEqualTo("테스트 영화");
+        then(userRepository).should(never()).findById(any());
     }
 
     @Test
-    void delete_성공() {
+    void update_다른_사용자면_거부하고_바꾸지_않는다() {
+        WatchRecord record = WatchRecordFixture.createWatchRecordWithId(1L);
+        given(watchRecordRepository.findByIdWithFetch(1L)).willReturn(Optional.of(record));
+        given(userRepository.findById(OTHER_ID)).willReturn(Optional.of(user(OTHER_ID, "ROLE_USER")));
+        WatchRecordSaveCommand command = new WatchRecordSaveCommand(
+                "바뀐 제목", null, 1L, "movie", null, null, null, null, null, null, null, null, null, OTHER_ID);
+
+        assertThatThrownBy(() -> watchRecordService.update(1L, OTHER_ID, command))
+                .isInstanceOf(RecordAccessDeniedException.class);
+
+        assertThat(record.getTitle()).isEqualTo("테스트 영화");
+        then(contentService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void update_관리자면_다른_사용자_기록도_수정한다() {
+        WatchRecord record = WatchRecordFixture.createWatchRecordWithId(1L);
+        given(watchRecordRepository.findByIdWithFetch(1L)).willReturn(Optional.of(record));
+        given(userRepository.findById(ADMIN_ID)).willReturn(Optional.of(user(ADMIN_ID, "ROLE_ADMIN")));
+
+        WatchRecord result = watchRecordService.update(1L, ADMIN_ID, WatchRecordFixture.createCommand());
+
+        assertThat(result).isSameAs(record);
+    }
+
+    @Test
+    void update_사용자_없으면_거부() {
         WatchRecord record = WatchRecordFixture.createWatchRecordWithId(1L);
         given(watchRecordRepository.findByIdWithFetch(1L)).willReturn(Optional.of(record));
 
-        watchRecordService.delete(1L);
+        assertThatThrownBy(() -> watchRecordService.update(1L, null, WatchRecordFixture.createCommand()))
+                .isInstanceOf(RecordAccessDeniedException.class);
+    }
+
+    @Test
+    void getForEdit_다른_사용자면_거부() {
+        given(watchRecordRepository.findByIdWithFetch(1L))
+                .willReturn(Optional.of(WatchRecordFixture.createWatchRecordWithId(1L)));
+        given(userRepository.findById(OTHER_ID)).willReturn(Optional.of(user(OTHER_ID, "ROLE_USER")));
+
+        assertThatThrownBy(() -> watchRecordService.getForEdit(1L, OTHER_ID))
+                .isInstanceOf(RecordAccessDeniedException.class);
+    }
+
+    @Test
+    void delete_작성자면_성공() {
+        WatchRecord record = WatchRecordFixture.createWatchRecordWithId(1L);
+        given(watchRecordRepository.findByIdWithFetch(1L)).willReturn(Optional.of(record));
+
+        watchRecordService.delete(1L, OWNER_ID);
 
         then(watchRecordRepository).should().delete(record);
+    }
+
+    @Test
+    void delete_다른_사용자면_거부하고_지우지_않는다() {
+        given(watchRecordRepository.findByIdWithFetch(1L))
+                .willReturn(Optional.of(WatchRecordFixture.createWatchRecordWithId(1L)));
+        given(userRepository.findById(OTHER_ID)).willReturn(Optional.of(user(OTHER_ID, "ROLE_USER")));
+
+        assertThatThrownBy(() -> watchRecordService.delete(1L, OTHER_ID))
+                .isInstanceOf(RecordAccessDeniedException.class);
+
+        then(watchRecordRepository).should(never()).delete(any(WatchRecord.class));
     }
 
     @Test
     void delete_없는_id_예외_전파() {
         given(watchRecordRepository.findByIdWithFetch(99L)).willReturn(Optional.empty());
 
-        assertThatThrownBy(() -> watchRecordService.delete(99L))
+        assertThatThrownBy(() -> watchRecordService.delete(99L, OWNER_ID))
                 .isInstanceOf(EntityNotFoundException.class);
+    }
+
+    private static User user(Long id, String role) {
+        User user = User.builder().username("u" + id).password("password").name("사용자").role(role).build();
+        org.springframework.test.util.ReflectionTestUtils.setField(user, "id", id);
+        return user;
     }
 }

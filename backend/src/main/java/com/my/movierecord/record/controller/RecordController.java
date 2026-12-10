@@ -8,8 +8,10 @@ import com.my.movierecord.record.enums.Emotion;
 import com.my.movierecord.record.enums.Immersion;
 import com.my.movierecord.record.enums.Story;
 import com.my.movierecord.record.enums.Taste;
+import com.my.movierecord.record.exception.RecordAccessDeniedException;
 import com.my.movierecord.record.service.WatchRecordService;
 import com.my.movierecord.common.web.LoginRedirects;
+import com.my.movierecord.movie.domain.ContentMediaTypes;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -37,6 +39,8 @@ import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
 public class RecordController {
 
     private static final int PAGE_SIZE = 20;
+    private static final String EDIT_DENIED = "본인의 감상평만 수정할 수 있습니다.";
+    private static final String DELETE_DENIED = "본인의 감상평만 삭제할 수 있습니다.";
 
     private final WatchRecordService watchRecordService;
     private final UserRepository userRepository;
@@ -118,8 +122,11 @@ public class RecordController {
                           Model model) {
         if (!model.containsAttribute("movieForm")) {
             RecordForm form = new RecordForm();
-            form.setTmdbId(tmdbId);
-            form.setMediaType(mediaType);
+            // 작품 종류가 허용된 값이 아니면 작품을 고르지 않은 것으로 본다(제목만 채운다).
+            if (ContentMediaTypes.isValid(mediaType)) {
+                form.setTmdbId(tmdbId);
+                form.setMediaType(mediaType);
+            }
             form.setTitle(title);
             form.setPosterPath(TmdbImagePath.orNull(posterPath));
             model.addAttribute("movieForm", form);
@@ -154,19 +161,22 @@ public class RecordController {
                            @AuthenticationPrincipal UserDetails userDetails,
                            Model model,
                            RedirectAttributes redirectAttributes) {
-        WatchRecord record = watchRecordService.get(id);
-        User user = currentUser(userDetails);
-        if (!isAuthorized(record, user)) {
-            redirectAttributes.addFlashAttribute("error", "본인의 감상평만 수정할 수 있습니다.");
-            return "redirect:/records";
+        WatchRecord record;
+        try {
+            record = watchRecordService.getForEdit(id, currentUser(userDetails).getId());
+        } catch (RecordAccessDeniedException e) {
+            return deny(redirectAttributes, EDIT_DENIED);
         }
         if (!model.containsAttribute("movieForm")) {
             model.addAttribute("movieForm", RecordForm.fromEntity(record));
         }
+        RecordForm form = (RecordForm) model.getAttribute("movieForm");
         populateFormReferences(model);
         model.addAttribute("mode", "edit");
         model.addAttribute("movieId", id);
-        model.addAttribute("existingThumbnailUrl", thumbnailUrl(record));
+        // 썸네일은 저장된 기록이 아니라 폼 기준으로 만든다. 폼에 옮기지 않은 작품(작품 종류가 허용 밖인 기존 연결)은
+        // 화면에도 "포스터 없음"으로 보여, 저장하면 그 연결이 해제된다는 것과 화면이 어긋나지 않게 한다.
+        model.addAttribute("existingThumbnailUrl", images.poster(form.getPosterPath(), PosterSize.W342));
         return "records/form";
     }
 
@@ -177,13 +187,14 @@ public class RecordController {
                          @AuthenticationPrincipal UserDetails userDetails,
                          Model model,
                          RedirectAttributes redirectAttributes) {
-        WatchRecord record = watchRecordService.get(id);
-        User user = currentUser(userDetails);
-        if (!isAuthorized(record, user)) {
-            redirectAttributes.addFlashAttribute("error", "본인의 감상평만 수정할 수 있습니다.");
-            return "redirect:/records";
-        }
+        Long userId = currentUser(userDetails).getId();
         if (bindingResult.hasErrors()) {
+            // 권한이 없으면 입력 오류보다 먼저 거부한다(종전과 같은 순서).
+            try {
+                watchRecordService.getForEdit(id, userId);
+            } catch (RecordAccessDeniedException e) {
+                return deny(redirectAttributes, EDIT_DENIED);
+            }
             populateFormReferences(model);
             model.addAttribute("mode", "edit");
             model.addAttribute("movieId", id);
@@ -191,7 +202,11 @@ public class RecordController {
             model.addAttribute("existingThumbnailUrl", images.poster(form.getPosterPath(), PosterSize.W342));
             return "records/form";
         }
-        watchRecordService.update(id, form.toCommand(null));
+        try {
+            watchRecordService.update(id, userId, form.toCommand(null));
+        } catch (RecordAccessDeniedException e) {
+            return deny(redirectAttributes, EDIT_DENIED);
+        }
         redirectAttributes.addFlashAttribute("success", "감상평이 수정되었습니다.");
         return "redirect:/records";
     }
@@ -200,13 +215,11 @@ public class RecordController {
     public String delete(@PathVariable Long id,
                          @AuthenticationPrincipal UserDetails userDetails,
                          RedirectAttributes redirectAttributes) {
-        WatchRecord record = watchRecordService.get(id);
-        User user = currentUser(userDetails);
-        if (!isAuthorized(record, user)) {
-            redirectAttributes.addFlashAttribute("error", "본인의 감상평만 삭제할 수 있습니다.");
-            return "redirect:/records";
+        try {
+            watchRecordService.delete(id, currentUser(userDetails).getId());
+        } catch (RecordAccessDeniedException e) {
+            return deny(redirectAttributes, DELETE_DENIED);
         }
-        watchRecordService.delete(id);
         redirectAttributes.addFlashAttribute("success", "감상평이 삭제되었습니다.");
         return "redirect:/records";
     }
@@ -216,9 +229,10 @@ public class RecordController {
                 .orElseThrow(() -> new IllegalStateException("로그인된 사용자를 찾을 수 없습니다."));
     }
 
-    private boolean isAuthorized(WatchRecord record, User user) {
-        return "ROLE_ADMIN".equals(user.getRole())
-                || record.getUser().getId().equals(user.getId());
+    /** 수정·삭제 권한이 없을 때의 응답(종전과 같다): 안내 메시지를 남기고 목록으로 보낸다. */
+    private String deny(RedirectAttributes redirectAttributes, String message) {
+        redirectAttributes.addFlashAttribute("error", message);
+        return "redirect:/records";
     }
 
     private void populateFormReferences(Model model) {
@@ -226,12 +240,5 @@ public class RecordController {
         model.addAttribute("storyOptions", Story.values());
         model.addAttribute("emotionOptions", Emotion.values());
         model.addAttribute("tasteOptions", Taste.values());
-    }
-
-    private String thumbnailUrl(WatchRecord record) {
-        if (record.getContent() == null) {
-            return null;
-        }
-        return images.poster(record.getContent().getPosterPath(), PosterSize.W342);
     }
 }

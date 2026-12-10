@@ -41,6 +41,7 @@
                 <input type="hidden" id="mediaType" th:field="*{mediaType}">
                 <input type="hidden" id="posterPath" th:field="*{posterPath}">
                 <span class="field-error" th:if="${#fields.hasErrors('posterPath')}" th:errors="*{posterPath}"></span>
+                <span class="field-error" th:if="${#fields.hasErrors('contentSelectionValid')}" th:errors="*{contentSelectionValid}"></span>
             </div>
 
             <div class="form-group form-group-date">
