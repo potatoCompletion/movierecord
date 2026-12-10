@@ -35,7 +35,7 @@ api/        openapi.yaml
 | 리프레시 쿠키 Path | `/auth`에서 `/api/auth`로 변경. 기존 로그인 사용자는 배포 후 한 번 다시 로그인, 이전 경로 브리지 없음 (auth-design Q2) | 결정, 인증 1단계에서 구현 |
 | 인증 API 경로 | `GET /api/me`, `GET /api/auth/csrf`, `POST /api/auth/login`, `POST /api/auth/signup`, `POST /api/auth/refresh`, `POST /api/auth/logout`로 통일 | 결정, 인증 1단계에서 구현 |
 | 현재 사용자 (Q4) | `GET /api/me`는 DB를 조회해 최신 닉네임 등을 준다. 닉네임 변경 때 토큰을 다시 발급하지 않는다 | 결정, 인증 1단계에서 구현 |
-| CSRF 부트스트랩 (Q6) | 전용 `GET /api/auth/csrf`(비로그인도 204, `XSRF-TOKEN` 쿠키 발급). CSRF 설정은 `csrf.spa()` | 결정, 인증 1단계에서 구현 |
+| CSRF 부트스트랩 (Q6) | 전용 `GET /api/auth/csrf`(비로그인도 204, CSRF 쿠키 발급. 쿠키 이름은 PR #43 이후 운영 `__Host-XSRF-TOKEN`, 로컬 http `XSRF-TOKEN`). CSRF 설정은 `csrf.spa()` | 결정, 인증 1단계에서 구현 |
 | 인증 오류 본문 | 다른 API와 같은 RFC 9457 `Problem` + `code`. 코드 값은 기존 규칙대로 대문자 snake_case(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_WITHDRAWN`, `VALIDATION_FAILED`, `USERNAME_TAKEN`, `REFRESH_INVALID`, `REFRESH_EXPIRED`, `UNAUTHENTICATED`, `FORBIDDEN`, `CSRF_INVALID`) | 결정, 인증 1단계에서 구현 |
 | refresh grace window (Q1) | 넣지 않음. 동시 재발급은 클라이언트 single-flight로 막는다 | 결정 |
 | `ACCESS_TOKEN` Path (Q5) | `/` 유지. 서버 렌더링 화면이 아직 읽는다 | 결정 |
