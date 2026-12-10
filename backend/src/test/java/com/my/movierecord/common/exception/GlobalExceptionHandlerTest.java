@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.client.ResourceAccessException;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -116,6 +117,50 @@ class GlobalExceptionHandlerTest {
         assertThat(appender.list).singleElement().extracting(ILoggingEvent::getLevel).isEqualTo(Level.WARN);
     }
 
+    /** 경로 변수를 숫자로 바꿀 수 없으면(문자·소수·Long 범위 초과) 그 주소의 자원은 없다: 500 이 아니라 404 화면. */
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "1.5", "99999999999999999999"})
+    void 경로변수_변환_실패는_404_뷰_WARN_로그_스택트레이스_없음(String rawId) throws Exception {
+        ListAppender<ILoggingEvent> appender = attachAppender();
+        try {
+            mockMvc.perform(get("/boom/items/" + rawId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(view().name("error/404"));
+        } finally {
+            detachAppender(appender);
+        }
+
+        assertThat(appender.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getThrowableProxy()).isNull();
+            assertThat(event.getFormattedMessage()).contains("'id'", "Long")
+                    .doesNotContain("NumberFormatException", "Failed to convert");
+        });
+    }
+
+    @Test
+    void 경로변수_변환_실패_REST_요청은_404_JSON() throws Exception {
+        mockMvc.perform(get("/boom/items/abc").accept(APPLICATION_JSON))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_JSON))
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    /** 요청 파라미터는 자원 주소가 아니므로 변환 실패는 404 가 아니라 400 이다. */
+    @Test
+    void 요청파라미터_변환_실패는_400_뷰_WARN_로그() throws Exception {
+        ListAppender<ILoggingEvent> appender = attachAppender();
+        try {
+            mockMvc.perform(get("/boom/items").param("page", "abc"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(view().name("error/500"));
+        } finally {
+            detachAppender(appender);
+        }
+
+        assertThat(appender.list).singleElement().extracting(ILoggingEvent::getLevel).isEqualTo(Level.WARN);
+    }
+
     private static ListAppender<ILoggingEvent> attachAppender() {
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
@@ -189,6 +234,16 @@ class GlobalExceptionHandlerTest {
 
         @PostMapping(value = {"/boom/json-only", "/api/boom/json-only"}, consumes = "application/json")
         String jsonOnly() {
+            return "ok";
+        }
+
+        @GetMapping("/boom/items/{id}")
+        String item(@PathVariable Long id) {
+            return "ok";
+        }
+
+        @GetMapping("/boom/items")
+        String items(@RequestParam(defaultValue = "0") int page) {
             return "ok";
         }
 

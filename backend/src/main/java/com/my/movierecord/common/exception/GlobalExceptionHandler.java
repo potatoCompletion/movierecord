@@ -21,7 +21,9 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import tools.jackson.databind.ObjectMapper;
@@ -125,6 +127,28 @@ public class GlobalExceptionHandler {
     private ModelAndView renderNotFound(HttpServletRequest request, HttpServletResponse response)
             throws IOException {
         return render(request, response, HttpStatus.NOT_FOUND, VIEW_404, "요청한 정보를 찾을 수 없습니다.");
+    }
+
+    /**
+     * 컨트롤러 인자를 선언한 타입으로 바꿀 수 없음(예: {@code Long id} 자리에 숫자가 아닌 값·{@code Long} 범위를 넘는 값).
+     * 경로 변수({@code @PathVariable})면 그 주소의 자원은 있을 수 없으므로 "없는 id"와 같게 404 화면, 요청 파라미터 등 그 밖의
+     * 인자면 400 이다. {@code @ApiController}는 {@code ApiExceptionHandler}(최우선)가 먼저 400 {@code Problem}으로 처리한다.
+     *
+     * <p>사용자 입력이라 ERROR 가 아닌 WARN 으로, 스택트레이스·예외 메시지 없이 요청 URI 와 인자 이름·기대 타입만 남긴다.
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ModelAndView handleTypeMismatch(MethodArgumentTypeMismatchException ex, HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
+        Class<?> requiredType = ex.getRequiredType();
+        String expected = requiredType == null ? "unknown" : requiredType.getSimpleName();
+        if (ex.getParameter().hasParameterAnnotation(PathVariable.class)) {
+            log.warn("404 Not Found at {}: path variable '{}' is not a valid {}", request.getRequestURI(),
+                    ex.getName(), expected);
+            return renderNotFound(request, response);
+        }
+        log.warn("400 Bad Request at {}: parameter '{}' is not a valid {}", request.getRequestURI(), ex.getName(),
+                expected);
+        return render(request, response, HttpStatus.BAD_REQUEST, VIEW_500, "잘못된 요청입니다.");
     }
 
     /** 잘못된 인자/검증 실패 → 400. */
