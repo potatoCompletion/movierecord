@@ -32,7 +32,7 @@ CD는 CI 워크플로 전체의 성공을 조건으로 하므로, 같은 워크�
 
 롤백도 항상 master의 `scripts/deploy.sh`로 실행되므로, 스크립트는 웹 이미지가 필요한지를 자기 버전이 아니라 **배포 커밋의 `docker-compose.yml`**로 판단합니다(주석이 아닌 `image:` 줄에 `ghcr.io/potatocompletion/movierecord-web:`이 있는지). 그래서 웹 이미지 도입 전 커밋(GHCR에 웹 이미지가 없고 compose가 `nginx:stable` + 설정 마운트를 쓰는 커밋)으로도 롤백할 수 있습니다. 이때는 앱 이미지만 받고, nginx는 그 커밋의 compose대로 `nginx:stable`과 그 커밋의 `nginx/default.conf`로 다시 만들어집니다. 웹 이미지로 바꾼 뒤에는 `nginx:stable`을 쓰는 컨테이너가 없어 이미지 정리(prune)가 서버의 `nginx:stable`을 지울 수 있습니다. 그 경우 롤백할 때 Docker Hub에서 **그 시점의** `nginx:stable`을 다시 받으므로, 예전에 쓰던 nginx와 버전이 다를 수 있습니다(배포 전 검증도 그 이미지로 합니다). `/person/*`도 그 커밋처럼 Spring이 그립니다. 웹 이미지 도입 뒤 커밋인데 웹 이미지가 없으면(빌드 실패 등) 서버를 건드리기 전에 멈춥니다.
 
-롤백 전에 열어 둔 SPA 탭은 롤백 뒤에도 새 번들로 동작합니다. 인증 쪽은 서로 호환되게 두었습니다: SPA 는 CSRF 쿠키 두 이름(`__Host-XSRF-TOKEN`, `XSRF-TOKEN`)을 모두 읽고 CSRF 실패 때 다른 이름의 값으로 한 번 다시 보내며(쿠키 이름 전환 두 단계, [auth.md](auth.md) 3장), 예전 서버는 액세스 토큰의 `sid` 클레임을 무시합니다. 그래도 상태 변경 요청이 계속 실패하면 새로고침으로 롤백한 번들을 받습니다.
+롤백 전에 열어 둔 SPA 탭은 롤백 뒤에도 새 번들로 동작합니다. 인증 쪽은 서로 호환되게 두었습니다: SPA 는 CSRF 쿠키 두 이름(`__Host-XSRF-TOKEN`, `XSRF-TOKEN`)을 모두 읽고 CSRF 실패 때 다른 이름의 값으로 한 번 다시 보내며(쿠키 이름 전환 두 단계, [auth.md](auth.md) 3장. 2단계 이전 커밋으로 롤백하면 그 서버는 `__Host-XSRF-TOKEN`을 지우지 않으므로, 그 쿠키가 브라우저를 닫아 사라질 때까지 SPA 의 상태 변경 요청은 매번 한 번 403 뒤 다시 보내 성공합니다), 예전 서버는 액세스 토큰의 `sid` 클레임을 무시합니다. 그래도 상태 변경 요청이 계속 실패하면 새로고침으로 롤백한 번들을 받습니다.
 
 롤백한 뒤 서버에서 `IMAGE_TAG` 없이 `docker compose pull`을 실행하면 GHCR의 `:latest`(master 최신)를 받아 롤백이 풀립니다. `docker compose up -d`만 실행하는 것은 안전합니다. 배포 스크립트가 배포와 nginx 확인이 성공한 뒤 로컬 앱·웹 `:latest`를 배포한 이미지로 맞춰 두기 때문입니다. 배포가 중간에 실패하면 로컬 `:latest`는 직전에 성공한 배포의 이미지를 가리킨 채로 남습니다.
 

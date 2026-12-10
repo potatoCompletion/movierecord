@@ -7,6 +7,7 @@ import com.my.movierecord.auth.security.CookieOAuth2AuthorizationRequestReposito
 import com.my.movierecord.auth.security.CookieUtil;
 import com.my.movierecord.auth.security.JwtAuthenticationFilter;
 import com.my.movierecord.auth.security.JwtProvider;
+import com.my.movierecord.auth.security.LegacyCsrfCookieRemovalFilter;
 import com.my.movierecord.auth.security.RestAuthenticationEntryPoint;
 import com.my.movierecord.auth.service.CustomOAuth2UserService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +26,8 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfFilter;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import tools.jackson.databind.ObjectMapper;
@@ -34,7 +37,8 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p>세션을 생성하지 않고({@link SessionCreationPolicy#STATELESS}), {@link JwtAuthenticationFilter}가
  * 매 요청 {@code ACCESS_TOKEN} 쿠키를 검증해 인증을 재구성한다. CSRF 는 {@code csrf.spa()}로 세션 비의존
- * {@link CookieCsrfTokenRepository}({@code XSRF-TOKEN} 쿠키)를 쓴다. SPA 는 쿠키 값을 그대로 {@code X-XSRF-TOKEN} 헤더로,
+ * {@link CookieCsrfTokenRepository}를 쓴다. 쿠키 이름은 Secure 쿠키를 쓰는 환경(운영)이 {@code __Host-XSRF-TOKEN}, 로컬 http 가
+ * {@code XSRF-TOKEN}이다({@link #csrfTokenRepository(boolean)}). SPA 는 쿠키 값을 그대로 {@code X-XSRF-TOKEN} 헤더로,
  * 서버 렌더링 폼은 지금처럼 {@code _csrf} 숨은 필드(XOR 마스킹 값)로 보낸다. 두 방식 모두 통과한다.
  *
  * <p>{@code /api/**}의 미인증·접근 거부·CSRF 실패는 {@code Problem} JSON(401/403)이고, 서버 렌더링 경로는 지금처럼
@@ -51,6 +55,9 @@ import tools.jackson.databind.ObjectMapper;
 @EnableWebSecurity
 @EnableConfigurationProperties(OAuth2RedirectProperties.class)
 public class SecurityConfig {
+
+    /** Secure 쿠키를 쓰는 환경(운영)의 CSRF 쿠키 이름. 로컬 http 는 {@code CookieCsrfTokenRepository} 기본값 {@code XSRF-TOKEN}. */
+    private static final String HOST_CSRF_COOKIE_NAME = "__Host-XSRF-TOKEN";
 
     /** JSON API 경로. 미인증·접근 거부 응답 형식을 나누는 기준이다. */
     private static final RequestMatcher API_REQUESTS = PathPatternRequestMatcher.withDefaults().matcher("/api/**");
@@ -90,7 +97,8 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            AuthorizationRequestRepository<OAuth2AuthorizationRequest> authorizationRequestRepository)
+            AuthorizationRequestRepository<OAuth2AuthorizationRequest> authorizationRequestRepository,
+            @Value("${app.cookie.secure:false}") boolean cookieSecure)
             throws Exception {
         RestAuthenticationEntryPoint entryPoint = new RestAuthenticationEntryPoint(objectMapper, API_REQUESTS);
         ApiAccessDeniedHandler accessDeniedHandler = new ApiAccessDeniedHandler(objectMapper, API_REQUESTS);
@@ -135,6 +143,8 @@ public class SecurityConfig {
                         // = CookieCsrfTokenRepository.withHttpOnlyFalse() + SPA 용 요청 핸들러. 핸들러는 헤더 값은 원문 그대로,
                         // 폼 파라미터(_csrf)는 XOR 마스킹 값으로 비교하고, 토큰을 매 요청 불러와 쿠키가 없으면 새로 설정한다.
                         .spa()
+                        // spa() 가 정한 저장소를 바꾼다(spa() 뒤에 불러야 한다). 쿠키 이름 말고는 spa() 의 저장소와 같다.
+                        .csrfTokenRepository(csrfTokenRepository(cookieSecure))
                         // 기본 CsrfAuthenticationStrategy 는 "인증 시" 기존 XSRF-TOKEN 쿠키를 삭제하고
                         // 새 토큰은 지연 생성으로 남긴다. 그런데 sessionCreationPolicy 를 지정하면
                         // SessionManagementFilter 가 등록되어, JWT 필터가 인증을 채운 매 요청마다 이 전략이
@@ -157,6 +167,12 @@ public class SecurityConfig {
                 .addFilterBefore(new JwtAuthenticationFilter(jwtProvider, cookieUtil),
                         UsernamePasswordAuthenticationFilter.class);
 
+        if (cookieSecure) {
+            // 쿠키 이름 전환 2단계: 브라우저에 남은 예전 XSRF-TOKEN 쿠키를 지운다(값은 쓰지 않는다). 로컬 http 는 그 이름이
+            // 지금 쓰는 쿠키이므로 등록하지 않는다.
+            http.addFilterBefore(new LegacyCsrfCookieRemovalFilter(), CsrfFilter.class);
+        }
+
         if (clientRegistrationRepository != null) {
             // loginPage 를 지정해야 Spring 이 기본 로그인 페이지를 만들지 않는다. 경로는 SPA 로그인 화면이다.
             http.oauth2Login(oauth2 -> {
@@ -176,5 +192,24 @@ public class SecurityConfig {
         }
 
         return http.build();
+    }
+
+    /**
+     * CSRF 토큰 저장소. Secure 쿠키를 쓰는 환경이면 쿠키를 {@code __Host-XSRF-TOKEN}(Secure, {@code Path=/}, Domain 없음,
+     * HttpOnly 아님)으로 둔다. 접두사가 붙은 쿠키는 브라우저가 이 속성일 때만 받으므로, 다른 서브도메인이나 http 응답이 같은
+     * 이름의 쿠키를 심을 수 없다. 이 저장소는 예전 이름({@code XSRF-TOKEN}) 쿠키를 읽지 않으므로 그 값으로 보낸 요청은
+     * 403 이고, 쿠키가 없을 때처럼 서버가 새로 만든 토큰을 저장한다.
+     *
+     * <p>로컬 http 는 Safari 가 Secure 쿠키를 받지 않으므로 기존 {@code XSRF-TOKEN}({@code csrf.spa()}의 저장소와 같음)이다.
+     */
+    static CsrfTokenRepository csrfTokenRepository(boolean cookieSecure) {
+        CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        if (cookieSecure) {
+            repository.setCookieName(HOST_CSRF_COOKIE_NAME);
+            repository.setCookiePath("/");
+            // request.isSecure() 는 프록시 뒤에서 false 일 수 있다. 접두사 쿠키는 Secure 가 빠지면 브라우저가 버리므로 고정한다.
+            repository.setCookieCustomizer(cookie -> cookie.secure(true));
+        }
+        return repository;
     }
 }

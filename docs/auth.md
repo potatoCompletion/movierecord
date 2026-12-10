@@ -126,7 +126,7 @@ STATELESS로 바꿔도 Spring Security의 기본 구성 요소 몇 가지가 여
 | 세션 사용 지점 | 교체 |
 |---------------|------|
 | OAuth2 인가 요청(state, nonce) 저장소 | `CookieOAuth2AuthorizationRequestRepository` — JSON → Base64URL + HMAC-SHA256 서명 쿠키, 10분 만료 |
-| CSRF 토큰 저장소 | `CookieCsrfTokenRepository` (`csrf.spa()`) |
+| CSRF 토큰 저장소 | `CookieCsrfTokenRepository` (`csrf.spa()`, 운영은 쿠키 이름만 `__Host-XSRF-TOKEN`) |
 | 리다이렉트 flash 속성 | `CookieFlashMapManager` |
 
 CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기본 `CsrfAuthenticationStrategy`가 `XSRF-TOKEN` 쿠키를 삭제해, JSON 응답 뒤의 폼 POST가 403이 되는 회귀가 있었습니다. 세션이 없어 토큰 고정(fixation) 방어가 의미 없으므로 `NullAuthenticatedSessionStrategy`로 교체했고, `SecurityConfigCsrfCookieTest`로 재발을 막고 있습니다. 두 문제의 진단 과정은 [트러블슈팅](troubleshooting.md)에 있습니다.
@@ -137,7 +137,7 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 
 | 엔드포인트 | 성공 | 실패 `code` |
 |-----------|------|-------------|
-| `GET /api/auth/csrf` | 204, 쿠키가 없으면 `XSRF-TOKEN` 설정 | — |
+| `GET /api/auth/csrf` | 204, 쿠키가 없으면 CSRF 쿠키(운영 `__Host-XSRF-TOKEN`, 로컬 `XSRF-TOKEN`) 설정 | — |
 | `POST /api/auth/login` | 200 현재 사용자 + 토큰 쿠키 | 400 `VALIDATION_FAILED`, 401 `INVALID_CREDENTIALS`, 403 `ACCOUNT_PENDING`·`ACCOUNT_WITHDRAWN`, 415, 429 `RATE_LIMITED`, 500(인증 처리 중 서버 장애) |
 | `POST /api/auth/signup` | 201 `{username, status: PENDING}` | 400 `VALIDATION_FAILED`(필드별 `errors`), 409 `USERNAME_TAKEN`, 415, 429 `RATE_LIMITED` |
 | `POST /api/auth/refresh` | 204 + 새 토큰 쿠키 | 401 `REFRESH_INVALID`·`REFRESH_EXPIRED`(죽은 `REFRESH_TOKEN` 쿠키도 지움), 429 `RATE_LIMITED` |
@@ -155,24 +155,33 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 
 **CSRF**
 
-`csrf.spa()`(Spring Security 7)를 씁니다. 저장소는 이전과 같은 `CookieCsrfTokenRepository.withHttpOnlyFalse()`(`XSRF-TOKEN` 쿠키)이고, 요청 핸들러가 두 방식을 모두 받습니다.
+`csrf.spa()`(Spring Security 7)를 씁니다. 저장소는 `CookieCsrfTokenRepository.withHttpOnlyFalse()`이고 쿠키 이름만 환경에 따라 다릅니다(`SecurityConfig.csrfTokenRepository`, 아래 쿠키 이름 전환). 요청 핸들러는 `spa()` 그대로이고 두 방식을 모두 받습니다.
 
-- SPA: CSRF 쿠키 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣습니다(평문 비교). `__Host-XSRF-TOKEN`이 있으면 그것을, 없으면 `XSRF-TOKEN`을 읽습니다(아래 쿠키 이름 전환 1단계).
+- SPA: CSRF 쿠키 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣습니다(평문 비교). `__Host-XSRF-TOKEN`이 있으면 그것을, 없으면 `XSRF-TOKEN`을 읽습니다(운영은 앞의 것, 로컬 http 는 뒤의 것).
 - 서버 렌더링 폼: Thymeleaf가 그리는 `_csrf` 숨은 필드(XOR 마스킹 값)를 보냅니다.
 
 토큰은 매 요청 불러오고, 쿠키가 없으면 그 응답에 새로 설정합니다. SPA는 시작할 때 `GET /api/auth/csrf`로 쿠키를 확보합니다. 로그인 CSRF를 막기 위해 로그인·회원가입·토큰 재발급·로그아웃 API도 CSRF 검사 대상입니다. `NullAuthenticatedSessionStrategy`는 그대로 둡니다(인증된 요청마다 토큰이 바뀌지 않게).
 
-**CSRF 쿠키 이름 전환(두 단계)**
+**CSRF 쿠키 이름 전환(두 단계, 완료)**
 
-Secure 쿠키를 쓰는 환경(운영)의 CSRF 쿠키 이름을 `__Host-XSRF-TOKEN`(Secure, `Path=/`, Domain 없음, HttpOnly 아님)으로 바꿉니다. 접두사가 붙은 쿠키는 브라우저가 이 속성일 때만 받습니다. 배포 시점에 열려 있던 예전 번들 탭이 깨지지 않도록 두 단계로 나눕니다.
+Secure 쿠키를 쓰는 환경(운영)의 CSRF 쿠키 이름을 `__Host-XSRF-TOKEN`(Secure, `Path=/`, Domain 없음, HttpOnly 아님)으로 바꿨습니다. 접두사가 붙은 쿠키는 브라우저가 이 속성일 때만 받으므로, 같은 site 의 다른 서브도메인이나 http 응답이 같은 이름의 쿠키를 심을 수 없습니다. 배포 시점에 열려 있던 예전 번들 탭이 깨지지 않도록 두 단계로 나눴습니다.
 
 | 단계 | 서버 | SPA |
 |------|------|-----|
-| 1단계(지금) | 그대로 `XSRF-TOKEN` | `__Host-XSRF-TOKEN`을 먼저, 없으면 `XSRF-TOKEN`을 읽음 |
-| 2단계(다음 릴리스) | 운영은 `__Host-XSRF-TOKEN`으로 발급. 예전 `XSRF-TOKEN` 쿠키는 지우기만 하고 값은 쓰지 않음(항상 서버가 새로 만든 값을 저장) | 그대로. 403 `CSRF_INVALID`면 토큰을 다시 받아 한 번 다시 보냄(기존 동작) |
+| 1단계 | 그대로 `XSRF-TOKEN` | `__Host-XSRF-TOKEN`을 먼저, 없으면 `XSRF-TOKEN`을 읽음 |
+| 2단계(지금) | 운영은 `__Host-XSRF-TOKEN`으로 발급. 예전 `XSRF-TOKEN` 쿠키는 지우기만 하고 값은 쓰지 않음(항상 서버가 새로 만든 값을 저장) | 그대로. 403 `CSRF_INVALID`면 토큰을 다시 받아 한 번 다시 보냄(기존 동작) |
 
-- 로컬 http(`app.cookie.secure=false`, 테스트 포함)는 2단계에서도 `XSRF-TOKEN`입니다. Chrome·Firefox 는 `http://localhost`의 Secure 쿠키를 받지만 Safari 는 받지 않습니다.
-- 2단계 배포 직후에는 배포 전에 열어 둔 서버 렌더링 화면의 폼 제출이 한 번 403 이 될 수 있습니다(새로고침하면 됩니다). SPA 는 위 재시도로 회복합니다.
+| 환경 | 쿠키 |
+|------|------|
+| Secure 쿠키를 쓰는 환경(`app.cookie.secure=true`, 운영) | `__Host-XSRF-TOKEN` (Secure, `Path=/`, Domain 없음, HttpOnly 아님) |
+| 로컬 http(`app.cookie.secure=false`, 테스트 포함) | `XSRF-TOKEN` (`Path=/`, HttpOnly 아님), `csrf.spa()`의 저장소 그대로 |
+
+- 운영 저장소는 Secure 를 고정합니다. 프록시 뒤에서 `request.isSecure()`가 false 여도 접두사 쿠키가 버려지지 않게 하려는 것입니다.
+- 운영 저장소는 예전 이름 쿠키를 읽지 않습니다. 예전 쿠키만 가진 요청은 쿠키가 없는 요청과 같아서, 서버가 새 토큰을 만들어 `__Host-XSRF-TOKEN`으로 설정하고 상태 변경 요청이면 403 입니다.
+- 예전 `XSRF-TOKEN` 쿠키가 실려 오면 `LegacyCsrfCookieRemovalFilter`(CSRF 필터 앞, 운영에서만 등록)가 같은 응답에서 `Path=/`, `Max-Age=0`으로 지웁니다. 403 응답에서도 지웁니다. 로컬 http 에서는 그 이름이 지금 쓰는 쿠키이므로 등록하지 않습니다.
+- 로컬 http 를 나누는 이유: Chrome·Firefox 는 `http://localhost`의 Secure 쿠키를 받지만 Safari 는 받지 않습니다.
+- 2단계 배포 직후 영향: 배포 뒤 첫 응답(어떤 요청이든)이 예전 쿠키를 지우고 새 쿠키를 주므로, SPA 는 보통 첫 상태 변경 요청 전에 이미 새 쿠키를 갖습니다. 배포 전 응답의 토큰으로 곧바로 보낸 상태 변경 요청은 한 번 403 `CSRF_INVALID`이고, SPA 는 위 재시도로 회복합니다(로그인 상태는 그대로). 배포 전에 열어 둔 서버 렌더링 화면의 폼 제출은 한 번 403 이 될 수 있습니다(새로고침하면 됩니다).
+- `SecurityConfigHostCsrfCookieTest`가 운영 설정의 쿠키 이름·속성, 예전 쿠키 삭제, 예전 값 거절, 새 이름 통과를 확인합니다.
 
 **오류 응답 경계**
 
