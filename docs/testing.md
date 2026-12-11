@@ -2,7 +2,7 @@
 
 > [← README](../README.md)
 
-테스트 클래스 107개, 테스트 907개(2026-12-11 기준. 세는 방법: `./gradlew test`가 만드는 결과 파일 `build/test-results/test/TEST-*.xml` 하나를 한 클래스로(중첩 테스트 클래스 1개 포함), 그 안의 테스트 케이스를 하나로 센다. 매개변수 테스트는 경우마다 센다. Docker 가 없는 로컬에서는 이 중 22개가 건너뛰어진다). `backend/`에서 `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 예외로 `RefreshTokenMySqlRevokeTest` 등 MySQL 테스트는 Testcontainers 로 운영과 같은 MySQL(`mysql:8.4`)을, `MovieDetailRedisContainerTest`·`HomeCacheRedisContainerTest`는 운영 compose 와 같은 Redis(`redis:8.6.3-alpine`)를 띄워 돌고, Docker 가 없으면 건너뜁니다. CI 에서는 `DockerAvailableInCiTest`가 Docker 를 쓸 수 있는지 확인해 이 테스트가 조용히 건너뛰어지지 않게 합니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다.
+테스트 클래스 107개, 테스트 911개(2026-12-11, Docker 가 있는 CI 기준. 세는 방법: `./gradlew test`가 만드는 결과 파일 `build/test-results/test/TEST-*.xml` 하나를 한 클래스로(중첩 테스트 클래스 1개 포함), 그 안의 테스트 케이스를 하나로 센다. 매개변수 테스트는 경우마다 센다. Docker 가 없는 로컬에서는 Testcontainers 테스트가 건너뛰어지고, 건너뛴 매개변수 테스트는 경우마다 세지지 않아 907개 중 22개 건너뜀으로 보인다). `backend/`에서 `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 예외로 `RefreshTokenMySqlRevokeTest` 등 MySQL 테스트는 Testcontainers 로 운영과 같은 MySQL(`mysql:8.4`)을, `MovieDetailRedisContainerTest`·`HomeCacheRedisContainerTest`는 운영 compose 와 같은 Redis(`redis:8.6.3-alpine`)를 띄워 돌고, Docker 가 없으면 건너뜁니다. CI 에서는 `DockerAvailableInCiTest`가 Docker 를 쓸 수 있는지 확인해 이 테스트가 조용히 건너뛰어지지 않게 합니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다.
 
 ## 계층별 구성
 
