@@ -1,6 +1,12 @@
 # SPA 전환 설계
 
-Thymeleaf 서버 렌더링 화면을 React SPA로 옮기기 위한 설계 문서 모음입니다. 아직 구현 전이며, 각 문서의 `파일:줄` 표기는 작성 시점 master 기준입니다. 직접 검증하지 못한 항목은 문서 안에 "확인 필요"로 표시했습니다.
+Thymeleaf 서버 렌더링 화면을 React SPA로 옮기기 위한 설계 문서 모음입니다. 화면 단위(Strangler)로 옮기는 중이며, 각 문서의 `파일:줄` 표기는 작성 시점 master 기준입니다. 직접 검증하지 못한 항목은 문서 안에 "확인 필요"로 표시했습니다.
+
+현재 상태(전환 순서는 [api-inventory.md 4장](api-inventory.md#4-권장-전환-순서)):
+
+- 끝남: 기반(spec-first `api/openapi.yaml`과 코드 생성, RFC 9457 `Problem` 오류, CSRF·silent refresh 래퍼), 인증 화면(`/auth/login`, `/auth/signup`), 인물 상세(`/person/{id}`)
+- 1단계 나머지(검색 `/search`, 영화·TV 상세 `/movie/{id}`, `/tv/{id}`): API(`GET /api/search`, `GET /api/search/titles`, `GET /api/movies/{id}`, `GET /api/movies/{id}/booking-links`, `GET /api/tv/{id}`)를 먼저 넣고, 화면과 nginx 전환은 뒤따르는 변경에서 합니다
+- 남음: 홈 → 기록 → 마이페이지 → 관리자 → 정리(Thymeleaf·`/api/tmdb/*` 제거)
 
 ## 문서
 
@@ -42,20 +48,26 @@ api/        openapi.yaml
 | `AUTH_HINT` 쿠키 (Q8) | 넣지 않음 | 결정 |
 | OAuth2 리다이렉트 대상 | 설정(`app.auth.oauth2-redirect.*`)의 고정 경로. 실패는 SPA 로그인 화면의 안내 쿼리(취소·실패는 `?oauthError`), 성공은 `/records`. `/auth/callback` 없음 | 인증 1·2단계에서 구현 |
 | 코드 생성·린트 도구 | openapi-generator(`spring`, `interfaceOnly`), orval, Redocly CLI | 제안. 시험 생성 후 확정 |
+| 전환 순서 | api-inventory 4장 순서: 검색·상세 → 홈 → 기록 → 마이페이지 → 관리자 → 정리 (2026-12-09) | 결정 |
+| 날짜·일시 직렬화 | 날짜 `yyyy-MM-dd`, 일시 ISO 8601 오프셋 포함(예 `2026-12-09T21:30:00+09:00`), 연월 `yyyy-MM` (2026-12-09) | 결정. 일시·연월은 해당 화면 단계에서 적용 |
+| 헤더 자동완성 장애 처리 | TMDB 장애 시 200 빈 목록(부가 영역). 검색 결과 화면(`GET /api/search`, SSR `/search`)은 503 유지 (2026-12-09) | 결정. SSR 자동완성(`/api/tmdb/search/unified`)에 적용 |
+| 예매 링크 제목 | `GET /api/movies/{id}/booking-links`는 TMDB ID 만 받는다. 서버가 영화 상세(캐시 `movieDetail.v1`, 1시간)에서 제목을 다시 읽고, 제목 조회 실패도 `[]` (api-inventory 2.3 방안 (a), 2026-12-09) | 결정, 구현 |
+| 기록 폼 제목 검색 공개 여부 | `GET /api/search/titles`는 지금(`/api/tmdb/search`)처럼 로그인 필요. 쓰는 화면이 로그인 전용 기록 작성뿐이고, 비로그인 검색은 공개 `GET /api/search`가 맡는다. 나중에 여는 것은 호환되지만 닫는 것은 호환되지 않는다 | 결정, 구현 |
+| 홈 API | 섹션 6개를 각각 엔드포인트로 두고 각각 장애 시 빈 목록으로 degrade (2026-12-09) | 결정, 홈 단계에서 구현 |
+| 홈 TOP 평점 | 3건 유지. "TOP 5" 주석을 고친다 (2026-12-09) | 결정, 홈 단계에서 구현 |
+| 기록 평점 단위 | 0.5 단위를 서버에서 강제(어긋나면 400) (2026-12-09) | 결정, 기록 단계에서 구현 |
+| 관리자 API 경로 | `/api/admin/users`. 화면 URL 은 `/admin/members` 유지 (2026-12-09) | 결정, 관리자 단계에서 구현 |
 
 ## 열린 질문
 
 인증([auth-design.md](auth-design.md) 10장). Q1·Q2·Q4·Q5·Q6·Q8은 위 결정 표로 옮겼습니다.
 
-- Q3 로그인 실패 응답 정책은 별도로 수정할 예정이라 이 설계 범위에서 뺍니다
+- Q3 로그인 실패 응답 정책은 별도 작업이라 이 설계 범위에서 뺍니다. 2026-12-09 에 방향을 정했습니다: 15분 동안 5회 실패하면 계정을 잠그고 15분 뒤 자동으로 풀며, 잠긴 동안의 응답은 일반 실패와 같은 401 `INVALID_CREDENTIALS`, 실패 감사 로그는 앱 로그에 남깁니다. 잠금 상태 저장소는 아직 정하지 않았습니다(MySQL 선호)
 - Q7 로컬 OAuth2 개발을 Vite 프록시(5173)로 할지, 8080 직접 접속으로 할지
 - Q9 nginx 레이트리밋 수치. 1단계는 `/api/auth/refresh`에 30r/m(burst 10)을 두고 로그인·회원가입 API는 기존 `auth_post` 존(5r/m)에 묶었습니다. 운영 지표를 보고 조정합니다. OAuth2 시작·콜백 전용 존은 아직 없습니다
 - 인증 2단계(로그인 화면 SPA 전환)는 적용했습니다: 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면 제거, nginx 가 `GET /auth/login`·`/auth/signup`만 SPA 로 서빙, SPA 의 CSRF 래퍼와 silent refresh single-flight, 헤더 로그인 상태. OAuth2 실패 리다이렉트는 SPA 로그인 화면의 안내 쿼리(`/auth/login?disabled|withdrawn|oauthError`)이고, `/auth/callback`은 만들지 않았습니다(성공 리다이렉트 응답에 토큰 쿠키가 이미 실려 서버 렌더링 화면 `/records`로 바로 갑니다). 자세한 동작은 [auth.md 4장](../auth.md#4-spa-로그인회원가입-화면)
 
-API([api-inventory.md](api-inventory.md) 5장):
-
-- booking-links에서 제목을 얻는 방식, 헤더 자동완성의 장애 처리(503 또는 빈 결과), home 섹션 분리 여부, 일시 직렬화(`LocalDateTime`, `OffsetDateTime`, `YearMonth`), rating 0.5 단위 강제 여부
-- 두 문서의 표기를 스펙 작성 때 하나로 맞춰야 합니다: 관리자 경로(`/api/admin/users`, `/api/admin/members`). 현재 사용자·refresh 경로와 오류 본문·코드 대소문자는 위 결정 표대로 맞췄습니다(설계 문서 본문은 작성 당시 표기 그대로입니다)
+API([api-inventory.md](api-inventory.md) 5장): booking-links 제목, 헤더 자동완성 장애 처리, home 섹션 분리, 일시 직렬화, rating 0.5 단위, 관리자 경로는 2026-12-09 에 정해 위 결정 표로 옮겼습니다. 현재 사용자·refresh 경로와 오류 본문·코드 대소문자도 결정 표대로 맞췄습니다(설계 문서 본문은 작성 당시 표기 그대로입니다).
 
 그 밖의 "확인 필요":
 

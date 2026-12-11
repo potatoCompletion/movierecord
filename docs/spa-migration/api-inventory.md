@@ -274,7 +274,7 @@ BookingLink:                 # 재사용(booking.dto.BookingLink), 직렬화 형
 - C3 구현 시 주의할 점: `linksFor(tmdbId, title, originalTitle)`에는 제목이 필요하다. 방안은 (a) 서버가 `getMovieDetail`을 다시 호출하는 것과 (b) 클라이언트가 `?title=&originalTitle=`을 넘기는 것이다.
   - (a)는 `TmdbClient.getMovieDetail`에 `@Cacheable`이 없어 TMDB를 한 번 더 호출하게 된다. 또 핵심 경로 메서드라 예외가 전파되므로 C3에서 잡아 `[]`로 바꿔야 한다.
   - (b)는 클라이언트 입력이 네이버 검색 URL과 제목 매칭에만 쓰이므로 위험이 낮다. 그래도 길이 제한과 검증(≤200자)을 둬야 하고, 남용 시 영화관 목록 캐시 미스를 유발하지는 않는다(목록은 단일 키 캐시).
-  - **권장은 (a) + 영화 상세 캐시 추가.** 결정 필요.
+  - **권장은 (a) + 영화 상세 캐시 추가.** → (a)로 결정·구현(2026-12-09, [README](README.md) 결정 표). 캐시는 `movieDetail.v1`(1시간, 성공 응답만), 제목 조회 실패도 `[]`.
 - C3에 `Cache-Control: private, max-age=300` 정도를 권장한다. 빈 목록은 짧게 하거나 no-store로 둔다(서버도 빈 목록을 캐시하지 않는 정책과 맞춤).
 - TV에는 예매 링크가 없다(현행 유지).
 - `records`는 현재 전체를 돌려준다(페이지네이션 없음). 기록이 늘어날 것에 대비해 `GET /api/contents/{mediaType}/{tmdbId}/records?page` 분리를 추후 과제로 둔다(이번 집계에는 포함하지 않음).
@@ -291,7 +291,8 @@ BookingLink:                 # 재사용(booking.dto.BookingLink), 직렬화 형
 | S1 | GET `/api/search` | 공개 | `q`(필수, 1~100자, trim) | `SearchResultItem[]`(= `TmdbSearchItem`: id, title, posterPath, posterUrl, mediaType: enum[movie,tv,person], releaseDate?) | 200(q가 비면 `[]` 또는 400 중 결정. 현행은 빈 목록); 503(통합 검색은 핵심 콘텐츠) |
 | S2 | GET `/api/search/titles` | 공개로 바꿀지 결정(현행 `/api/tmdb/search`는 인증 필요) | `q` | `TmdbSearchItem[]`(movie와 tv만) | 200(장애 시 `[]`, fallback) |
 
-- 헤더 자동완성: 현행은 S1과 같은 unified(장애 시 503)를 쓴다. resilience.md의 분류(자동완성은 부가 영역)대로라면 S2처럼 fallback이 있는 경로를 쓰거나 `?mode=suggest`로 degrade하도록 맞춰야 한다. → 결정 필요.
+- 헤더 자동완성: 현행은 S1과 같은 unified(장애 시 503)를 쓴다. resilience.md의 분류(자동완성은 부가 영역)대로라면 S2처럼 fallback이 있는 경로를 쓰거나 `?mode=suggest`로 degrade하도록 맞춰야 한다. → 자동완성은 장애 시 200 빈 목록, S1은 503 유지로 결정(2026-12-09). 서버 렌더링 헤더의 `/api/tmdb/search/unified`는 fallback 있는 `TmdbClient.searchMultiSuggest`로 바꿨다. SPA 헤더 자동완성 API 는 SPA 헤더에 드롭다운을 옮길 때 정한다.
+- S1 `q`: 없으면 400 `INVALID_PARAMETER`, 100자 초과 400, 공백만이면 `[]`(현행 화면과 같음). S2 는 로그인 필요를 유지했다(결정 표 참고).
 - 페이지네이션: TMDB 첫 페이지(최대 20건)만 쓰는 현행을 유지한다. 필요하면 `page` 파라미터를 추가한다.
 - 전환 기간에는 `/api/tmdb/search`와 `/api/tmdb/search/unified`를 `deprecated: true`로 남기고 이후 제거한다.
 
@@ -502,11 +503,11 @@ AdminUser:                    # User 엔티티 노출 대체 — password, provi
 1. REFRESH_TOKEN 쿠키 Path: `/auth` 유지(refresh와 logout은 `/api` 밖에 둠)와 `/api/auth` 이전(전원 재로그인) 중 선택.
 2. refresh single-flight와 다중 탭 조율. 서버 측 재사용 탐지 유예 창 도입 여부.
 3. CSRF SPA 핸들러 설정. Boot 4 / Security 7에서 `csrf.spa()` 등 API 확인 필요.
-4. C3 booking-links에서 제목을 얻는 방식: 서버 재조회 + 영화 상세 캐시 추가와 클라이언트 전달 중 선택.
-5. 헤더 자동완성이 core(503)와 degrade 중 어느 쪽을 쓸지. `/api/tmdb/search`를 공개할지.
-6. home 섹션 분리(6개)와 단일 집계 중 선택. TOP 평점 3건과 5건 중 선택.
-7. 일시 직렬화(`LocalDateTime`과 `OffsetDateTime`). `YearMonth` 직렬화 형태(Jackson 3, 확인 필요).
+4. ~~C3 booking-links에서 제목을 얻는 방식~~ → 서버 재조회 + 영화 상세 캐시(2026-12-09 결정, 구현).
+5. ~~헤더 자동완성이 core(503)와 degrade 중 어느 쪽을 쓸지. `/api/tmdb/search`를 공개할지~~ → 자동완성은 200 빈 목록으로 degrade, `/search`(S1)는 503 유지(2026-12-09 결정). 제목 검색(S2 `/api/search/titles`)은 로그인 필요 유지.
+6. ~~home 섹션 분리(6개)와 단일 집계 중 선택. TOP 평점 3건과 5건 중 선택~~ → 섹션 6개를 각각 엔드포인트로, 각각 빈 목록 degrade. TOP 평점 3건 유지(2026-12-09 결정, 홈 단계에서 구현).
+7. ~~일시 직렬화(`LocalDateTime`과 `OffsetDateTime`). `YearMonth` 직렬화 형태~~ → 날짜 `yyyy-MM-dd`, 일시 ISO 8601 오프셋 포함(`+09:00`), 연월 `yyyy-MM`(2026-12-09 결정).
 8. 미처리 예외(`HttpMessageNotReadable`, `MethodArgumentTypeMismatch`, `MissingServletRequestParameter`)가 지금 500인지 테스트로 확인하고 400으로 매핑.
 9. 기존 버그로 함께 정리할 것: admin `errorMessage` flash가 표시되지 않음, `UserService.findById`가 500을 냄, approve와 restore에 상태 검사가 없음, 기록 생성 검증 실패 시 썸네일이 리셋됨, 수정 폼에 posterPath가 빠짐, HomeController가 `Clock`을 쓰지 않음.
-10. rating 단위(0.5 단위 강제 여부)와 `tmdbId`/`mediaType` 동반 필수 검증 추가 여부.
+10. rating 단위: 0.5 단위 서버 강제(400)로 결정(2026-12-09, 기록 단계에서 구현). `tmdbId`/`mediaType` 동반 필수 검증은 현행 `RecordForm`이 이미 한다.
 11. OMDb `Source` 실제 값 목록(enum으로 할지 string으로 할지)은 확인 필요.

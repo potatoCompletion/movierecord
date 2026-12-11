@@ -102,6 +102,15 @@ class ExternalClientResilienceTest {
         assertThat(tmdbClient.getKoreanReleaseDate(1L, LocalDate.now())).isNull();
     }
 
+    /** 헤더 자동완성(/api/tmdb/search/unified)과 기록 폼 제목 검색은 부가 영역, 검색 결과 화면은 핵심 콘텐츠다. */
+    @Test
+    void TMDB_검색은_자동완성_제목검색만_빈결과로_degrade하고_검색결과는_예외를_전파() {
+        assertThat(tmdbClient.searchMultiSuggest("인셉션")).isEmpty();
+        assertThat(tmdbClient.searchMulti("인셉션")).isEmpty();
+        assertThatThrownBy(() -> tmdbClient.searchMultiUnified("인셉션"))
+                .isInstanceOf(RuntimeException.class);
+    }
+
     @Test
     void 핵심_TMDB_상세호출은_실패시_예외를_전파() {
         assertThatThrownBy(() -> tmdbClient.getMovieDetail(1L))

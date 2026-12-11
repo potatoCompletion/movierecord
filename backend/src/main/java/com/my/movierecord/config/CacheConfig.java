@@ -2,8 +2,10 @@ package com.my.movierecord.config;
 
 import com.my.movierecord.api.generated.model.PersonDetail;
 import com.my.movierecord.booking.dto.CinemaMovie;
+import com.my.movierecord.content.service.MovieDetailService;
 import com.my.movierecord.person.service.PersonDetailService;
 import com.my.movierecord.tmdb.dto.NowPlayingItem;
+import com.my.movierecord.tmdb.dto.TmdbMovieDetail;
 import com.my.movierecord.tmdb.dto.UpcomingItem;
 import java.time.Duration;
 import java.util.List;
@@ -45,7 +47,7 @@ public class CacheConfig implements CachingConfigurer {
      * 캐시 저장소 장애를 캐시 미스로 바꿔 원래 호출로 진행하는 캐시. Redis 가 죽어도 API 가 함께 죽지 않게 한다.
      * 목록에 없는 캐시는 지금처럼 예외가 그대로 전파된다.
      */
-    static final Set<String> FAIL_OPEN_CACHES = Set.of(PersonDetailService.CACHE);
+    static final Set<String> FAIL_OPEN_CACHES = Set.of(PersonDetailService.CACHE, MovieDetailService.CACHE);
 
     @Override
     public CacheErrorHandler errorHandler() {
@@ -83,6 +85,11 @@ public class CacheConfig implements CachingConfigurer {
         RedisCacheConfiguration personDetailConfig = typed(config.entryTtl(personDetailTtl), objectMapper,
                 objectMapper.getTypeFactory().constructType(PersonDetail.class));
 
+        // 영화 상세(/api/movies/{id}와 예매 링크가 같이 읽는 TMDB 상세): 서비스 코드가 필드를 읽으므로 타입을 고정한다.
+        // 키는 v4:movieDetail.v1::{id} 다. TTL 근거는 MovieDetailService.TTL 참고.
+        RedisCacheConfiguration movieDetailConfig = typed(config.entryTtl(MovieDetailService.TTL), objectMapper,
+                objectMapper.getTypeFactory().constructType(TmdbMovieDetail.class));
+
         // fail-open 캐시는 Redis 오류 뒤 잠시 Redis 를 건너뛴다(조회·저장에서 타임아웃을 두 번 기다리지 않게).
         RedisCacheWriter cacheWriter = new FailOpenRedisCacheWriter(
                 RedisCacheWriter.nonLockingRedisCacheWriter(connectionFactory), FAIL_OPEN_CACHES, failOpenCooldown);
@@ -95,6 +102,7 @@ public class CacheConfig implements CachingConfigurer {
                 .withCacheConfiguration("lotteBookableMovies", cinemaMoviesConfig)
                 .withCacheConfiguration("megaboxBookableMovies", cinemaMoviesConfig)
                 .withCacheConfiguration(PersonDetailService.CACHE, personDetailConfig)
+                .withCacheConfiguration(MovieDetailService.CACHE, movieDetailConfig)
                 .build();
     }
 

@@ -27,6 +27,7 @@ import org.springframework.security.authentication.InternalAuthenticationService
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.ResourceAccessException;
@@ -87,8 +88,9 @@ public class ApiExceptionHandler {
         return problem(HttpStatus.BAD_GATEWAY, ApiErrorCode.EXTERNAL_ERROR, DETAIL_EXTERNAL_ERROR, null);
     }
 
+    /** 경로·쿼리 값 형식 오류, 범위·길이 제약 위반, 필수 쿼리 파라미터 누락(예: {@code GET /api/search}에 {@code q} 없음). */
     @ExceptionHandler({MethodArgumentTypeMismatchException.class, HandlerMethodValidationException.class,
-            ConstraintViolationException.class})
+            ConstraintViolationException.class, MissingServletRequestParameterException.class})
     public ResponseEntity<ProblemDetail> handleInvalidParameter(Exception ex, HttpServletRequest request) {
         log.warn("400 Bad Request at {}: {}", request.getRequestURI(), ex.toString());
         return problem(HttpStatus.BAD_REQUEST, ApiErrorCode.INVALID_PARAMETER, "요청 값이 올바르지 않습니다.", null);

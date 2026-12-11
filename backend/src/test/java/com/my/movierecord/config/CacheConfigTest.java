@@ -2,6 +2,8 @@ package com.my.movierecord.config;
 
 import com.my.movierecord.booking.dto.CinemaMovie;
 import com.my.movierecord.tmdb.dto.NowPlayingItem;
+import com.my.movierecord.tmdb.dto.TmdbGenreItem;
+import com.my.movierecord.tmdb.dto.TmdbMovieDetail;
 import com.my.movierecord.tmdb.dto.UpcomingItem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,7 +49,7 @@ class CacheConfigTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"dailyBoxOffice", "nowPlaying", "upcomingMovies", "todaySpotlight",
-            "lotteBookableMovies", "megaboxBookableMovies", "personDetail.v1"})
+            "lotteBookableMovies", "megaboxBookableMovies", "personDetail.v1", "movieDetail.v1"})
     void 개별_설정된_캐시는_버전_접두사가_붙은_키를_쓴다(String cacheName) {
         Map<String, RedisCacheConfiguration> configs = cacheManager.getCacheConfigurations();
 
@@ -108,6 +110,22 @@ class CacheConfigTest {
 
         assertThat((List<?>) restored).singleElement().isInstanceOf(CinemaMovie.class).isEqualTo(original.get(0));
         assertThat(config.getTtlFunction().getTimeToLive(cacheName, original)).isEqualTo(java.time.Duration.ofHours(6));
+    }
+
+    @Test
+    void 영화_상세는_TmdbMovieDetail_인스턴스로_복원되고_TTL은_1시간이다() {
+        // ContentDetailApiService 가 값의 필드(title, imdbId 등)를 읽는다. Map 으로 복원되면 영화 상세·예매 링크가 깨진다.
+        RedisCacheConfiguration config = cacheManager.getCacheConfigurations().get("movieDetail.v1");
+        SerializationPair<Object> values = config.getValueSerializationPair();
+        TmdbMovieDetail original = new TmdbMovieDetail(27205L, "인셉션", "Inception", "태그", "줄거리", "/p.jpg",
+                "/b.jpg", "https://img/p.jpg", "https://img/b.jpg", "2010-07-15", 148,
+                List.of(new TmdbGenreItem(28L, "액션")), 8.4, 37000, "en", List.of("US"), "tt1375666");
+
+        Object restored = values.read(values.write(original));
+
+        assertThat(restored).isInstanceOf(TmdbMovieDetail.class).isEqualTo(original);
+        assertThat(config.getTtlFunction().getTimeToLive("movieDetail.v1", original))
+                .isEqualTo(java.time.Duration.ofHours(1));
     }
 
     @Test
