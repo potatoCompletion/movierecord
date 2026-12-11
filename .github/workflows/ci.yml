@@ -213,7 +213,8 @@ jobs:
           load: true
           tags: movierecord-web:ci
           cache-from: type=gha,scope=ci-web
-          cache-to: ${{ github.ref == 'refs/heads/master' && 'type=gha,mode=max,scope=ci-web' || '' }}
+          # 검증용 임시 변경: 이 PR 에서도 캐시를 써서 다음 실행의 적중을 확인한다. 확인 뒤 되돌린다.
+          cache-to: type=gha,mode=max,scope=ci-web
 
       # 운영 설정(nginx/default.conf + snippets)으로 띄워 /person/*·/movie/*·/tv/*·/search·/auth/login·/auth/signup SPA 응답과 보안 헤더,
       # /spa-assets/ 캐시, 나머지 경로(POST /auth/logout 포함)의 Spring 프록시, 인증 API 레이트리밋을 curl 로 확인한다.
