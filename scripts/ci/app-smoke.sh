@@ -89,6 +89,8 @@ started=$SECONDS
     || fail "mysql/redis did not become healthy within ${wait_timeout}s"
 db_ready=false
 for _ in $(seq 1 60); do
+    # 변수는 mysql 컨테이너 안의 sh 가 그 컨테이너의 환경 변수로 펼친다.
+    # shellcheck disable=SC2016
     if "${compose[@]}" exec -T mysql sh -c \
         'MYSQL_PWD="$MYSQL_PASSWORD" mysqladmin ping -h 127.0.0.1 -u"$MYSQL_USER" --silent' > /dev/null 2>&1; then
         db_ready=true
@@ -112,7 +114,8 @@ health="$(docker inspect -f '{{.State.Health.Status}}' "$app_id")"
 image_user="$(docker inspect -f '{{.Config.User}}' "$app_id")"
 echo "image user: $image_user"
 
-# docker exec 의 기본 사용자가 아니라 실제 앱 프로세스(PID 1)의 실효 UID/GID 를 본다.
+# docker exec 의 기본 사용자가 아니라 실제 앱 프로세스(PID 1)의 실효 UID/GID 를 본다. $3 은 awk 필드다.
+# shellcheck disable=SC2016
 read -r pid1_uid pid1_gid < <("${compose[@]}" exec -T app \
     awk '/^Uid:/ { u = $3 } /^Gid:/ { g = $3 } END { print u, g }' /proc/1/status)
 echo "PID 1 effective uid=$pid1_uid gid=$pid1_gid"
