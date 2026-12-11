@@ -31,14 +31,17 @@ public class ContentApiController implements ContentApi {
         return ResponseEntity.ok(contentDetailApiService.getMovie(movieId));
     }
 
-    /** 빈 목록은 대개 일시 장애의 결과일 수 있어 브라우저에 남기지 않는다(서버도 빈 목록은 캐시하지 않는다). */
+    /**
+     * 영화관 목록을 모두 받아 만든 링크만 브라우저에 잠시 남긴다. 빈 목록(일시 장애의 결과일 수 있음)과 체인 목록 일부가 시간 초과·오류여서
+     * 덜 정확한 링크는 {@code no-store}다(서버도 빈 체인 목록은 캐시하지 않는다).
+     */
     @Override
     public ResponseEntity<List<BookingLink>> getMovieBookingLinks(Long movieId) {
-        List<BookingLink> links = contentDetailApiService.bookingLinks(movieId);
-        CacheControl cacheControl = links.isEmpty()
-                ? CacheControl.noStore()
-                : CacheControl.maxAge(BOOKING_LINKS_MAX_AGE).cachePrivate();
-        return ResponseEntity.ok().cacheControl(cacheControl).body(links);
+        ContentDetailApiService.BookingLinks result = contentDetailApiService.bookingLinks(movieId);
+        CacheControl cacheControl = result.complete() && !result.links().isEmpty()
+                ? CacheControl.maxAge(BOOKING_LINKS_MAX_AGE).cachePrivate()
+                : CacheControl.noStore();
+        return ResponseEntity.ok().cacheControl(cacheControl).body(result.links());
     }
 
     @Override

@@ -273,12 +273,8 @@ class ContentApiContractTest {
     @Test
     void 예매_링크_200_제목은_서버가_영화_상세에서_읽는다() throws Exception {
         given(tmdbClient.getMovieDetail(27205L)).willReturn(movie(27205L));
-        given(bookingLinkService.linksFor(27205L, "인셉션", "Inception")).willReturn(List.of(
-                new BookingLink("CGV", "https://cgv.co.kr/cnm/movieBook/movie", BookingLink.Kind.MAIN),
-                new BookingLink("롯데시네마", "https://www.lottecinema.co.kr/NLCHS/Ticketing?link_movieCd=1",
-                        BookingLink.Kind.DIRECT),
-                new BookingLink("메가박스", "https://www.megabox.co.kr/booking", BookingLink.Kind.MAIN),
-                new BookingLink("기타 영화관", "https://search.naver.com/search.naver?query=x", BookingLink.Kind.SEARCH)));
+        given(bookingLinkService.lookup(27205L, "인셉션", "Inception"))
+                .willReturn(new BookingLinkService.Lookup(fourLinks(), true));
 
         mockMvc.perform(get("/api/movies/27205/booking-links"))
                 .andExpect(status().isOk())
@@ -292,13 +288,36 @@ class ContentApiContractTest {
                 .andExpect(jsonPath("$[0].hint").doesNotExist())
                 .andExpect(jsonPath("$[0].direct").doesNotExist());
 
-        verify(bookingLinkService).linksFor(27205L, "인셉션", "Inception");
+        verify(bookingLinkService).lookup(27205L, "인셉션", "Inception");
+    }
+
+    /** 체인 목록 일부가 시간 초과·오류였다면 링크가 덜 정확할 수 있어 브라우저에 남기지 않는다. */
+    @Test
+    void 영화관_목록_일부_실패면_200_링크는_주되_no_store() throws Exception {
+        given(tmdbClient.getMovieDetail(27205L)).willReturn(movie(27205L));
+        given(bookingLinkService.lookup(27205L, "인셉션", "Inception"))
+                .willReturn(new BookingLinkService.Lookup(fourLinks(), false));
+
+        mockMvc.perform(get("/api/movies/27205/booking-links"))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$", hasSize(4)));
+    }
+
+    private static List<BookingLink> fourLinks() {
+        return List.of(
+                new BookingLink("CGV", "https://cgv.co.kr/cnm/movieBook/movie", BookingLink.Kind.MAIN),
+                new BookingLink("롯데시네마", "https://www.lottecinema.co.kr/NLCHS/Ticketing?link_movieCd=1",
+                        BookingLink.Kind.DIRECT),
+                new BookingLink("메가박스", "https://www.megabox.co.kr/booking", BookingLink.Kind.MAIN),
+                new BookingLink("기타 영화관", "https://search.naver.com/search.naver?query=x", BookingLink.Kind.SEARCH));
     }
 
     @Test
     void 예매_불가면_200_빈_목록_no_store() throws Exception {
         given(tmdbClient.getMovieDetail(27205L)).willReturn(movie(27205L));
-        given(bookingLinkService.linksFor(any(), any(), any())).willReturn(List.of());
+        given(bookingLinkService.lookup(any(), any(), any())).willReturn(new BookingLinkService.Lookup(List.of(), true));
 
         mockMvc.perform(get("/api/movies/27205/booking-links"))
                 .andExpect(status().isOk())
@@ -330,11 +349,12 @@ class ContentApiContractTest {
     @Test
     void 예매_링크_생성_실패는_200_빈_목록() throws Exception {
         given(tmdbClient.getMovieDetail(27205L)).willReturn(movie(27205L));
-        given(bookingLinkService.linksFor(any(), any(), any())).willThrow(new IllegalStateException("redis down"));
+        given(bookingLinkService.lookup(any(), any(), any())).willThrow(new IllegalStateException("redis down"));
 
         mockMvc.perform(get("/api/movies/27205/booking-links"))
                 .andExpect(status().isOk())
                 .andExpect(openApi().isValid(SPEC))
+                .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$", hasSize(0)));
     }
 
