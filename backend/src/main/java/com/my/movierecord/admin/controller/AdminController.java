@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.security.Principal;
+import java.util.Optional;
 
 @Controller
 @RequestMapping("/admin")
@@ -32,8 +33,13 @@ public class AdminController {
 
     @PostMapping("/members/{id}/withdraw")
     public String withdrawUser(@PathVariable Long id, Principal principal, RedirectAttributes redirectAttributes) {
-        User target = userService.findById(id);
-        if (target.getUsername().equals(principal.getName())) {
+        Optional<User> found = userService.findById(id);
+        if (found.isEmpty()) {
+            // 없는 id(주소를 직접 고친 경우 등). approve·restore 처럼 목록으로 돌아가되, 처리되지 않았다는 것을 알린다.
+            redirectAttributes.addFlashAttribute("error", "대상 회원을 찾을 수 없습니다.");
+            return "redirect:/admin/members";
+        }
+        if (found.get().getUsername().equals(principal.getName())) {
             redirectAttributes.addFlashAttribute("error", "본인 계정은 탈퇴 처리할 수 없습니다.");
             return "redirect:/admin/members";
         }

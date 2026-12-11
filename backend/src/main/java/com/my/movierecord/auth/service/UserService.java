@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 
 @Service
@@ -148,10 +149,10 @@ public class UserService implements UserDetailsService {
         return userRepository.findAllForAdmin(UserStatus.WITHDRAWN);
     }
 
+    /** 관리자 화면처럼 요청 경로의 id 로 찾는 곳에서 쓴다. 없는 id 는 사용자 입력이므로 예외 대신 빈 값으로 돌려준다. */
     @Transactional(readOnly = true)
-    public User findById(Long id) {
-        return userRepository.findById(id)
-                .orElseThrow(() -> new IllegalStateException("사용자를 찾을 수 없습니다. id=" + id));
+    public Optional<User> findById(Long id) {
+        return userRepository.findById(id);
     }
 
     @Transactional

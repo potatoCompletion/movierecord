@@ -11,6 +11,7 @@ import com.my.movierecord.config.SecurityConfig;
 import com.my.movierecord.support.SecurityTestConfig;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -59,7 +60,7 @@ class AdminControllerTest {
 
     @Test
     void 본인_탈퇴_시도는_레이아웃이_읽는_error_키로_flash() throws Exception {
-        given(userService.findById(1L)).willReturn(User.builder().username("admin").build());
+        given(userService.findById(1L)).willReturn(Optional.of(User.builder().username("admin").build()));
 
         mockMvc.perform(post("/admin/members/1/withdraw")
                         .with(csrf())
@@ -76,7 +77,7 @@ class AdminControllerTest {
 
     @Test
     void 본인_탈퇴_시도_후_리다이렉트된_회원_목록에_오류_메시지가_표시된다() throws Exception {
-        given(userService.findById(1L)).willReturn(User.builder().username("admin").build());
+        given(userService.findById(1L)).willReturn(Optional.of(User.builder().username("admin").build()));
         given(userService.findAllUsers()).willReturn(List.of());
         given(userService.findWithdrawnUsers()).willReturn(List.of());
 
