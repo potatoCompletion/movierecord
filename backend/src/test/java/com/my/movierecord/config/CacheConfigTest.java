@@ -270,7 +270,9 @@ class CacheConfigTest {
 
     @Test
     void fail_open_캐시의_비동기_저장이_실패하면_로그를_남기고_cooldown_동안_조회도_Redis_에_가지_않는다() {
-        LettuceStub redis = new LettuceStub(Mono.error(new RedisSystemException("OOM", null)));
+        // 실제 리액티브 경로처럼 Redis 의 오류는 감싸진 예외의 원인에 있다.
+        LettuceStub redis = new LettuceStub(Mono.error(new RedisSystemException("Error in execution",
+                new IllegalStateException("OOM command not allowed when used memory > 'maxmemory'."))));
         Logger logger = (Logger) LoggerFactory.getLogger(FailOpenRedisCacheWriter.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();

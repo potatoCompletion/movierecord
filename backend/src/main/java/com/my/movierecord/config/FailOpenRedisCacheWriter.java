@@ -3,13 +3,13 @@ package com.my.movierecord.config;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.data.redis.cache.CacheStatistics;
 import org.springframework.data.redis.cache.CacheStatisticsCollector;
 import org.springframework.data.redis.cache.RedisCacheWriter;
@@ -262,17 +262,16 @@ public class FailOpenRedisCacheWriter implements RedisCacheWriter {
     }
 
     /**
-     * 로그에는 예외 종류와 메시지만 남긴다(장애 동안 반복되므로 스택은 생략한다). 비동기 저장 실패는 다른 곳에서 로그가 남지 않으므로
-     * 원인을 여기 적는다.
+     * 로그에는 가장 안쪽 원인의 종류와 메시지만 남긴다(장애 동안 반복되므로 스택은 생략한다). 비동기 저장 실패는 다른 곳에서 로그가
+     * 남지 않으므로 원인을 여기 적는다. 리액티브 경로의 예외는 {@code RedisSystemException: Error in execution} 처럼 감싸져 있어,
+     * 바깥 예외만 적으면 Redis 가 무엇을 거부했는지(예: {@code OOM}) 알 수 없다.
      */
     private void tripIfFailOpen(String name, Throwable error) {
         if (failOpenCaches.contains(name)) {
             state.bypassUntil.set(nanoClock.getAsLong() + cooldownNanos);
             state.tripped.set(true);
-            Throwable cause = error instanceof CompletionException && error.getCause() != null
-                    ? error.getCause() : error;
             log.warn("Redis cache {} failed; bypassing fail-open caches for {} ms: {}", name,
-                    cooldownNanos / 1_000_000, cause.toString());
+                    cooldownNanos / 1_000_000, NestedExceptionUtils.getMostSpecificCause(error).toString());
         }
     }
 

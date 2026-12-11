@@ -107,7 +107,7 @@ OMDb가 응답하지 않을 때 한 번의 `getRatings` 최악 대기는 연결 
 | 조회(동기) | 명령 타임아웃 `spring.data.redis.timeout=1s`까지. 실패 뒤 5초(`app.cache.fail-open.cooldown`) 동안의 요청은 기다리지 않음 | `FailOpenCacheErrorHandler`가 경고 로그 후 캐시 미스로 바꿈 |
 | 저장(비동기, Lettuce) | 기다리지 않음 | `FailOpenRedisCacheWriter`가 저장 결과를 받아 경고 로그를 남기고 5초 동안 건너뜀 |
 
-로그 문구는 `Cache <캐시> failed on get, bypassing cache: <예외>`(조회)와 `Redis cache <캐시> failed; bypassing fail-open caches for 5000 ms: <예외>`(조회·저장 공통, 건너뛰기 시작)이고, Redis가 돌아오면 `Redis cache <캐시> reachable again; fail-open caches use Redis`가 남습니다.
+로그 문구는 `Cache <캐시> failed on get, bypassing cache: <예외>`(조회)와 `Redis cache <캐시> failed; bypassing fail-open caches for 5000 ms: <가장 안쪽 원인 예외>`(조회·저장 공통, 건너뛰기 시작. 예: 쓰기 거부면 `RedisCommandExecutionException: OOM …`, 멈춤이면 `RedisCommandTimeoutException`)이고, Redis가 돌아오면 `Redis cache <캐시> reachable again; fail-open caches use Redis`가 남습니다.
 
 ## 전송 타임아웃 설정
 
