@@ -31,10 +31,12 @@ public class KobisService {
     private final ObjectMapper objectMapper;
     private final TmdbImageUrlProvider images;
 
-    @Cacheable(value = "dailyBoxOffice", key = "T(java.time.LocalDate).now().minusDays(1).toString()")
-    public List<BoxOfficeItemDto> getDailyBoxOffice() {
-        LocalDate targetDt = LocalDate.now().minusDays(1);
-
+    /**
+     * {@code targetDt} 날짜의 일별 박스오피스. 홈은 Asia/Seoul 기준 어제를 넘긴다. 키는 날짜 문자열(yyyy-MM-dd)이다.
+     * 기준일을 호출하는 쪽이 정해 넘기므로, 화면에 보이는 기준일과 실제로 읽은 날짜가 자정 전후에도 어긋나지 않는다.
+     */
+    @Cacheable(value = "dailyBoxOffice", key = "#targetDt.toString()")
+    public List<BoxOfficeItemDto> getDailyBoxOffice(LocalDate targetDt) {
         return fetchDailyBoxOffice(targetDt);
     }
 

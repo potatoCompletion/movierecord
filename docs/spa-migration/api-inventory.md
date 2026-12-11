@@ -215,6 +215,16 @@ CurrentUser:
 
 전부 공개이고 GET이며 페이지네이션이 없다. 외부 의존 섹션은 **장애 시 200 + 빈 배열**(현행 fallback 유지). 503을 쓰지 않는다.
 
+> 구현(홈 단계, 2026-12-11): 6개 모두 `api/openapi.yaml`의 `home` 태그로 구현했다. 응답 모델 이름은 `HomeSpotlight`, `HomeBoxOffice`(+`HomeBoxOfficeItem`), `HomeNowPlayingMovie`, `HomeUpcomingMovie`, `HomeTopRating`, `HomeRecentRecord`다. 아래 표는 작성 당시 제안이고, 구현과 달라진 점은 다음과 같다.
+> - degrade 범위: 외부 API 뿐 아니라 캐시(Redis)·DB 오류도 그 섹션만 200 빈 목록이다(H5·H6 포함). 박스오피스는 `baseDate`와 빈 `items`.
+> - H1: `mediaType`(항상 `movie`)을 넣고 `posterPath`·`backdropPath`는 뺐다. `rtScore`·`tmdbRating`은 스포트라이트 선정 시점 값(OMDb 를 새로 부르지 않음, README 결정 표).
+> - H2: `movieNm`→`title`, `audiAcc`→`audienceAccumulated`. `tmdbId`·`mediaType`은 둘 다 있을 때만 준다.
+> - H3·H4: `posterPath` 제거. H4 는 `releaseDateText` 대신 `releaseDate`(date)·`ddays`·`reRelease`.
+> - H4 의 "확인 필요"(`LocalDate.now()`): 운영 compose 가 앱 컨테이너에 `TZ: Asia/Seoul`을 두어 지금은 어긋나지 않지만, 설정 하나에 기대지 않도록 홈 API 와 서버 렌더링 홈 모두 `TimeConfig`의 `Clock`(Asia/Seoul)으로 오늘·어제·최근 7일을 계산한다. 박스오피스 캐시 키도 호출하는 쪽이 정한 기준일이라, 화면의 기준일과 읽은 날짜가 자정 전후에도 같다.
+> - H5: `avgRating`→`averageRating`, `rank` 추가. 3건 유지(주석의 "TOP 5"는 고침).
+> - H6: `createdAt`은 `+09:00` 오프셋이 붙은 일시. 서버 렌더링 홈이 보이던 필드만 주고 사용자 ID 등은 넣지 않는다.
+> - 캐시: 홈 API 가 Java 코드에서 필드를 읽는 `dailyBoxOffice`·`todaySpotlight`를 타입 고정 직렬화기로 바꿨다(캐시 버전은 그대로, [cache.md](../cache.md)).
+
 | # | 경로 | 응답 | 재사용 DTO | 비고 |
 |---|---|---|---|---|
 | H1 | `/api/home/spotlights` | `SpotlightDto[]` | `SpotlightDto` 그대로(tmdbId, title, originalTitle, posterPath, backdropPath, posterUrl, backdropUrl, releaseYear, overview, tmdbRating: number, rtScore: string) | `mediaType` 필드 추가 권장(현재는 movie 고정 가정). path 필드 2개는 제거해도 됨 |
@@ -508,6 +518,6 @@ AdminUser:                    # User 엔티티 노출 대체 — password, provi
 6. ~~home 섹션 분리(6개)와 단일 집계 중 선택. TOP 평점 3건과 5건 중 선택~~ → 섹션 6개를 각각 엔드포인트로, 각각 빈 목록 degrade. TOP 평점 3건 유지(2026-12-09 결정, 홈 단계에서 구현).
 7. ~~일시 직렬화(`LocalDateTime`과 `OffsetDateTime`). `YearMonth` 직렬화 형태~~ → 날짜 `yyyy-MM-dd`, 일시 ISO 8601 오프셋 포함(`+09:00`), 연월 `yyyy-MM`(2026-12-09 결정).
 8. 미처리 예외(`HttpMessageNotReadable`, `MethodArgumentTypeMismatch`, `MissingServletRequestParameter`)가 지금 500인지 테스트로 확인하고 400으로 매핑.
-9. 기존 버그로 함께 정리할 것: admin `errorMessage` flash가 표시되지 않음, `UserService.findById`가 500을 냄, approve와 restore에 상태 검사가 없음, 기록 생성 검증 실패 시 썸네일이 리셋됨, 수정 폼에 posterPath가 빠짐, HomeController가 `Clock`을 쓰지 않음.
+9. 기존 버그로 함께 정리할 것: admin `errorMessage` flash가 표시되지 않음, `UserService.findById`가 500을 냄, approve와 restore에 상태 검사가 없음, 기록 생성 검증 실패 시 썸네일이 리셋됨, 수정 폼에 posterPath가 빠짐, ~~HomeController가 `Clock`을 쓰지 않음~~(홈 단계에서 `Clock` 사용으로 고침).
 10. rating 단위: 0.5 단위 서버 강제(400)로 결정(2026-12-09, 기록 단계에서 구현). `tmdbId`/`mediaType` 동반 필수 검증은 현행 `RecordForm`이 이미 한다.
 11. OMDb `Source` 실제 값 목록(enum으로 할지 string으로 할지)은 확인 필요.

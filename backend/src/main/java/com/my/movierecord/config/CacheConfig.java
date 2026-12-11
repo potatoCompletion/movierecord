@@ -3,7 +3,9 @@ package com.my.movierecord.config;
 import com.my.movierecord.api.generated.model.PersonDetail;
 import com.my.movierecord.booking.dto.CinemaMovie;
 import com.my.movierecord.content.service.MovieDetailService;
+import com.my.movierecord.kobis.dto.BoxOfficeItemDto;
 import com.my.movierecord.person.service.PersonDetailService;
+import com.my.movierecord.spotlight.dto.SpotlightDto;
 import com.my.movierecord.tmdb.dto.NowPlayingItem;
 import com.my.movierecord.tmdb.dto.TmdbMovieDetail;
 import com.my.movierecord.tmdb.dto.UpcomingItem;
@@ -95,10 +97,10 @@ public class CacheConfig implements CachingConfigurer {
                 RedisCacheWriter.nonLockingRedisCacheWriter(connectionFactory), FAIL_OPEN_CACHES, failOpenCooldown);
         return RedisCacheManager.builder(cacheWriter)
                 .cacheDefaults(config)
-                .withCacheConfiguration("dailyBoxOffice", oneDayConfig)
+                .withCacheConfiguration("dailyBoxOffice", typedList(oneDayConfig, objectMapper, BoxOfficeItemDto.class))
                 .withCacheConfiguration("nowPlaying", nowPlayingConfig)
                 .withCacheConfiguration("upcomingMovies", upcomingConfig)
-                .withCacheConfiguration("todaySpotlight", oneDayConfig)
+                .withCacheConfiguration("todaySpotlight", typedList(oneDayConfig, objectMapper, SpotlightDto.class))
                 .withCacheConfiguration("lotteBookableMovies", cinemaMoviesConfig)
                 .withCacheConfiguration("megaboxBookableMovies", cinemaMoviesConfig)
                 .withCacheConfiguration(PersonDetailService.CACHE, personDetailConfig)

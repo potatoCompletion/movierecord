@@ -37,6 +37,8 @@ public List<TmdbSearchItem> searchMulti(String query) { ... }
 
 SPA API 의 상태 코드도 같은 분류를 따릅니다. 핵심 콘텐츠 API(`/api/search`, `/api/movies/{id}`, `/api/tv/{id}`, `/api/people/{id}`)는 TMDB 404 를 404, 그 밖의 4xx·깨진 응답을 502, 일시 장애를 503 으로 돌려주고, 부가 API(`/api/search/titles`, `/api/movies/{id}/booking-links`)는 실패해도 200 빈 목록입니다. 영화·TV 상세의 OMDb 평점은 실패하면 `ratings`에서 빠질 뿐입니다.
 
+홈 API(`GET /api/home/spotlights`, `box-office`, `now-playing`, `upcoming`, `top-ratings`, `recent-records`)는 섹션마다 따로 부르고, 섹션 하나가 외부 API·캐시(Redis)·DB 오류로 실패해도 그 섹션만 200 빈 목록입니다(`HomeApiService`, 박스오피스는 `baseDate`와 빈 `items`). 서버 렌더링 홈은 외부 API 장애만 빈 목록으로 숨기고 DB 오류에는 화면 전체가 오류였지만, SPA 홈은 섹션별로 따로 불러 한 섹션의 실패가 다른 섹션이나 화면 전체를 막지 않습니다. 실패 로그에는 예외 종류만 남깁니다(외부 API 주소가 메시지에 들어갈 수 있어서). 스포트라이트의 Rotten Tomatoes 점수는 고를 때 읽은 값(이력·하루 캐시)이라 홈 API 가 OMDb 를 새로 부르지 않으며, 캐시 미스 때의 OMDb 호출은 위 스포트라이트 규칙(서킷이 닫혀 있지 않으면 바로 폴백, 1s/2s 타임아웃)을 그대로 따릅니다.
+
 같은 클래스 안에서 다른 메서드를 직접 호출하면 AOP 프록시를 거치지 않아 데코레이터가 적용되지 않습니다. 예를 들어 "곧 개봉해요"의 작품별 개봉일 조회는 `TmdbClient` 내부가 아니라 `TmdbHomeService`가 호출하도록 두어 각 호출이 독립적으로 보호됩니다.
 
 ## 예외 분류로 재시도·차단 대상 제어
