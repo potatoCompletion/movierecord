@@ -1,12 +1,16 @@
 package com.my.movierecord.auth.repository;
 
 import com.my.movierecord.auth.domain.RefreshToken;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long> {
@@ -41,4 +45,20 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update RefreshToken r set r.revokedAt = :now where r.userId = :userId and r.revokedAt is null")
     int revokeAllOfUserIfActive(@Param("userId") Long userId, @Param("now") LocalDateTime now);
+
+    /**
+     * 정리 대상(만료 시각이 {@code cutoff} 보다 이른 행)의 id 를 id 순으로 {@code page} 크기만큼 고른다. 잠금 없는 일반 조회다.
+     * {@code expires_at} 에는 인덱스가 없어 테이블을 훑지만, 정리 작업이 행 수를 최근 (토큰 TTL + 보관 기간) 동안 발급된 행으로 묶어 둔다.
+     */
+    @Query("select r.id from RefreshToken r where r.expiresAt < :cutoff order by r.id")
+    List<Long> findIdsExpiredBefore(@Param("cutoff") LocalDateTime cutoff, Pageable page);
+
+    /**
+     * 고른 id 의 행을 지운다. 기본 키로 지워 그 행만 잠그고, 재발급이 갱신하는 살아 있는 토큰 행은 잠그지 않는다.
+     * 조회와 삭제 사이에 조건이 바뀌지 않았는지 {@code expires_at} 을 다시 본다(이 값은 발급 뒤 바뀌지 않는다). 한 번이 한 트랜잭션이다.
+     */
+    @Transactional
+    @Modifying
+    @Query("delete from RefreshToken r where r.id in :ids and r.expiresAt < :cutoff")
+    int deleteExpiredByIds(@Param("ids") Collection<Long> ids, @Param("cutoff") LocalDateTime cutoff);
 }
