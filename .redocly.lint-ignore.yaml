@@ -3,3 +3,10 @@ api/openapi.yaml:
   # GET /api/auth/csrf 는 인증·입력이 없어 정상적인 4xx 응답이 없다(쿠키 발급만 한다).
   operation-4xx-response:
     - '#/paths/~1auth~1csrf/get/responses'
+    # 홈 섹션 6개(GET /api/home/*)는 공개이고 입력이 없으며, 실패해도 200 빈 목록으로 degrade 해서 4xx 응답이 없다.
+    - '#/paths/~1home~1spotlights/get/responses'
+    - '#/paths/~1home~1box-office/get/responses'
+    - '#/paths/~1home~1now-playing/get/responses'
+    - '#/paths/~1home~1upcoming/get/responses'
+    - '#/paths/~1home~1top-ratings/get/responses'
+    - '#/paths/~1home~1recent-records/get/responses'

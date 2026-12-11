@@ -224,7 +224,9 @@ jobs:
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- $remote_args" < scripts/deploy.sh
 
-      # nginx 가 502 대신 200 을 돌려주면 새 앱 컨테이너가 요청을 받고 있는 것이다.
+      # nginx 가 502 대신 2xx 를 돌려주면 새 앱 컨테이너가 요청을 받고 있는 것이다. DEPLOY_HEALTHCHECK_URL 은 nginx 를 거쳐
+      # Spring 까지 가는 가벼운 공개 GET 이어야 한다: https://<도메인>/api/auth/csrf (204, 외부 API·DB 를 부르지 않음).
+      # 홈 / 는 SPA 전환 뒤 nginx 가 정적 index.html 을 주므로 Spring 이 죽어도 200 이라 쓰면 안 된다.
       - name: Smoke test
         env:
           HEALTHCHECK_URL: ${{ vars.DEPLOY_HEALTHCHECK_URL }}

@@ -150,6 +150,25 @@ for path in /search /movie/27205 /tv/1399; do
     ! grep -q 'app-stub' "$work/spa_post.body" || fail "POST $path must not reach Spring"
 done
 
+# 1-0-1) 홈은 정확히 / 만 SPA(쿼리는 무시하고 같은 화면). HEAD 는 GET 과 같고, 정적 파일이라 POST 는 405 로 Spring 에 닿지 않는다.
+for path in / '/?utm_source=web-smoke'; do
+    fetch "$path" home_page
+    expect_status home_page 200
+    expect_header home_page '^content-type: text/html'
+    expect_body home_page '<div id="root">'
+    expect_header home_page '^cache-control: no-cache$'
+    expect_header home_page '^x-frame-options: sameorigin$'
+    expect_header home_page '^x-content-type-options: nosniff$'
+    expect_header home_page '^strict-transport-security: max-age=31536000; includesubdomains$'
+    expect_header home_page "^content-security-policy: .*img-src 'self' data: https://image.tmdb.org"
+done
+fetch / home_head HEAD -I
+expect_status home_head 200
+expect_header home_head '^content-type: text/html'
+fetch / home_post POST
+expect_status home_post 405
+! grep -q 'app-stub' "$work/home_post.body" || fail "POST / must not reach Spring"
+
 # 1-1) 로그인·회원가입 화면도 SPA index.html 과 같은 보안 헤더(정확히 그 두 경로만). 쿼리는 SPA 가 읽는다.
 for path in /auth/login /auth/signup '/auth/login?next=%2Fmy-page' '/auth/login?disabled'; do
     fetch "$path" auth_page
@@ -220,10 +239,14 @@ expect_header missing '^x-content-type-options: nosniff$'
 # 4) 나머지 경로는 Spring(app) 프록시 그대로. SPA 보안 헤더가 덧붙지 않는다.
 # /login 은 더 이상 폼 로그인 경로가 아니라 다른 경로처럼 Spring 으로 간다. 위 두 화면이 아닌 /auth/* 도 Spring 이다.
 # 새로 SPA 로 옮긴 화면의 API(/api/search, /api/movies/*, /api/tv/*)와 접두사만 비슷한 경로(/movie, /tvshow, /search/x),
-# 아직 서버 렌더링인 화면(/records, /admin, /my-page)도 Spring 이다.
-for path in / /api/people/1 /api/me /api/auth/csrf /api/auth/refresh /person /index.html \
+# 아직 서버 렌더링인 화면(/records, /admin, /my-page)도 Spring 이다. /api/auth/csrf 는 CD 스모크 테스트 URL
+# (DEPLOY_HEALTHCHECK_URL, docs/deploy.md)이라 반드시 Spring 까지 가야 한다(정적 파일이면 앱이 죽어도 2xx). 홈은 정확히 / 만 SPA 라 홈 섹션 API(/api/home/*),
+# /index.html, 비슷한 경로(/home)는 Spring 이다.
+for path in /api/people/1 /api/me /api/auth/csrf /api/auth/refresh /person /index.html \
     '/api/search?q=test' '/api/search/titles?q=test' /api/movies/1 /api/movies/1/booking-links /api/tv/1 \
-    /movie /tv /tvshow /search/x /records /records/new /admin/members /my-page \
+    /movie /tv /tvshow /search/x /records /records/new /records/1 /admin/members /my-page \
+    /api/home/spotlights /api/home/box-office /api/home/now-playing /api/home/upcoming /api/home/top-ratings \
+    /api/home/recent-records /home \
     /images/murabel_logo.png /login /auth/other /auth/login/x /login/oauth2/code/google /oauth2/authorization/naver; do
     fetch "$path" proxied
     expect_status proxied 200
@@ -237,12 +260,13 @@ expect_body ssr_logout '^app-stub /auth/logout$'
 reject_header ssr_logout '^content-security-policy:'
 
 # 4-1) Spring 으로 가는 전달 헤더는 nginx 가 정한 값이다. 클라이언트가 보낸 X-Forwarded-*·Forwarded 는 넘어가지 않는다.
-# 프록시하는 세 location(/api/auth/login|signup, /api/auth/refresh, /)이 같은 snippet 을 쓰는지 함께 본다(GET 은 인증 존이 세지 않는다).
+# 프록시하는 세 location(/api/auth/login|signup, /api/auth/refresh, /)이 같은 snippet 을 쓰는지(location / 는 /records 로 본다.
+# 정확히 / 는 SPA 홈이다) 함께 본다(GET 은 인증 존이 세지 않는다).
 spoofed=(-H 'X-Forwarded-Host: other.example' -H 'X-Forwarded-Proto: http' -H 'X-Forwarded-For: 192.0.2.10'
     -H 'X-Real-IP: 192.0.2.10'
     -H 'X-Forwarded-Port: 8443' -H 'X-Forwarded-Prefix: /prefix' -H 'X-Forwarded-Ssl: off'
     -H 'Forwarded: for=192.0.2.10;host=other.example;proto=http')
-for path in / /api/auth/login /api/auth/refresh; do
+for path in /records /api/auth/login /api/auth/refresh; do
     fetch "$path" forwarded GET "${spoofed[@]}"
     expect_status forwarded 200
     expect_body forwarded "^app-stub $path\$"
@@ -260,12 +284,12 @@ for path in / /api/auth/login /api/auth/refresh; do
 done
 # server_name 의 도메인은 X-Forwarded-Host 로 그대로 넘긴다. Host 는 어떤 값이든 요청의 Host 그대로 넘긴다.
 for host in mu-ra-bel.com www.mu-ra-bel.com; do
-    fetch / forwarded_host GET -H "Host: $host" -H 'X-Forwarded-Host: other.example'
+    fetch /records forwarded_host GET -H "Host: $host" -H 'X-Forwarded-Host: other.example'
     expect_status forwarded_host 200
     expect_header forwarded_host "^x-stub-forwarded-host: $host\$"
     expect_header forwarded_host "^x-stub-host: $host\$"
 done
-fetch / forwarded_host GET -H 'Host: other.example'
+fetch /records forwarded_host GET -H 'Host: other.example'
 expect_status forwarded_host 200
 expect_header forwarded_host '^x-stub-host: other.example$'
 expect_header forwarded_host '^x-stub-forwarded-host: mu-ra-bel.com$'

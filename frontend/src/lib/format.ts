@@ -65,3 +65,26 @@ export function parseTmdbId(raw: string | undefined): number | null {
   const id = Number(raw);
   return id >= 1 && id <= MAX_TMDB_ID ? id : null;
 }
+
+/** "2026-12-10" → "12월 10일"(박스오피스 기준일, 서버 렌더링 홈과 같은 표기). 형식이 다르면 그대로. */
+export function formatMonthDay(value: string): string {
+  const match = ISO_DATE.exec(value);
+  if (!match) return value;
+  const [, , month, day] = match;
+  return `${String(Number(month))}월 ${String(Number(day))}일`;
+}
+
+/**
+ * 날짜(yyyy-MM-dd)의 월·일을 "MM.dd" 로(개봉일, 감상평 작성일. 서버 렌더링 홈과 같은 표기).
+ * 서버가 준 한국 날짜를 그대로 쓴다(브라우저 시간대로 바꾸지 않는다). 형식이 다르면 null.
+ */
+export function formatDotMonthDay(value: string): string | null {
+  const match = ISO_DATE.exec(value);
+  return match ? `${match[2] ?? ''}.${match[3] ?? ''}` : null;
+}
+
+/** 개봉까지 남은 날 → "D-DAY", "D-3". 재개봉이면 앞에 "재개봉 · " 를 붙인다(서버 렌더링 홈과 같은 문구). */
+export function ddayLabel(ddays: number, reRelease: boolean): string {
+  const dday = ddays === 0 ? 'D-DAY' : `D-${String(ddays)}`;
+  return reRelease ? `재개봉 · ${dday}` : dday;
+}

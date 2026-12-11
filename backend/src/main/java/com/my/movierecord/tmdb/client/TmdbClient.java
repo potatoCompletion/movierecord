@@ -15,6 +15,7 @@ import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.ratelimiter.annotation.RateLimiter;
 import io.github.resilience4j.retry.annotation.Retry;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -55,10 +56,13 @@ public class TmdbClient {
 
     private final RestClient restClient;
     private final TmdbImageUrlProvider images;
+    /** Asia/Seoul({@code TimeConfig}). '곧 개봉해요' 검색 기간(내일~21일 뒤)을 서비스 시간대로 센다. */
+    private final Clock clock;
 
-    public TmdbClient(@Qualifier("tmdbRestClient") RestClient restClient, TmdbImageUrlProvider images) {
+    public TmdbClient(@Qualifier("tmdbRestClient") RestClient restClient, TmdbImageUrlProvider images, Clock clock) {
         this.restClient = restClient;
         this.images = images;
+        this.clock = clock;
     }
 
     // --- 부가 영역: 자동완성 검색 (실패 시 빈 목록) ---
@@ -319,7 +323,7 @@ public class TmdbClient {
     @Retry(name = INSTANCE, fallbackMethod = "getUpcomingFallback")
     @SuppressWarnings("unchecked")
     public List<UpcomingCandidate> getUpcoming() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         Map<String, Object> body = restClient.get()
                 .uri(b -> b.path(DISCOVER_MOVIE_PATH)
                         .queryParam("include_adult", "false")

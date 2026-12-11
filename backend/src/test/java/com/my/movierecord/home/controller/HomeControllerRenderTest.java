@@ -5,10 +5,12 @@ import com.my.movierecord.auth.service.CustomOAuth2UserService;
 import com.my.movierecord.auth.service.UserService;
 import com.my.movierecord.common.controller.HomeController;
 import com.my.movierecord.config.SecurityConfig;
+import com.my.movierecord.config.TimeConfig;
 import com.my.movierecord.kobis.dto.BoxOfficeItemDto;
 import com.my.movierecord.kobis.service.KobisService;
 import com.my.movierecord.record.repository.TopRatingProjection;
 import com.my.movierecord.record.repository.WatchRecordRepository;
+import com.my.movierecord.spotlight.dto.SpotlightDto;
 import com.my.movierecord.spotlight.service.SpotlightService;
 import com.my.movierecord.support.SecurityTestConfig;
 import com.my.movierecord.tmdb.dto.UpcomingItem;
@@ -16,6 +18,7 @@ import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
 import com.my.movierecord.tmdb.service.TmdbHomeService;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,7 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 여기서는 D-Day/재개봉 뱃지와 박스오피스 문구가 실제 HTML 에 어떻게 찍히는지만 본다.
  */
 @WebMvcTest(HomeController.class)
-@Import({SecurityConfig.class, SecurityTestConfig.class, TmdbImageUrlProvider.class})
+@Import({SecurityConfig.class, SecurityTestConfig.class, TmdbImageUrlProvider.class, TimeConfig.class})
 @ActiveProfiles("test")
 class HomeControllerRenderTest {
 
@@ -67,9 +70,9 @@ class HomeControllerRenderTest {
 
     @Test
     void 홈은_재개봉_뱃지와_전일_기준_문구를_렌더하고_음수_DDay가_없다() throws Exception {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
         given(spotlightService.getSpotlights(any(LocalDate.class))).willReturn(List.of());
-        given(kobisService.getDailyBoxOffice()).willReturn(List.of(
+        given(kobisService.getDailyBoxOffice(any(LocalDate.class))).willReturn(List.of(
                 new BoxOfficeItemDto(1, "영화", null, 1000L, null, null)));
         given(tmdbHomeService.getNowPlaying()).willReturn(List.of());
         given(tmdbHomeService.getUpcoming()).willReturn(List.of(
@@ -91,7 +94,7 @@ class HomeControllerRenderTest {
     @Test
     void 이_주의_명화는_작품_종류가_허용_밖이면_링크를_만들지_않는다() throws Exception {
         given(spotlightService.getSpotlights(any(LocalDate.class))).willReturn(List.of());
-        given(kobisService.getDailyBoxOffice()).willReturn(List.of());
+        given(kobisService.getDailyBoxOffice(any(LocalDate.class))).willReturn(List.of());
         given(tmdbHomeService.getNowPlaying()).willReturn(List.of());
         given(tmdbHomeService.getUpcoming()).willReturn(List.of());
         given(watchRecordRepository.findTopRated(any(LocalDateTime.class), any(Pageable.class)))
@@ -105,6 +108,31 @@ class HomeControllerRenderTest {
         assertThat(html).contains("href=\"/tv/11\"");
         assertThat(html).containsPattern("class=\"rating-row\"\\s+href=\"#\"");
         assertThat(html).doesNotContain("/10\"", "example.com", "/null/");
+    }
+
+    @Test
+    void 스포트라이트와_박스오피스가_DTO_값이어도_그대로_렌더한다() throws Exception {
+        // 운영 Redis 캐시가 두 섹션 값을 Map 대신 DTO 로 복원하도록 바뀌었다(홈 API). 템플릿이 DTO 로도 같은 HTML 을 그리는지 본다.
+        given(spotlightService.getSpotlights(any(LocalDate.class))).willReturn(List.of(
+                new SpotlightDto(272L, "배트맨 비긴즈", "Batman Begins", "/p.jpg", "/b.jpg",
+                        "https://image.tmdb.org/t/p/w500/p.jpg", "https://image.tmdb.org/t/p/w1280/b.jpg",
+                        "2005", "브루스 웨인의 이야기", 7.66, "85%"),
+                new SpotlightDto(273L, "두 번째", "Second", null, null, null, null, null, "줄거리", null, null)));
+        given(kobisService.getDailyBoxOffice(any(LocalDate.class))).willReturn(List.of(
+                new BoxOfficeItemDto(1, "주토피아 2", "https://image.tmdb.org/t/p/w342/z.jpg", 3_456_789L, 1084242L, "movie")));
+        given(tmdbHomeService.getNowPlaying()).willReturn(List.of());
+        given(tmdbHomeService.getUpcoming()).willReturn(List.of());
+        given(watchRecordRepository.findTopRated(any(LocalDateTime.class), any(Pageable.class)))
+                .willReturn(List.of());
+        given(watchRecordRepository.findTop4ByOrderByCreatedAtDesc()).willReturn(List.of());
+
+        String html = mockMvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("배트맨 비긴즈", "href=\"/movie/272\"", "★ <span>7.7</span>", "85%",
+                "https://image.tmdb.org/t/p/w1280/b.jpg", "aria-label=\"슬라이드 2\"",
+                "주토피아 2", "href=\"/movie/1084242\"", "3,456,789");
     }
 
     private static TopRatingProjection topRated(Long tmdbId, String mediaType) {

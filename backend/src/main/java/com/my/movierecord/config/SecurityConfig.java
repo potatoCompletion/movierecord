@@ -128,10 +128,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/auth/login", "/api/auth/signup", "/api/auth/refresh", "/api/auth/logout").permitAll()
-                        // JSON API 중 공개 조회. 페이지 /person/**, /search, /movie/**, /tv/** 와 같은 접근 수준이다.
+                        // JSON API 중 공개 조회. 페이지 /person/**, /search, /movie/**, /tv/**, / 와 같은 접근 수준이다.
                         // 제목 검색(/api/search/titles)은 기록 작성 화면 전용이라 지금처럼 로그인이 필요하다(anyRequest).
                         .requestMatchers(HttpMethod.GET, "/api/people/*", "/api/search", "/api/movies/*",
                                 "/api/movies/*/booking-links", "/api/tv/*").permitAll()
+                        // 홈 섹션 6개(/api/home/spotlights 등). 서버 렌더링 홈(/)처럼 공개다.
+                        .requestMatchers(HttpMethod.GET, "/api/home/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/records/new").authenticated()
                         .requestMatchers(HttpMethod.GET, "/records", "/records/*").permitAll()
                         .requestMatchers("/admin/**").hasRole("ADMIN")
