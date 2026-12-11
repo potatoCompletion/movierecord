@@ -12,10 +12,10 @@ Spring Cache 추상화 위에 Redis를 백엔드로 사용합니다. `@Cacheable
 
 | 캐시 이름 | 대상 | 키 | TTL |
 |----------|------|-----|-----|
-| `todaySpotlight` | 홈 스포트라이트 3편 | 날짜(`LocalDate`) | 1일 (전날 23:00 스케줄러가 `warmSpotlights()`로 사전 워밍. OMDb 서킷이 `CLOSED`가 아닐 때 나온 3편 미만 결과는 캐시하지 않음) |
-| `dailyBoxOffice` | KOBIS 일별 박스오피스 TOP 10 | `LocalDate.now().minusDays(1)` | 1일 |
+| `todaySpotlight` | 홈 스포트라이트 3편(서버 렌더링 홈과 `GET /api/home/spotlights`) | 날짜(`LocalDate`, Asia/Seoul 오늘) | 1일 (전날 23:00 스케줄러가 `warmSpotlights()`로 사전 워밍. OMDb 서킷이 `CLOSED`가 아닐 때 나온 3편 미만 결과는 캐시하지 않음) |
+| `dailyBoxOffice` | KOBIS 일별 박스오피스 TOP 10(서버 렌더링 홈과 `GET /api/home/box-office`) | 기준일(`yyyy-MM-dd`, Asia/Seoul 어제. 호출하는 쪽이 `Clock`으로 정해 넘김) | 1일 (빈 목록은 캐시하지 않음, 동시 미스는 한 번만 계산) |
 | `nowPlaying` | TMDB 현재 상영 | 고정 키 | 1일 (빈 목록은 캐시하지 않음) |
-| `upcomingMovies` | TMDB 개봉 예정 | 고정 키 | 1일 |
+| `upcomingMovies` | TMDB 개봉 예정 | 고정 키 | 1일 (빈 목록은 캐시하지 않음, 동시 미스는 한 번만 계산) |
 | `lotteBookableMovies`, `megaboxBookableMovies` | 영화관 체인별 예매 가능 영화 목록 | 고정 키 | 6시간 (빈 목록은 캐시하지 않음) |
 | `personDetail.v1` | 인물 상세 API 응답(`GET /api/people/{id}`) | 인물 ID | 6시간(`app.cache.person-detail.ttl`, 성공 응답만) |
 | `movieDetail.v1` | TMDB 영화 상세(`GET /api/movies/{id}`와 예매 링크 API 가 같이 읽음) | 영화 ID | 1시간(`MovieDetailService.TTL`, 성공 응답만. TMDB 평점 포함, OMDb 평점은 캐시하지 않음) |
@@ -70,7 +70,7 @@ RedisCacheConfiguration.defaultCacheConfig()
 | v3 | 포스터 URL을 `/uploads/` 경로에서 TMDB CDN URL로 전환. 필드 구조는 같지만 값의 의미가 바뀜 |
 | v4 | "곧 개봉해요" 캐시 항목에서 사전 계산 D-Day를 제거하고 한국 개봉일·재개봉 플래그를 저장하도록 구조 변경 |
 
-`nowPlaying`과 `upcomingMovies` 캐시는(영화관 예매 목록 캐시도 같은 이유로 `CinemaMovie` 타입 고정) 예외적으로 타입을 고정한 `JacksonJsonRedisSerializer<List<NowPlayingItem>>`, `JacksonJsonRedisSerializer<List<UpcomingItem>>`를 씁니다. 컨트롤러가 이 값을 Java 타입으로 읽기 때문에(`UpcomingItem`은 D-Day 계산, `NowPlayingItem`은 개봉 전 작품 제외) `LinkedHashMap`으로 복원되면 `ClassCastException`이 납니다. 템플릿에서만 읽는 캐시는 Map이어도 동작하지만, Java 코드에서 필드를 읽기 시작하면 같은 처리가 필요합니다. 저장 형식은 범용 직렬화기와 같은 평범한 JSON이라, 직렬화기를 바꿔도 이미 저장된 값을 그대로 읽으므로 캐시 버전을 올리지 않아도 됩니다.
+`nowPlaying`과 `upcomingMovies` 캐시는(영화관 예매 목록 캐시도 같은 이유로 `CinemaMovie` 타입 고정, 홈 API 가 필드를 읽는 `dailyBoxOffice`·`todaySpotlight`도 `BoxOfficeItemDto`·`SpotlightDto`로 고정) 예외적으로 타입을 고정한 `JacksonJsonRedisSerializer<List<NowPlayingItem>>`, `JacksonJsonRedisSerializer<List<UpcomingItem>>`를 씁니다. 컨트롤러가 이 값을 Java 타입으로 읽기 때문에(`UpcomingItem`은 D-Day 계산, `NowPlayingItem`은 개봉 전 작품 제외) `LinkedHashMap`으로 복원되면 `ClassCastException`이 납니다. 템플릿에서만 읽는 캐시는 Map이어도 동작하지만, Java 코드에서 필드를 읽기 시작하면 같은 처리가 필요합니다. 저장 형식은 범용 직렬화기와 같은 평범한 JSON이라, 직렬화기를 바꿔도 이미 저장된 값을 그대로 읽으므로 캐시 버전을 올리지 않아도 됩니다. `dailyBoxOffice`·`todaySpotlight`를 바꿀 때(SPA 홈 API) 예전 범용 직렬화기로 저장된 값을 새 직렬화기가 DTO 로 읽는지는 `HomeCacheSerializationTest`와 `HomeCacheRedisContainerTest`(실제 Redis, CI)로 확인했습니다.
 
 ## 로컬 환경
 

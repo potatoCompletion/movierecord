@@ -3,11 +3,14 @@ package com.my.movierecord.tmdb.service;
 import com.my.movierecord.tmdb.client.TmdbClient;
 import com.my.movierecord.tmdb.dto.UpcomingCandidate;
 import com.my.movierecord.tmdb.dto.UpcomingItem;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -20,11 +23,19 @@ import static org.mockito.Mockito.verify;
 @ExtendWith(MockitoExtension.class)
 class TmdbHomeServiceTest {
 
+    /** KST 2026-12-11 00:30 = UTC 2026-12-10 15:30. 한국 개봉일 조회 기준일이 JVM 시간대가 아니라 Asia/Seoul 인지 본다. */
+    static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-10T15:30:00Z"), ZoneId.of("Asia/Seoul"));
+    static final LocalDate TODAY = LocalDate.of(2026, 12, 11);
+
     @Mock
     TmdbClient tmdbClient;
 
-    @InjectMocks
     TmdbHomeService tmdbHomeService;
+
+    @BeforeEach
+    void setUp() {
+        tmdbHomeService = new TmdbHomeService(tmdbClient, CLOCK);
+    }
 
     private static UpcomingCandidate candidate(long id, LocalDate firstReleaseDate) {
         return new UpcomingCandidate(id, "제목" + id, "Title" + id, "/p.jpg", "https://img/p.jpg", firstReleaseDate);
@@ -47,7 +58,7 @@ class TmdbHomeServiceTest {
         assertThat(items.get(0).reRelease()).isTrue();
         assertThat(items.get(1).releaseDate()).isEqualTo(far.toString());
         assertThat(items.get(1).reRelease()).isFalse();
-        verify(tmdbClient).getKoreanReleaseDate(eq(1L), eq(LocalDate.now()));
+        verify(tmdbClient).getKoreanReleaseDate(eq(1L), eq(TODAY));
     }
 
     @Test
