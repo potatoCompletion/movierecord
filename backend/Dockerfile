@@ -8,6 +8,13 @@ FROM eclipse-temurin:21-jdk AS builder
 
 WORKDIR /app
 
+# 의존성 레이어: 빌드 스크립트·wrapper 만 먼저 복사해 Gradle 배포판·플러그인·라이브러리를 받는다(build.gradle 의 resolveDependencies).
+# 이 파일들이 그대로면 BuildKit 이 이 레이어를 캐시에서 재사용하므로, 소스만 바뀐 빌드는 Maven Central 을 다시 부르지 않는다.
+# CI·CD 는 이 레이어 캐시를 GitHub Actions 캐시(type=gha)에 남겨 다음 실행에서 쓴다. 로컬 docker build 는 로컬 빌드 캐시를 쓴다.
+COPY gradlew settings.gradle build.gradle gradle.properties ./
+COPY gradle gradle
+RUN chmod +x ./gradlew && ./gradlew resolveDependencies
+
 COPY . .
 # build.gradle 은 ../api/openapi.yaml 을 읽는다(/app 기준 → /api).
 COPY --from=api openapi.yaml /api/openapi.yaml
