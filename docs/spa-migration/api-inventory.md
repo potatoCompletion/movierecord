@@ -220,9 +220,10 @@ CurrentUser:
 > - H1: `mediaType`(항상 `movie`)을 넣고 `posterPath`·`backdropPath`는 뺐다. `rtScore`·`tmdbRating`은 스포트라이트 선정 시점 값(OMDb 를 새로 부르지 않음, README 결정 표).
 > - H2: `movieNm`→`title`, `audiAcc`→`audienceAccumulated`. `tmdbId`·`mediaType`은 둘 다 있을 때만 준다.
 > - H3·H4: `posterPath` 제거. H4 는 `releaseDateText` 대신 `releaseDate`(date)·`ddays`·`reRelease`.
-> - H4 의 "확인 필요"(`LocalDate.now()`): 운영 compose 가 앱 컨테이너에 `TZ: Asia/Seoul`을 두어 지금은 어긋나지 않지만, 설정 하나에 기대지 않도록 홈 API 와 서버 렌더링 홈 모두 `TimeConfig`의 `Clock`(Asia/Seoul)으로 오늘·어제·최근 7일을 계산한다. 박스오피스 캐시 키도 호출하는 쪽이 정한 기준일이라, 화면의 기준일과 읽은 날짜가 자정 전후에도 같다.
+> - H4 의 "확인 필요"(`LocalDate.now()`): 운영 compose 가 앱 컨테이너에 `TZ: Asia/Seoul`을 두어 지금까지 어긋나지는 않았다. 설정 하나에 기대지 않도록 홈 단계에서 날짜·시각을 모두 `TimeConfig`의 `Clock`(Asia/Seoul) 기준으로 맞췄다: 홈 API 와 서버 렌더링 홈의 오늘·어제·최근 7일·D-day, 개봉 예정작 후보 기간과 한국 개봉일 조회 기준일(`TmdbClient`, `TmdbHomeService`), 스포트라이트 워밍(`SpotlightScheduler`, `@Scheduled(zone = "Asia/Seoul")`), 엔티티 저장 시각(JPA auditing `DateTimeProvider`). 박스오피스 캐시 키도 호출하는 쪽이 정한 기준일이라, 화면의 기준일과 읽은 날짜가 자정 전후에도 같다.
 > - H5: `avgRating`→`averageRating`, `rank` 추가. 3건 유지(주석의 "TOP 5"는 고침).
-> - H6: `createdAt`은 `+09:00` 오프셋이 붙은 일시. 서버 렌더링 홈이 보이던 필드만 주고 사용자 ID 등은 넣지 않는다.
+> - H6: 작성 시각 대신 작성일 `createdDate`(date)만 준다. 서버 렌더링 홈도 "MM.dd" 날짜만 보였고 화면이 시각을 쓰지 않아서다(초 이하 정밀도까지 공개하지 않음). 서버 렌더링 홈이 보이던 필드만 주고 사용자 ID 등은 넣지 않는다.
+> - 캐시: 박스오피스(`dailyBoxOffice`)와 개봉 예정작(`upcomingMovies`)도 `nowPlaying`처럼 빈 목록(외부 장애 fallback)은 캐시하지 않는다. 동시 미스는 `SingleFlight`로 한 번만 계산한다(`@Cacheable(sync = true)`는 `unless`와 함께 쓸 수 없다). 성공 결과의 TTL(1일)은 그대로다.
 > - 캐시: 홈 API 가 Java 코드에서 필드를 읽는 `dailyBoxOffice`·`todaySpotlight`를 타입 고정 직렬화기로 바꿨다(캐시 버전은 그대로, [cache.md](../cache.md)).
 
 | # | 경로 | 응답 | 재사용 DTO | 비고 |
@@ -230,7 +231,7 @@ CurrentUser:
 | H1 | `/api/home/spotlights` | `SpotlightDto[]` | `SpotlightDto` 그대로(tmdbId, title, originalTitle, posterPath, backdropPath, posterUrl, backdropUrl, releaseYear, overview, tmdbRating: number, rtScore: string) | `mediaType` 필드 추가 권장(현재는 movie 고정 가정). path 필드 2개는 제거해도 됨 |
 | H2 | `/api/home/box-office` | `BoxOfficeResponse{baseDate: date, items: BoxOfficeItem[]}` | `BoxOfficeItemDto`(rank, movieNm→`title`로 바꾸는 것을 권장, posterUrl?, audiAcc: int64, tmdbId?, mediaType?) | `boxOfficeBaseDayText`("M월 d일")는 서버에서 포맷하지 말고 `baseDate`(어제, Asia/Seoul)로 보냄 |
 | H3 | `/api/home/now-playing` | `NowPlayingItem[]` | `NowPlayingItem`(id, title, originalTitle, posterUrl) | upcoming 중 D-1 이상인 것을 빼는 로직(`excludeNotYetReleased`)은 **서버에 유지** |
-| H4 | `/api/home/upcoming` | `UpcomingCard[]` | `UpcomingCard` 수정: `releaseDateText` 대신 `releaseDate: date`, `ddays: int`, `reRelease: boolean` | ddays는 서버에서 요청 시점(KST)에 계산. HomeController는 `LocalDate.now()`를 쓰고 TimeConfig의 `Clock`(Asia/Seoul)을 쓰지 않음 → 컨테이너 TZ에 따라 어긋날 수 있음(확인 필요) |
+| H4 | `/api/home/upcoming` | `UpcomingCard[]` | `UpcomingCard` 수정: `releaseDateText` 대신 `releaseDate: date`, `ddays: int`, `reRelease: boolean` | ddays는 서버에서 요청 시점(KST)에 계산. 작성 당시 HomeController는 `LocalDate.now()`를 쓰고 TimeConfig의 `Clock`(Asia/Seoul)을 쓰지 않아 컨테이너 TZ에 따라 어긋날 수 있었음 → 홈 단계에서 `Clock` 사용으로 고침(위 구현 메모) |
 | H5 | `/api/home/top-ratings` | `TopRatingItem[]` | `TopRatingItem`(tmdbId, mediaType, title, posterUrl, avgRating: number, reviewCount: int64) | `limit` 기본 3(현행). 주석의 TOP 5와 맞출지 결정 필요 |
 | H6 | `/api/home/recent-records` | `RecentRecordItem[]` | `RecentRecordItem`(id, title, posterUrl, nickname, createdAt, rating, oneLiner, goodPoints) | 4건 |
 

@@ -1,6 +1,6 @@
 package com.my.movierecord.common.controller;
 
-import com.my.movierecord.home.service.HomeApiService;
+import com.my.movierecord.home.HomeSectionRules;
 import com.my.movierecord.kobis.service.KobisService;
 import com.my.movierecord.record.dto.RecentRecordItem;
 import com.my.movierecord.record.dto.TopRatingItem;
@@ -53,9 +53,9 @@ public class HomeController {
         model.addAttribute("upcoming",   upcoming);
 
         // ── DB: 이번 주 인기 평점 TOP 3 / 최근 감상평 4건 ─────────────────────
-        LocalDateTime startDateTime = LocalDateTime.now(clock).minusDays(HomeApiService.TOP_RATING_DAYS);
+        LocalDateTime startDateTime = LocalDateTime.now(clock).minusDays(HomeSectionRules.TOP_RATING_DAYS);
         model.addAttribute("topRatings", watchRecordRepository.findTopRated(startDateTime,
-                        PageRequest.of(0, HomeApiService.TOP_RATING_LIMIT)).stream()
+                        PageRequest.of(0, HomeSectionRules.TOP_RATING_LIMIT)).stream()
                 .map(p -> TopRatingItem.from(p, images))
                 .toList());
         model.addAttribute("recentReviews", watchRecordRepository.findTop4ByOrderByCreatedAtDesc().stream()

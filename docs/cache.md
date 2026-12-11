@@ -13,9 +13,9 @@ Spring Cache 추상화 위에 Redis를 백엔드로 사용합니다. `@Cacheable
 | 캐시 이름 | 대상 | 키 | TTL |
 |----------|------|-----|-----|
 | `todaySpotlight` | 홈 스포트라이트 3편(서버 렌더링 홈과 `GET /api/home/spotlights`) | 날짜(`LocalDate`, Asia/Seoul 오늘) | 1일 (전날 23:00 스케줄러가 `warmSpotlights()`로 사전 워밍. OMDb 서킷이 `CLOSED`가 아닐 때 나온 3편 미만 결과는 캐시하지 않음) |
-| `dailyBoxOffice` | KOBIS 일별 박스오피스 TOP 10(서버 렌더링 홈과 `GET /api/home/box-office`) | 기준일(`yyyy-MM-dd`, Asia/Seoul 어제. 호출하는 쪽이 `Clock`으로 정해 넘김) | 1일 |
+| `dailyBoxOffice` | KOBIS 일별 박스오피스 TOP 10(서버 렌더링 홈과 `GET /api/home/box-office`) | 기준일(`yyyy-MM-dd`, Asia/Seoul 어제. 호출하는 쪽이 `Clock`으로 정해 넘김) | 1일 (빈 목록은 캐시하지 않음, 동시 미스는 한 번만 계산) |
 | `nowPlaying` | TMDB 현재 상영 | 고정 키 | 1일 (빈 목록은 캐시하지 않음) |
-| `upcomingMovies` | TMDB 개봉 예정 | 고정 키 | 1일 |
+| `upcomingMovies` | TMDB 개봉 예정 | 고정 키 | 1일 (빈 목록은 캐시하지 않음, 동시 미스는 한 번만 계산) |
 | `lotteBookableMovies`, `megaboxBookableMovies` | 영화관 체인별 예매 가능 영화 목록 | 고정 키 | 6시간 (빈 목록은 캐시하지 않음) |
 | `personDetail.v1` | 인물 상세 API 응답(`GET /api/people/{id}`) | 인물 ID | 6시간(`app.cache.person-detail.ttl`, 성공 응답만) |
 | `movieDetail.v1` | TMDB 영화 상세(`GET /api/movies/{id}`와 예매 링크 API 가 같이 읽음) | 영화 ID | 1시간(`MovieDetailService.TTL`, 성공 응답만. TMDB 평점 포함, OMDb 평점은 캐시하지 않음) |
