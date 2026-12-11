@@ -235,9 +235,11 @@ class PersonApiContractTest {
                 .andExpect(content().string(not(containsString("IllegalStateException"))));
     }
 
-    @Test
-    void 숫자가_아닌_ID_400_INVALID_PARAMETER() throws Exception {
-        mockMvc.perform(get("/api/people/abc"))
+    /** 숫자로 읽을 수 없는 값(문자·소수·Long 범위 초과)은 서버 렌더링 화면의 404 와 달리 API 에서는 400 이다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "1.5", "99999999999999999999"})
+    void 숫자가_아닌_ID_400_INVALID_PARAMETER(String rawId) throws Exception {
+        mockMvc.perform(get("/api/people/" + rawId))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));

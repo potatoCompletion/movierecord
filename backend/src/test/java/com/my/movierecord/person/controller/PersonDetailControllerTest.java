@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -40,6 +41,17 @@ class PersonDetailControllerTest {
         mockMvc.perform(get("/person/7"))
                 .andExpect(status().isNotFound())
                 .andExpect(view().name("error/404"));
+    }
+
+    /** 숫자로 읽을 수 없는 id(문자·소수·Long 범위 초과)는 TMDB 를 부르지 않고 404 화면이다(500 이 아니다). */
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "1.5", "99999999999999999999"})
+    void 숫자가_아닌_id_는_404_화면(String rawId) throws Exception {
+        mockMvc.perform(get("/person/" + rawId))
+                .andExpect(status().isNotFound())
+                .andExpect(view().name("error/404"));
+
+        verifyNoInteractions(tmdbClient);
     }
 
     @ParameterizedTest

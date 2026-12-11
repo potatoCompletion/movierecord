@@ -11,6 +11,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -63,6 +64,22 @@ class ApiExceptionHandlerScopeTest {
                 .andExpect(jsonPath("$.code").value("EXTERNAL_UNAVAILABLE"));
     }
 
+    /** 숫자 경로 변수 변환 실패: 페이지는 404 화면이지만 ApiController 는 지금처럼 400 INVALID_PARAMETER 다. */
+    @Test
+    void 경로변수_변환_실패_페이지는_404_뷰() throws Exception {
+        mockMvc.perform(get("/page/items/abc"))
+                .andExpect(status().isNotFound())
+                .andExpect(view().name("error/404"));
+    }
+
+    @Test
+    void 경로변수_변환_실패_ApiController는_400_Problem() throws Exception {
+        mockMvc.perform(get("/api/sample/items/abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+    }
+
     private static ExternalApiTransientException down() {
         return new ExternalApiTransientException("tmdb", 503, "down");
     }
@@ -72,6 +89,11 @@ class ApiExceptionHandlerScopeTest {
         @GetMapping("/page/boom")
         String boom() {
             throw down();
+        }
+
+        @GetMapping("/page/items/{id}")
+        String item(@PathVariable Long id) {
+            return "ok";
         }
     }
 
@@ -88,6 +110,11 @@ class ApiExceptionHandlerScopeTest {
         @GetMapping("/api/sample/boom")
         String boom() {
             throw down();
+        }
+
+        @GetMapping("/api/sample/items/{id}")
+        String item(@PathVariable Long id) {
+            return "ok";
         }
     }
 }
