@@ -42,12 +42,12 @@
 
 ## CI
 
-master push, PR, 수동 실행 시 GitHub Actions([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))가 다음을 실행합니다. Gradle·Docker 단계는 `backend/`에서 돕니다.
+master push, PR, 수동 실행 시 GitHub Actions([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))가 다음을 실행합니다. Gradle 단계는 `backend/`에서 돌고, Docker 빌드는 `backend/`를 빌드 컨텍스트로 씁니다.
 
 1. temurin 21 + Gradle 캐시 준비
 2. `./gradlew test` — 실패해도 `backend/build/reports/tests`, `backend/build/test-results`를 아티팩트로 업로드
 3. `./gradlew bootJar`
-4. `docker build --build-context api=../api`(push 없음) — `backend/Dockerfile`이 현재 소스와 OpenAPI 스펙으로 빌드되는지 확인
+4. `backend/Dockerfile` 이미지 빌드(push 없음, `docker/build-push-action`, named context `api=api`) — 현재 소스와 OpenAPI 스펙으로 빌드되는지 확인. Dockerfile의 의존성 레이어는 GitHub Actions 캐시(`scope=ci-app`, master만 쓰기)에서 재사용합니다([deploy.md](deploy.md#ci와-docker-빌드의-역할-분담))
 
 별도 `spec-lint` 잡은 고정 버전 Redocly CLI로 `api/openapi.yaml`을 린트합니다(설정은 루트 `redocly.yaml`, 텔레메트리 끔). `backend-js` 잡은 서버 렌더링 화면의 정적 JS 테스트(`node --test backend/src/test/js/*.test.mjs`)를 돌립니다.
 

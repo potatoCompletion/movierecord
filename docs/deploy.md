@@ -11,6 +11,7 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 - 테스트는 GitHub Actions([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))에서 실행합니다. master push, PR, 수동 실행 시 temurin 21에서 `backend/` 기준으로 `./gradlew test` → 테스트 리포트 업로드(실패 시에도) → `./gradlew bootJar` → `docker build`(push 없음) 순으로 돌며, 시크릿 없이 H2와 목만으로 완주합니다.
 - master는 브랜치 보호 규칙으로 직접 push가 막혀 있고, PR은 CI의 `build` job이 통과해야 머지할 수 있습니다.
 - `backend/Dockerfile`은 `backend/`를 빌드 컨텍스트로 `./gradlew clean bootJar -x test`를 실행해 이미지를 만듭니다. 테스트는 CI에서 이미 끝났다는 전제이므로 CD가 이미지를 빌드할 때 반복하지 않습니다.
+- `backend/Dockerfile`은 소스를 복사하기 전에 빌드 스크립트·wrapper만으로 의존성 레이어를 만들고([이미지 빌드](#이미지-빌드)), CI·CD는 BuildKit 레이어 캐시를 GitHub Actions 캐시(`type=gha`)에 남깁니다. 빌드 스크립트(`build.gradle`, `settings.gradle`, `gradle.properties`, `gradle/`, `gradlew`)가 그대로면 Docker 빌드가 Maven Central에서 의존성을 다시 받지 않습니다. CI 캐시(`scope=ci-app`)는 setup-gradle 캐시처럼 master에서만 쓰고 PR은 읽기만 하며, CD 앱 이미지(기본 scope)·웹 이미지(`scope=web`) 캐시와 나눠 둡니다.
 - CI의 `frontend` 잡은 React SPA의 린트·타입 검사·테스트·빌드 뒤 [웹 이미지](#웹-이미지-nginx--spa)(`frontend/Dockerfile`)를 빌드하고, 운영 nginx 설정으로 띄워 라우팅·헤더(Spring으로 넘기는 전달 헤더 포함)를 확인합니다([`scripts/ci/web-smoke.sh`](../scripts/ci/web-smoke.sh)). `nginx-config` 잡은 `nginx/default.conf`와 include 파일(`nginx/snippets/`)로 `nginx -t`를 돌립니다.
 - `compose-config` 잡은 compose 파일을 해석해 보고, `docker-compose.yml`의 nginx 마운트 목록과 `scripts/deploy.sh` 배포 전 검증의 마운트 목록이 같은지, 배포 전 검증이 `nginx/` 설정을 배포 커밋에서 푼 임시 디렉터리에서 읽는지 확인합니다([`scripts/ci/check-nginx-mounts.sh`](../scripts/ci/check-nginx-mounts.sh)). `deploy-scripts` 잡은 `scripts/` 셸 스크립트에 `bash -n`과 shellcheck를 돌리고, CD 빌드 대상 판단([`scripts/ci/plan-images.sh`](../scripts/ci/plan-images.sh))을 임시 저장소로 테스트합니다([`plan-images.test.sh`](../scripts/ci/plan-images.test.sh)).
 
@@ -205,11 +206,17 @@ nginx 로그는 awslogs 드라이버로 CloudWatch(`/movierecord/nginx`)에 갑�
 
 ```dockerfile
 FROM eclipse-temurin:21-jdk AS builder
+COPY gradlew settings.gradle build.gradle gradle.properties ./
+COPY gradle gradle
+RUN chmod +x ./gradlew && ./gradlew resolveDependencies   # 의존성 레이어
+COPY . .
 RUN ./gradlew clean bootJar -x test
 
 FROM eclipse-temurin:21-jre   # 런타임 이미지만 배포
 COPY --from=builder /app/build/libs/*.jar app.jar
 ```
+
+빌더 스테이지는 의존성 레이어와 소스 레이어로 나뉩니다. `resolveDependencies`(`build.gradle`)는 Gradle 배포판·플러그인과 bootJar가 읽는 구성(컴파일·애너테이션 처리·런타임, bootJar가 빼는 `developmentOnly` 등)의 라이브러리를 받아 둡니다. 테스트 구성은 받지 않습니다. 빌드 스크립트가 바뀌지 않으면 이 레이어는 빌드 캐시에서 재사용되고, 소스만 바뀐 빌드는 소스 레이어부터 다시 돕니다. 최종 이미지에는 빌더 스테이지가 들어가지 않으므로 결과물(jar, 베이스 이미지, 실행 명령)은 레이어를 나누기 전과 같습니다. `build.gradle`에 의존성을 추가했는데 bootJar 단계가 의존성을 내려받는다면 그 구성이 `resolveDependencies` 목록에 빠진 것입니다.
 
 JVM 옵션은 `JAVA_TOOL_OPTIONS` 환경 변수로 주입합니다. Dockerfile을 수정하지 않고 Compose 설정만으로 힙 크기를 조정할 수 있어, 인스턴스 사양이 바뀌어도 이미지 재빌드가 필요 없습니다.
 
