@@ -31,6 +31,19 @@ services:
     environment:
       JAVA_TOOL_OPTIONS: "-Xmx450m -XX:MaxMetaspaceSize=256m -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/tmp -Xlog:gc:file=/tmp/gc.log:time,uptime:filecount=3,filesize=10m"
       TZ: Asia/Seoul
+    # 관리 포트(9090)의 readiness 프로브. Spring Boot 4 는 /actuator/health/liveness·readiness 그룹을 기본으로 켠다.
+    # readiness 그룹은 앱의 기동 상태(readinessState)만 보고 DB·Redis·외부 API·서킷 상태는 넣지 않는다. 그래서 의존 대상이
+    # 잠시 흔들려도 unhealthy 로 뒤집히지 않는다(전체 상태는 /actuator/health, docs/monitoring.md 의 1분 주기 체크가 본다).
+    # curl 은 베이스 이미지(eclipse-temurin)에 이미 있다.
+    # start_period: 운영에서 새 컨테이너가 요청을 받기까지 약 25초(CD 스모크 테스트 로그)라 3배 넘게 여유를 둔다.
+    # 이 동안의 실패는 retries 에 세지 않고, 성공하면 바로 healthy 가 된다.
+    # unhealthy 가 돼도 Docker 는 컨테이너를 재시작하지 않는다(restart 는 프로세스 종료에만 반응). 이 상태에 기대는 서비스도 없다.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "--max-time", "4", "http://127.0.0.1:9090/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
 
   mysql:
     image: mysql:8.4
@@ -73,6 +86,9 @@ services:
         <<: *awslogs-opts
         awslogs-group: /movierecord/nginx
         awslogs-stream: nginx
+    # app 은 시작 순서(app 컨테이너 이름이 DNS 에 있어야 nginx 가 뜬다)만 보고 healthy 는 기다리지 않는다.
+    # service_healthy 로 묶으면 앱이 healthy 가 못 될 때 nginx 를 새로 만드는 배포에서 SPA 정적 화면까지 뜨지 않고,
+    # 배포 스크립트의 compose up 도 매번 앱 기동을 기다린다. 배포 뒤 앱 응답은 CD 스모크 테스트가 nginx 를 거쳐 확인한다.
     depends_on:
       - app
     ports:
