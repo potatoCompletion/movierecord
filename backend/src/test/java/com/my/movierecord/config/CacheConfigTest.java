@@ -1,5 +1,9 @@
 package com.my.movierecord.config;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.my.movierecord.booking.dto.CinemaMovie;
 import com.my.movierecord.tmdb.dto.NowPlayingItem;
 import com.my.movierecord.tmdb.dto.TmdbGenreItem;
@@ -9,16 +13,25 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.convert.DurationStyle;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.cache.RedisCache;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
+import org.springframework.data.redis.connection.ReactiveRedisConnection;
+import org.springframework.data.redis.connection.ReactiveRedisConnectionFactory;
+import org.springframework.data.redis.connection.ReactiveStringCommands;
+import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
+import org.springframework.data.redis.connection.RedisStringCommands;
 import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext.SerializationPair;
+import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +40,12 @@ import java.util.Properties;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.withSettings;
+import static org.mockito.Mockito.verify;
 
 /**
  * RedisCacheManager 는 build/initializeCaches 시점에 Redis 에 접속하지 않으므로
@@ -199,5 +217,89 @@ class CacheConfigTest {
                 prod.getProperty("spring.data.redis.timeout"));
 
         assertThatCode(() -> CacheConfig.requireValidFailOpenCooldown(cooldown, timeout)).doesNotThrowAnyException();
+    }
+
+    /**
+     * 운영의 Lettuce 연결 팩토리처럼 동기·리액티브 연결을 모두 주는 팩토리로 만든 캐시. Spring Data Redis 4 의 기본 캐시 writer 는 이때
+     * {@code put} 을 비동기 저장({@code store})으로 보내고 결과를 기다리지 않는다(DefaultRedisCacheWriter#put).
+     * 동기 연결({@code getConnection})은 조회에만 쓰인다.
+     */
+    private static final class LettuceStub {
+        final RedisConnectionFactory factory = mock(RedisConnectionFactory.class,
+                withSettings().extraInterfaces(ReactiveRedisConnectionFactory.class));
+        final RedisConnection connection = mock(RedisConnection.class);
+        final RedisStringCommands commands = mock(RedisStringCommands.class);
+        final ReactiveRedisConnection reactiveConnection = mock(ReactiveRedisConnection.class);
+        final ReactiveStringCommands reactiveCommands = mock(ReactiveStringCommands.class);
+        final RedisCacheManager manager;
+
+        LettuceStub(Mono<Boolean> setResult) {
+            given(factory.getConnection()).willReturn(connection);
+            given(connection.stringCommands()).willReturn(commands);
+            given(((ReactiveRedisConnectionFactory) factory).getReactiveConnection()).willReturn(reactiveConnection);
+            given(reactiveConnection.stringCommands()).willReturn(reactiveCommands);
+            given(reactiveConnection.closeLater()).willReturn(Mono.empty());
+            given(reactiveCommands.set(any(ByteBuffer.class), any(ByteBuffer.class), any(), any()))
+                    .willReturn(setResult);
+            manager = new CacheConfig().cacheManager(factory, JsonMapper.builder().build(),
+                    Duration.ofHours(6), Duration.ofSeconds(5), Duration.ofSeconds(1));
+            manager.initializeCaches();
+        }
+
+        RedisCache cache(String name) {
+            return (RedisCache) manager.getCache(name);
+        }
+    }
+
+    private static TmdbMovieDetail movie() {
+        return new TmdbMovieDetail(27205L, "인셉션", "Inception", "태그", "줄거리", "/p.jpg",
+                "/b.jpg", "https://img/p.jpg", "https://img/b.jpg", "2010-07-15", 148,
+                List.of(new TmdbGenreItem(28L, "액션")), 8.4, 37000, "en", List.of("US"), "tt1375666");
+    }
+
+    @Test
+    void Lettuce_에서_캐시_저장은_비동기라_요청_스레드가_Redis_응답을_기다리지_않는다() {
+        // Redis 가 멈춰 응답이 오지 않는 상황: 저장 명령이 끝나지 않는다.
+        LettuceStub redis = new LettuceStub(Mono.never());
+
+        assertThatCode(() -> redis.cache("movieDetail.v1").put(27205L, movie())).doesNotThrowAnyException();
+
+        verify(redis.reactiveCommands).set(any(ByteBuffer.class), any(ByteBuffer.class), any(), any());
+        verify(redis.factory, never()).getConnection();
+    }
+
+    @Test
+    void fail_open_캐시의_비동기_저장이_실패하면_로그를_남기고_cooldown_동안_조회도_Redis_에_가지_않는다() {
+        // 실제 리액티브 경로처럼 Redis 의 오류는 감싸진 예외의 원인에 있다.
+        LettuceStub redis = new LettuceStub(Mono.error(new RedisSystemException("Error in execution",
+                new IllegalStateException("OOM command not allowed when used memory > 'maxmemory'."))));
+        Logger logger = (Logger) LoggerFactory.getLogger(FailOpenRedisCacheWriter.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertThatCode(() -> redis.cache("movieDetail.v1").put(27205L, movie())).doesNotThrowAnyException();
+
+            assertThat(redis.cache("movieDetail.v1").get(27205L)).isNull();
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        verify(redis.factory, never()).getConnection();
+        assertThat(appender.list).anySatisfy(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getFormattedMessage()).contains("movieDetail.v1", "bypassing fail-open caches", "OOM");
+        });
+    }
+
+    @Test
+    void 목록에_없는_캐시의_저장은_예전처럼_Spring_Data_Redis_에_맡긴다() {
+        LettuceStub redis = new LettuceStub(Mono.error(new RedisSystemException("OOM", null)));
+
+        assertThatCode(() -> redis.cache("dailyBoxOffice").put("2026-12-10", List.of())).doesNotThrowAnyException();
+        // 실패가 다른 캐시의 cooldown 을 시작하지 않는다: fail-open 캐시 조회는 Redis 로 간다.
+        redis.cache("movieDetail.v1").get(27205L);
+
+        verify(redis.factory).getConnection();
     }
 }

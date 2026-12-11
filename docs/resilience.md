@@ -98,6 +98,17 @@ OMDb가 응답하지 않을 때 한 번의 `getRatings` 최악 대기는 연결 
 | Bulkhead 대기 | `application.properties` | 동시 호출 2개, `max-wait-duration=3s`. 동시에 캐시 미스가 난 요청은 바로 빈 목록을 받지 않고 자리를 기다림 |
 | 상세 페이지 보호 | `ContentDetailController` | 예매 링크 생성이 예외를 던지면(Redis 장애 등) 경고 후 버튼 없이 렌더 |
 
+## Redis 캐시 장애 — 상세 캐시는 건너뜀
+
+인물·영화 상세 캐시(`personDetail.v1`, `movieDetail.v1`)는 Redis가 멈추거나 오류를 내도 API가 함께 실패하지 않도록 캐시를 건너뛰고 TMDB를 직접 부릅니다. 자세한 동작은 [cache.md](cache.md#ttl-설정)에 있습니다.
+
+| 경로 | Redis가 멈췄을 때 요청이 기다리는 시간 | 실패 처리 |
+|------|------|------|
+| 조회(동기) | 명령 타임아웃 `spring.data.redis.timeout=1s`까지. 실패 뒤 5초(`app.cache.fail-open.cooldown`) 동안의 요청은 기다리지 않음 | `FailOpenCacheErrorHandler`가 경고 로그 후 캐시 미스로 바꿈 |
+| 저장(비동기, Lettuce) | 기다리지 않음 | `FailOpenRedisCacheWriter`가 저장 결과를 받아 경고 로그를 남기고 5초 동안 건너뜀 |
+
+로그 문구는 `Cache <캐시> failed on get, bypassing cache: <예외>`(조회)와 `Redis cache <캐시> failed; bypassing fail-open caches for 5000 ms: <가장 안쪽 원인 예외>`(조회·저장 공통, 건너뛰기 시작. 예: 쓰기 거부면 `RedisCommandExecutionException: OOM …`, 멈춤이면 `RedisCommandTimeoutException`)이고, Redis가 돌아오면 `Redis cache <캐시> reachable again; fail-open caches use Redis`가 남습니다.
+
 ## 전송 타임아웃 설정
 
 Resilience4j 이전에, RestClient 자체에 connect/read 타임아웃을 걸어 무한 대기를 원천 차단했습니다.
@@ -119,4 +130,6 @@ Resilience4j 이전에, RestClient 자체에 connect/read 타임아웃을 걸어
 - `SpotlightServiceOmdbCircuitTest`: 홈 요청은 OMDb 서킷이 `OPEN`·`FORCED_OPEN`·`HALF_OPEN`이면, 워밍은 `OPEN`·`FORCED_OPEN`이면 TMDB·OMDb를 전혀 부르지 않고 폴백하는지(그 날짜 이력이 있으면 그것만), 워밍은 `HALF_OPEN`에서 실제 서킷을 거친 시험 호출로 서킷이 닫히면 계속 골라 3편을 캐시하고, 시험 호출이 실패하면 허용 수만큼만 부른 뒤 다시 열린 서킷을 보고 폴백하는지, 다른 요청이 허가를 모두 가져가 호출이 거절돼도 허용 수만큼만 시도하고 멈추는지, 탐색 중에 열리면 남은 후보의 TMDB 상세를 부르지 않는지, 그때 나온 덜 채워진 결과는 캐시하지 않고 서킷이 닫힌 뒤 3편이 채워지면 캐시하는지, 서킷이 닫혀 있는데 품질 조건을 못 채운 결과는 예전처럼 캐시하는지, 같은 날짜 이력을 동시에 저장하려 해도 한 번만 저장하는지 검증합니다.
 - `SpotlightSchedulerTest`: 23:00 스케줄러가 홈 요청 경로가 아닌 워밍 경로(`warmSpotlights`)로 익일을 계산하는지 검증합니다.
 - `SpotlightHistoryRepositoryTest`: 그 날짜 이력만 찾아 23:00 워밍이 저장한 내일 이력을 오늘로 보지 않는지, 폴백은 그 날짜보다 앞선 가장 최근 이력인지, 예전에 중복 저장된 날짜도 하나만 고르는지 검증합니다.
+- `FailOpenRedisCacheWriterTest`·`CacheConfigTest`: Redis 오류 뒤 cooldown 동안 상세 캐시의 조회·저장을 건너뛰는지, 리액티브 연결을 주는 팩토리에서 저장이 요청 스레드를 붙잡지 않는지, 비동기 저장이 실패하면 예외 없이 경고 로그를 남기고 cooldown 을 시작하는지 검증합니다.
+- `MovieDetailRedisFailOpenContainerTest`: 실제 Redis(Testcontainers, CI)에서 쓰기를 거부(`maxmemory`)해도 영화 상세가 응답하고 저장 실패가 로그로 남는지, 컨테이너를 일시정지하면 첫 요청만 타임아웃(1초)을 기다리고 다음 요청은 기다리지 않는지 검증합니다.
 - `BookingLinkServiceTest`: 두 체인 병렬 조회, 대기 시간 초과·예외 시 그 체인만 빈 목록으로 보는지 검증합니다.
