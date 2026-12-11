@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -22,13 +23,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willReturn;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-/** Redis 오류 뒤 cooldown 동안 fail-open 캐시의 조회·저장을 건너뛰는지(요청당 타임아웃을 한 번만 기다리는지). */
+/**
+ * Redis 오류 뒤 cooldown 동안 fail-open 캐시의 조회·저장을 건너뛰는지(요청당 타임아웃을 한 번만 기다리는지), 비동기 저장의
+ * 실패도 받아 cooldown 을 시작하는지.
+ */
 class FailOpenRedisCacheWriterTest {
 
     private static final String FAIL_OPEN = "personDetail.v1";
@@ -210,6 +215,60 @@ class FailOpenRedisCacheWriterTest {
 
         assertThat(writer.get(FAIL_OPEN, KEY)).isNull();
         verify(delegate, never()).get(FAIL_OPEN, KEY);
+    }
+
+    @Test
+    void 비동기를_쓸_수_있으면_fail_open_캐시의_저장은_store_로_보내고_기다리지_않는다() {
+        given(delegate.supportsAsyncRetrieve()).willReturn(true);
+        CompletableFuture<Void> pending = new CompletableFuture<>();
+        given(delegate.store(FAIL_OPEN, KEY, VALUE, TTL)).willReturn(pending);
+
+        writer.put(FAIL_OPEN, KEY, VALUE, TTL);
+        writer.put(OTHER, KEY, VALUE, TTL);
+
+        verify(delegate).store(FAIL_OPEN, KEY, VALUE, TTL);
+        verify(delegate, never()).put(eq(FAIL_OPEN), any(), any(), any());
+        // 목록에 없는 캐시는 예전처럼 위임 writer 의 put 이 정한다.
+        verify(delegate).put(OTHER, KEY, VALUE, TTL);
+    }
+
+    @Test
+    void 비동기_저장이_실패하면_예외를_던지지_않고_cooldown_을_시작한다() {
+        given(delegate.supportsAsyncRetrieve()).willReturn(true);
+        CompletableFuture<Void> pending = new CompletableFuture<>();
+        given(delegate.store(FAIL_OPEN, KEY, VALUE, TTL)).willReturn(pending);
+
+        writer.put(FAIL_OPEN, KEY, VALUE, TTL);
+        // 저장 결과가 나오기 전에는 평소대로 Redis 를 쓴다.
+        writer.get(FAIL_OPEN, KEY);
+        verify(delegate, times(1)).get(FAIL_OPEN, KEY);
+
+        pending.completeExceptionally(new QueryTimeoutException("timeout"));
+
+        assertThat(writer.get(FAIL_OPEN, KEY)).isNull();
+        writer.put(FAIL_OPEN, KEY, VALUE, TTL);
+        verify(delegate, times(1)).get(FAIL_OPEN, KEY);
+        verify(delegate, times(1)).store(any(), any(), any(), any());
+    }
+
+    @Test
+    void cooldown_뒤_써_보는_호출이_비동기_저장이면_저장이_끝난_뒤에야_평소대로_돌아간다() {
+        willThrow(new QueryTimeoutException("timeout")).given(delegate).get(FAIL_OPEN, KEY);
+        assertThatThrownBy(() -> writer.get(FAIL_OPEN, KEY)).isInstanceOf(QueryTimeoutException.class);
+        now.addAndGet(COOLDOWN.toNanos());
+        given(delegate.supportsAsyncRetrieve()).willReturn(true);
+        CompletableFuture<Void> probe = new CompletableFuture<>();
+        given(delegate.store(FAIL_OPEN, KEY, VALUE, TTL)).willReturn(probe);
+
+        writer.put(FAIL_OPEN, KEY, VALUE, TTL);
+        // 결과가 나오기 전에는 다른 요청이 계속 건너뛴다.
+        assertThat(writer.get(FAIL_OPEN, KEY)).isNull();
+        verify(delegate, times(1)).get(FAIL_OPEN, KEY);
+
+        probe.complete(null);
+        willReturn(VALUE).given(delegate).get(FAIL_OPEN, KEY);
+
+        assertThat(writer.get(FAIL_OPEN, KEY)).isEqualTo(VALUE);
     }
 
     /** 완료된 Future 가 {@code expected} 개가 될 때까지 기다린다(최대 5초). */
