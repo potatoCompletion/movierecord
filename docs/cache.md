@@ -18,7 +18,7 @@ Spring Cache 추상화 위에 Redis를 백엔드로 사용합니다. `@Cacheable
 | `upcomingMovies` | TMDB 개봉 예정 | 고정 키 | 1일 |
 | `lotteBookableMovies`, `megaboxBookableMovies` | 영화관 체인별 예매 가능 영화 목록 | 고정 키 | 6시간 (빈 목록은 캐시하지 않음) |
 | `personDetail.v1` | 인물 상세 API 응답(`GET /api/people/{id}`) | 인물 ID | 6시간(`app.cache.person-detail.ttl`, 성공 응답만) |
-| `movieDetail.v1` | TMDB 영화 상세(`GET /api/movies/{id}`와 예매 링크 API 가 같이 읽음) | 영화 ID | 1시간(`MovieDetailService.TTL`, 성공 응답만) |
+| `movieDetail.v1` | TMDB 영화 상세(`GET /api/movies/{id}`와 예매 링크 API 가 같이 읽음) | 영화 ID | 1시간(`MovieDetailService.TTL`, 성공 응답만. TMDB 평점 포함, OMDb 평점은 캐시하지 않음) |
 | 기본 | 개별 TTL을 지정하지 않은 캐시 | 메서드별 | 1시간 |
 
 빈 목록은 대개 외부 호출 실패 fallback의 결과라서 캐시하지 않습니다(`unless = "#result.isEmpty()"`). `nowPlaying`의 빈 목록을 하루 동안 캐시하면 홈 캐러셀이 비고 영화 상세의 예매 버튼 판단도 하루 내내 틀어집니다. 영화관 목록은 빈 목록을 캐시하지 않는 대신, 장애 중 매 요청마다 외부 호출이 반복되지 않도록 체인별 서킷브레이커가 몇 번의 실패 뒤 10분 동안 호출을 막습니다([resilience.md](resilience.md#예외-분류로-재시도차단-대상-제어)).
@@ -27,7 +27,7 @@ Spring Cache 추상화 위에 Redis를 백엔드로 사용합니다. `@Cacheable
 
 예외로 인물 상세(`personDetail.v1`)와 영화 상세(`movieDetail.v1`)(`CacheConfig.FAIL_OPEN_CACHES`)는 캐시 저장소 장애를 캐시 미스로 바꿉니다(`FailOpenCacheErrorHandler`): 조회가 실패하면 TMDB를 직접 부르고, 저장 실패는 무시합니다. 이때 Redis가 멈춰 있으면 조회와 저장이 각각 타임아웃(`spring.data.redis.timeout=1s`)을 기다려 한 요청이 두 번 기다리게 되므로, `FailOpenRedisCacheWriter`가 이 캐시들의 Redis 조회·저장이 한 번 실패하면 `app.cache.fail-open.cooldown`(5초) 동안 Redis를 쓰지 않습니다(조회는 바로 미스, 저장은 건너뜀). 오류를 낸 요청은 한 번만 기다리고 그동안의 요청은 기다리지 않습니다. 시간이 지나면 요청 하나만(`compareAndSet`으로 먼저 차지한 요청) 다시 Redis를 써 보고 나머지는 그 결과가 나올 때까지 계속 건너뛰므로, Redis가 아직 멈춰 있어도 동시에 들어온 요청들이 함께 기다리지 않습니다. 써 본 호출이 성공하면 평소대로 돌아가고 실패하면 다시 5초를 셉니다. 캐시를 채우는 원래 메서드의 예외(TMDB 오류 등)는 Redis 오류가 아니므로 건너뛰기를 시작하지 않습니다. 삭제는 건너뛰지 않습니다. 건너뛰는 시간은 0보다 크고 Redis 명령 타임아웃보다 길어야 하며, 아니면 운영 캐시 구성(`CacheConfig`)이 시작하지 않습니다.
 
-영화 상세 캐시(`movieDetail.v1`)는 상세 화면이 영화 상세 API 와 예매 링크 API(영화관 목록과 맞출 제목이 필요)를 거의 동시에 부를 때 TMDB 를 두 번 부르지 않으려고 둡니다(api-inventory 2.3 방안 (a)). 같은 영화의 동시 미스는 앱 안에서 한 번으로 묶습니다(`SingleFlight`, 인물 상세와 같은 방식). 값에 TMDB 평점(vote_average)이 들어 있어 TTL 을 1시간으로 짧게 두었습니다. OMDb 평점과 감상 기록은 요청마다 새로 읽습니다. TV 상세와 서버 렌더링 영화 화면은 이 캐시를 쓰지 않습니다.
+영화 상세 캐시(`movieDetail.v1`)는 상세 화면이 영화 상세 API 와 예매 링크 API(영화관 목록과 맞출 제목이 필요)를 거의 동시에 부를 때 TMDB 를 두 번 부르지 않으려고 둡니다(api-inventory 2.3 방안 (a)). 같은 영화의 동시 미스는 앱 안에서 한 번으로 묶습니다(`SingleFlight`, 인물 상세와 같은 방식). 평점은 출처에 따라 다르게 다룹니다. TMDB 평점(vote_average)은 상세 정보의 일부로 이 캐시에 함께 들어가므로 최대 1시간 늦게 반영될 수 있고, 그래서 TTL 을 1시간으로 짧게 두었습니다. OMDb 평점(IMDb·로튼 토마토·메타크리틱)은 캐시하지 않고 요청마다 새로 읽습니다. 감상 기록도 요청마다 새로 읽습니다. TV 상세와 서버 렌더링 영화 화면은 이 캐시를 쓰지 않습니다.
 
 리프레시 토큰은 Redis 에 두지 않습니다. 재발급·폐기는 DB(`refresh_tokens`)만으로 판정합니다([auth.md](auth.md)).
 
