@@ -1,9 +1,13 @@
 import type {
   BadGatewayResponse,
+  BookingLink,
   InternalErrorResponse,
+  MovieDetailResponse,
   NotFoundResponse,
   PersonDetail,
+  SearchResultItem,
   ServiceUnavailableResponse,
+  TvDetailResponse,
 } from '../api/generated/model';
 
 // 가상의 인물·작품. 실제 인물 데이터를 쓰지 않는다. 이미지는 형식만 맞춘 TMDB CDN 경로다.
@@ -63,3 +67,62 @@ export const externalErrorProblem: BadGatewayResponse = {
   instance: '/api/people/9000001',
   code: 'EXTERNAL_ERROR',
 };
+
+// ── 영화·TV·검색(가상의 작품) ─────────────────────────────────
+export const movieFixture: MovieDetailResponse = {
+  movie: {
+    id: 9_300_001,
+    title: '겨울의 영사기사',
+    originalTitle: 'The Winter Projectionist',
+    tagline: '마지막 필름이 돌아가는 밤',
+    overview: '문을 닫는 단관 극장의 영사기사가 마지막 상영을 준비한다.\n\n관객은 단 한 명이다.',
+    posterPath: '/fixture-movie.jpg',
+    posterUrl: 'https://image.tmdb.org/t/p/w342/fixture-movie.jpg',
+    backdropUrl: 'https://image.tmdb.org/t/p/w1280/fixture-backdrop.jpg',
+    releaseDate: '2025-11-20',
+    runtime: 118,
+    genres: ['드라마', '가족'],
+  },
+  ratings: [
+    { source: 'TMDB', value: '7.8', maxScore: '/10', voteCount: 1234 },
+    { source: 'IMDb', value: '7.5/10', maxScore: null, voteCount: null },
+    { source: 'Rotten Tomatoes', value: '91%', maxScore: null, voteCount: null },
+  ],
+  murabel: { averageRating: 4.25, recordCount: 2 },
+  records: [
+    { id: 9_400_001, nickname: '영사기사', watchedDate: '2025-12-01', rating: 4.5, oneLiner: '필름 냄새가 나는 영화' },
+    { id: 9_400_002, nickname: '관리인', watchedDate: '2025-11-28', rating: 4, oneLiner: null },
+  ],
+};
+
+export const tvFixture: TvDetailResponse = {
+  tv: {
+    id: 9_300_101,
+    name: '등대지기들',
+    originalName: '등대지기들',
+    overview: '외딴 섬 등대를 지키는 세 사람의 사계절.',
+    posterPath: null,
+    posterUrl: null,
+    backdropUrl: null,
+    firstAirDate: '2024-03-02',
+    numberOfSeasons: 2,
+    numberOfEpisodes: 16,
+    genres: ['드라마'],
+  },
+  ratings: [{ source: 'TMDB', value: '8.1', maxScore: '/10', voteCount: 87 }],
+  murabel: { averageRating: null, recordCount: 0 },
+  records: [],
+};
+
+export const bookingLinksFixture: BookingLink[] = [
+  { cinema: 'CGV', url: 'https://cgv.co.kr/cnm/movieBook/movie', kind: 'MAIN' },
+  { cinema: '롯데시네마', url: 'https://www.lottecinema.co.kr/NLCHS/Ticketing?link_movieCd=99999', kind: 'DIRECT' },
+  { cinema: '메가박스', url: 'https://www.megabox.co.kr/booking', kind: 'MAIN' },
+  { cinema: '기타 영화관', url: 'https://search.naver.com/search.naver?query=fixture', kind: 'SEARCH' },
+];
+
+export const searchResultsFixture: SearchResultItem[] = [
+  { id: 9_300_001, mediaType: 'movie', title: '겨울의 영사기사', posterUrl: 'https://image.tmdb.org/t/p/w185/fixture-movie.jpg', releaseDate: '2025-11-20' },
+  { id: 9_300_101, mediaType: 'tv', title: '등대지기들', posterUrl: null, releaseDate: '2024-03-02' },
+  { id: 9_000_001, mediaType: 'person', title: '한서윤', posterUrl: 'https://image.tmdb.org/t/p/w185/fixture-profile.jpg', releaseDate: null },
+];

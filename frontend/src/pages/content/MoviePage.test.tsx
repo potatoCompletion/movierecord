@@ -1,0 +1,243 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { bookingLinksFixture, movieFixture, notFoundProblem, unavailableProblem } from '../../test/fixtures';
+import { jsonResponse, mockAuthApi, problemResponse, userFixture, type Route } from '../../test/mockApi';
+import { renderRoute } from '../../test/renderRoute';
+
+const ID = movieFixture.movie.id;
+const PATH = `/movie/${String(ID)}`;
+const DETAIL = `GET /api/movies/${String(ID)}`;
+const BOOKING = `GET /api/movies/${String(ID)}/booking-links`;
+
+/** 테스트가 정할 때까지 응답하지 않는 경로. 예매 링크가 상세보다 늦게 오는 상황을 만든다. */
+function deferred() {
+  let resolve: (response: Response) => void = () => undefined;
+  const promise = new Promise<Response>((r) => {
+    resolve = r;
+  });
+  const route: Route = () => promise;
+  return { route, resolve };
+}
+
+describe('MoviePage', () => {
+  it('200: 영화 정보, 평점, 감상평을 보여 주고 예매 버튼은 따로 늦게 나타난다', async () => {
+    const booking = deferred();
+    const api = mockAuthApi({
+      routes: { [DETAIL]: () => jsonResponse(movieFixture), [BOOKING]: booking.route },
+    });
+    renderRoute(PATH);
+
+    expect(screen.getByRole('status').textContent).toContain('불러오는 중');
+    expect(await screen.findByRole('heading', { level: 1, name: '겨울의 영사기사' })).toBeTruthy();
+
+    // 히어로
+    expect(screen.getByText('The Winter Projectionist')).toBeTruthy();
+    expect(screen.getByText('마지막 필름이 돌아가는 밤')).toBeTruthy();
+    expect(screen.getByRole('img', { name: '겨울의 영사기사 포스터' }).getAttribute('src')).toBe(
+      movieFixture.movie.posterUrl,
+    );
+    expect(screen.getByText('영화')).toBeTruthy();
+    expect(screen.getByText('2025년 11월 20일')).toBeTruthy();
+    expect(screen.getByText('118분')).toBeTruthy();
+    expect(screen.getByText('드라마, 가족')).toBeTruthy();
+    expect(screen.getByText(/관객은 단 한 명이다/)).toBeTruthy();
+
+    // 평점: 무라벨(소수 한 자리) + 외부 평점(TMDB 참여 수는 천 단위 구분)
+    expect(screen.getByText('4.3')).toBeTruthy();
+    expect(screen.getByText('(2명)')).toBeTruthy();
+    const external = screen.getByRole('list', { name: '외부 평점' });
+    expect(within(external).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'TMDB7.8/10(1,234)',
+      'IMDb7.5/10',
+      '로튼 토마토91%',
+    ]);
+
+    // 감상평: 서버 렌더링 기록 상세로 가는 일반 링크
+    const records = screen.getByRole('region', { name: '감상평 (2)' });
+    const recordLinks = within(records).getAllByRole('link');
+    expect(recordLinks.map((link) => link.getAttribute('href'))).toEqual(['/records/9400001', '/records/9400002']);
+    expect(within(records).getByText('2025.12.01')).toBeTruthy();
+    expect(within(records).getByText('필름 냄새가 나는 영화')).toBeTruthy();
+
+    // 상세는 그려졌지만 예매 링크는 아직: 버튼 대신 자리만 잡혀 있다.
+    expect(screen.queryByRole('button', { name: /예매하기/ })).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')?.textContent).toContain('예매 정보를 확인하는 중');
+    expect(api.keys()).toContain(BOOKING);
+
+    booking.resolve(jsonResponse(bookingLinksFixture));
+    const trigger = await screen.findByRole('button', { name: /예매하기/ });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
+  it('예매 메뉴: 열면 새 탭 링크 4줄, Esc 로 닫고 버튼으로 포커스를 돌린다', async () => {
+    mockAuthApi({
+      routes: { [DETAIL]: () => jsonResponse(movieFixture), [BOOKING]: () => jsonResponse(bookingLinksFixture) },
+    });
+    renderRoute(PATH);
+
+    const trigger = await screen.findByRole('button', { name: /예매하기/ });
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    const list = screen.getByRole('list', { name: '예매할 영화관' });
+    const links = within(list).getAllByRole('link');
+    expect(links).toHaveLength(4);
+    for (const [index, link] of links.entries()) {
+      expect(link.getAttribute('href')).toBe(bookingLinksFixture[index]?.url);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(link.textContent).toContain('(새 탭에서 열림)');
+    }
+    expect(links[1]?.textContent).toContain('이 영화로 바로 예매');
+    expect(links[0]?.textContent).toContain('예매 페이지에서 선택');
+    expect(links[3]?.textContent).toContain('네이버에서 상영관 찾기');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+
+    // 바깥을 누르면 닫힌다.
+    fireEvent.click(trigger);
+    fireEvent.pointerDown(document.body);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('예매 링크가 빈 목록이면(예매 불가·영화관 목록 장애) 버튼을 그리지 않는다', async () => {
+    mockAuthApi({ routes: { [DETAIL]: () => jsonResponse(movieFixture), [BOOKING]: () => jsonResponse([]) } });
+    renderRoute(PATH);
+
+    await screen.findByRole('heading', { level: 1, name: '겨울의 영사기사' });
+    await waitFor(() => {
+      expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    });
+    expect(screen.queryByRole('button', { name: /예매하기/ })).toBeNull();
+  });
+
+  it('예매 링크 요청이 실패해도 상세는 그대로이고 버튼만 없다(다시 보내지 않는다)', async () => {
+    const api = mockAuthApi({
+      routes: {
+        [DETAIL]: () => jsonResponse(movieFixture),
+        [BOOKING]: () => problemResponse(500, 'INTERNAL_ERROR'),
+      },
+    });
+    renderRoute(PATH);
+
+    await screen.findByRole('heading', { level: 1, name: '겨울의 영사기사' });
+    await waitFor(() => {
+      expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    });
+    expect(screen.queryByRole('button', { name: /예매하기/ })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.keys().filter((key) => key === BOOKING)).toHaveLength(1);
+  });
+
+  it('https 가 아닌 예매 주소는 그리지 않는다', async () => {
+    mockAuthApi({
+      routes: {
+        [DETAIL]: () => jsonResponse(movieFixture),
+        [BOOKING]: () =>
+          jsonResponse([
+            { cinema: 'CGV', url: 'https://cgv.co.kr/cnm/movieBook/movie', kind: 'MAIN' },
+            { cinema: '이상한 링크', url: 'javascript:alert(1)', kind: 'MAIN' },
+            { cinema: '평문', url: 'http://example.com/', kind: 'SEARCH' },
+          ]),
+      },
+    });
+    renderRoute(PATH);
+
+    fireEvent.click(await screen.findByRole('button', { name: /예매하기/ }));
+    const links = within(screen.getByRole('list', { name: '예매할 영화관' })).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual([expect.stringContaining('CGV')]);
+  });
+
+  it('비로그인: 감상평 남기기는 로그인 화면으로, 로그인 뒤 이 영화로 돌아온다', async () => {
+    mockAuthApi({ routes: { [DETAIL]: () => jsonResponse(movieFixture), [BOOKING]: () => jsonResponse([]) } });
+    renderRoute(PATH);
+
+    await screen.findByRole('heading', { level: 1, name: '겨울의 영사기사' });
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: '감상평 남기기' }).getAttribute('href')).toBe(
+        '/auth/login?next=%2Fmovie%2F9300001',
+      );
+    });
+  });
+
+  it('로그인: 감상평 남기기는 서버 렌더링 기록 작성 화면으로 작품 정보를 넘긴다', async () => {
+    mockAuthApi({
+      user: userFixture,
+      routes: { [DETAIL]: () => jsonResponse(movieFixture), [BOOKING]: () => jsonResponse([]) },
+    });
+    renderRoute(PATH);
+
+    await screen.findByRole('heading', { level: 1, name: '겨울의 영사기사' });
+    await screen.findByRole('button', { name: '로그아웃' });
+    const href = screen.getByRole('link', { name: '감상평 남기기' }).getAttribute('href') ?? '';
+    const url = new URL(href, 'http://localhost');
+    expect(url.pathname).toBe('/records/new');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      tmdbId: '9300001',
+      mediaType: 'movie',
+      title: '겨울의 영사기사',
+      posterPath: '/fixture-movie.jpg',
+    });
+  });
+
+  it('감상평이 없으면 평점 자리에 빈 표시와 첫 감상평 안내를 둔다', async () => {
+    mockAuthApi({
+      routes: {
+        [DETAIL]: () =>
+          jsonResponse({ ...movieFixture, murabel: { averageRating: null, recordCount: 0 }, records: [], ratings: [] }),
+        [BOOKING]: () => jsonResponse([]),
+      },
+    });
+    renderRoute(PATH);
+
+    await screen.findByRole('heading', { level: 1, name: '겨울의 영사기사' });
+    expect(screen.getByText('아직 평점이 없어요')).toBeTruthy();
+    expect(screen.getByText('(0명)')).toBeTruthy();
+    expect(screen.getByText(/첫 번째 감상평을 남겨 보세요/)).toBeTruthy();
+    expect(screen.queryByRole('list', { name: '외부 평점' })).toBeNull();
+  });
+
+  it('404: CONTENT_NOT_FOUND 면 찾을 수 없다고 안내하고 예매 링크는 남지 않는다', async () => {
+    const api = mockAuthApi({
+      routes: {
+        [DETAIL]: () => problemResponse(404, 'CONTENT_NOT_FOUND', { detail: notFoundProblem.detail }),
+        [BOOKING]: () => jsonResponse([]),
+      },
+    });
+    renderRoute(PATH);
+
+    expect(await screen.findByRole('heading', { level: 1, name: '영화를 찾을 수 없어요' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '검색하러 가기' }).getAttribute('href')).toBe('/search');
+    expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull();
+    expect(api.keys()).not.toContain(BOOKING);
+  });
+
+  it('503: Retry-After 를 안내하고 자동으로 다시 보내지 않는다', async () => {
+    const api = mockAuthApi({
+      routes: {
+        [DETAIL]: () =>
+          new Response(JSON.stringify(unavailableProblem), {
+            status: 503,
+            headers: { 'content-type': 'application/problem+json', 'retry-after': '10' },
+          }),
+      },
+    });
+    renderRoute(PATH);
+
+    expect(await screen.findByRole('heading', { level: 1, name: '영화 정보를 잠시 불러올 수 없어요' })).toBeTruthy();
+    expect(screen.getByText(/10초 뒤에 다시 시도해 주세요/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
+    expect(api.keys().filter((key) => key === DETAIL)).toHaveLength(1);
+  });
+
+  it.each(['abc', '0', '2147483648', '12abc'])('잘못된 ID(%s)는 API 를 부르지 않고 찾을 수 없음', async (rawId) => {
+    const api = mockAuthApi();
+    renderRoute(`/movie/${rawId}`);
+
+    expect(await screen.findByRole('heading', { level: 1, name: '영화를 찾을 수 없어요' })).toBeTruthy();
+    expect(api.keys().some((key) => key.startsWith('GET /api/movies'))).toBe(false);
+  });
+});

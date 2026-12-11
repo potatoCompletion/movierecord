@@ -137,7 +137,7 @@ compose가 앱 이미지는 `backend/`, 웹 이미지는 `frontend/`를 빌드 �
 
 | 경로 | 처리 |
 |------|------|
-| `/person/*` | SPA `index.html`(이미지 안 정적 파일, `Cache-Control: no-cache`) |
+| `/person/*`, `/movie/*`, `/tv/*`, `/search`(정확히), `/auth/login`, `/auth/signup` | SPA `index.html`(이미지 안 정적 파일, `Cache-Control: no-cache`) |
 | `/spa-assets/*` | 빌드 자산(해시 파일명, 1년 `immutable` 캐시, JS·CSS gzip) |
 | 그 밖의 모든 경로(`/api/` 포함) | 지금처럼 Spring(app:8080)으로 프록시. 로그인·회원가입 POST 레이트리밋도 그대로. 서버 렌더링 화면의 정적 파일(`static/` 아래 모든 파일)은 Spring이 `no-cache, private` + `Last-Modified` 재검증으로 내준다 |
 

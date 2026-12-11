@@ -1,13 +1,16 @@
-import type { ContentMediaType } from '../../api/generated/model';
+import { Link } from 'react-router';
+import type { SearchMediaType } from '../../api/generated/model';
+import { detailHref } from '../../lib/contentLinks';
 import { safeImageUrl } from '../../lib/imageUrl';
 import { MediaTypeBadge } from '../MediaTypeBadge/MediaTypeBadge';
 import styles from './PosterCard.module.css';
 
 interface PosterCardProps {
-  /** 지금은 인물 상세의 필모그래피만 있다. 다른 변형(boxoffice, search 등)은 화면을 옮길 때 추가한다. */
-  variant: 'filmography';
+  /** 인물 상세의 필모그래피, 검색 결과. 다른 변형(boxoffice 등)은 화면을 옮길 때 추가한다. */
+  variant: 'filmography' | 'search';
   tmdbId: number;
-  mediaType: ContentMediaType;
+  /** 검색 결과에는 인물도 있다(링크는 인물 상세, 이미지는 프로필 사진). */
+  mediaType: SearchMediaType;
   title: string | null | undefined;
   year: string | null | undefined;
   posterUrl: string | null | undefined;
@@ -15,18 +18,13 @@ interface PosterCardProps {
 
 const UNTITLED = '제목 정보 없음';
 
-/** 작품 상세 경로. API 가 준 숫자 ID 와 enum 으로만 만든다. */
-function contentHref(mediaType: ContentMediaType, tmdbId: number): string {
-  return mediaType === 'movie' ? `/movie/${tmdbId}` : `/tv/${tmdbId}`;
-}
-
 export function PosterCard({ variant, tmdbId, mediaType, title, year, posterUrl }: PosterCardProps) {
   const displayTitle = title?.trim() || UNTITLED;
   const src = safeImageUrl(posterUrl);
 
   return (
-    // 영화·TV 상세는 아직 서버 렌더링 화면이라 라우터 Link 가 아닌 일반 링크로 이동한다.
-    <a className={styles.card} data-variant={variant} href={contentHref(mediaType, tmdbId)}>
+    // 영화·TV·인물 상세는 모두 SPA 화면이라 라우터 Link 로 이동한다(nginx 가 세 경로를 SPA 로 서빙).
+    <Link className={styles.card} data-variant={variant} to={detailHref(mediaType, tmdbId)}>
       <span className={styles.poster}>
         {src ? (
           // 같은 링크 안에 제목 텍스트가 있으므로 포스터는 장식 이미지로 둔다(링크 이름 중복 방지).
@@ -42,6 +40,6 @@ export function PosterCard({ variant, tmdbId, mediaType, title, year, posterUrl 
         {year && <span>{year}</span>}
         <MediaTypeBadge mediaType={mediaType} />
       </span>
-    </a>
+    </Link>
   );
 }

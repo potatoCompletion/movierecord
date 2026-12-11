@@ -4,8 +4,7 @@ Thymeleaf 서버 렌더링 화면을 React SPA로 옮기기 위한 설계 문서
 
 현재 상태(전환 순서는 [api-inventory.md 4장](api-inventory.md#4-권장-전환-순서)):
 
-- 끝남: 기반(spec-first `api/openapi.yaml`과 코드 생성, RFC 9457 `Problem` 오류, CSRF·silent refresh 래퍼), 인증 화면(`/auth/login`, `/auth/signup`), 인물 상세(`/person/{id}`)
-- 1단계 나머지(검색 `/search`, 영화·TV 상세 `/movie/{id}`, `/tv/{id}`): API(`GET /api/search`, `GET /api/search/titles`, `GET /api/movies/{id}`, `GET /api/movies/{id}/booking-links`, `GET /api/tv/{id}`)를 먼저 넣고, 화면과 nginx 전환은 뒤따르는 변경에서 합니다
+- 끝남: 기반(spec-first `api/openapi.yaml`과 코드 생성, RFC 9457 `Problem` 오류, CSRF·silent refresh 래퍼), 인증 화면(`/auth/login`, `/auth/signup`), 1단계 읽기 전용 공개 화면 — 인물 상세(`/person/{id}`), 검색(`/search`), 영화·TV 상세(`/movie/{id}`, `/tv/{id}`, 예매 링크는 `GET /api/movies/{id}/booking-links`로 따로 불러옴). nginx 가 이 경로들을 SPA 로 서빙하고, 같은 화면의 서버 렌더링 컨트롤러는 정리 단계까지 남겨 둡니다
 - 남음: 홈 → 기록 → 마이페이지 → 관리자 → 정리(Thymeleaf·`/api/tmdb/*` 제거)
 
 ## 문서

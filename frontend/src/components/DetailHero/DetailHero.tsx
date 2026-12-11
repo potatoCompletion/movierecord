@@ -8,39 +8,67 @@ export interface DetailHeroMeta {
 }
 
 interface DetailHeroProps {
-  /** movie/tv 변형은 해당 화면을 옮길 때 추가한다. */
-  variant: 'person';
+  /** person: 인물 사진, movie/tv: 포스터와 배경 이미지. */
+  variant: 'person' | 'movie' | 'tv';
   title: string;
   subtitle?: string | null;
   imageUrl: string | null | undefined;
   imageAlt: string;
+  /** 배경 이미지(movie/tv). 흐리게 깔고 그 위에 ambient 감쇠를 덮는다. 없으면 ambient 색만. */
+  backdropUrl?: string | null;
+  /** 제목 위 작은 표시(작품 종류 배지 등). */
+  eyebrow?: ReactNode;
+  /** 부제 아래 한 줄(태그라인 등). */
+  tagline?: string | null;
   meta: readonly DetailHeroMeta[];
+  /** 메타 아래(평점, 행동 버튼). */
+  footer?: ReactNode;
   /** 히어로 아래, 이미지 오른쪽 열에 이어지는 본문(소개 등). */
   children?: ReactNode;
 }
 
-export function DetailHero({ variant, title, subtitle, imageUrl, imageAlt, meta, children }: DetailHeroProps) {
+export function DetailHero({
+  variant,
+  title,
+  subtitle,
+  imageUrl,
+  imageAlt,
+  backdropUrl,
+  eyebrow,
+  tagline,
+  meta,
+  footer,
+  children,
+}: DetailHeroProps) {
   const src = safeImageUrl(imageUrl);
+  const backdrop = safeImageUrl(backdropUrl);
+  const missingImageLabel = variant === 'person' ? `${title} 사진 없음` : `${title} 포스터 없음`;
 
   return (
     <section className={styles.hero} data-variant={variant} aria-labelledby="detail-title">
       <div className={styles.stage}>
+        {backdrop && (
+          // 장식 이미지. 같은 작품의 포스터와 제목이 바로 옆에 있다.
+          <img className={styles.backdrop} src={backdrop} alt="" width={1280} height={720} decoding="async" />
+        )}
         <div className={styles.stageInner}>
           <div className={styles.portrait}>
             {src ? (
               <img className={styles.portraitImage} src={src} alt={imageAlt} width={342} height={513} fetchPriority="high" />
             ) : (
-              <span className={styles.portraitFallback} role="img" aria-label={`${title} 사진 없음`}>
+              <span className={styles.portraitFallback} role="img" aria-label={missingImageLabel}>
                 {title.slice(0, 1)}
               </span>
             )}
           </div>
           <div className={styles.heading}>
-            <div>
+            <div className={styles.titleBlock}>
+              {eyebrow}
               <h1 id="detail-title" className={styles.title}>
                 {title}
               </h1>
               {subtitle && <p className={styles.subtitle}>{subtitle}</p>}
+              {tagline && <p className={styles.tagline}>{tagline}</p>}
             </div>
             {meta.length > 0 && (
               <dl className={styles.meta}>
@@ -52,6 +80,7 @@ export function DetailHero({ variant, title, subtitle, imageUrl, imageAlt, meta,
                 ))}
               </dl>
             )}
+            {footer}
           </div>
         </div>
       </div>

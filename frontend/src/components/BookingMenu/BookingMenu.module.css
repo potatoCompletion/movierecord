@@ -1,0 +1,177 @@
+@layer components {
+  /* 불러오는 동안 버튼 폭만큼 자리를 잡는다. 액션 줄의 마지막이라 사라져도 세로 이동이 없다. */
+  .placeholder {
+    display: inline-flex;
+  }
+
+  .placeholderSkeleton {
+    width: 7.5rem;
+    height: 44px;
+    border-radius: var(--radius-control);
+  }
+
+  .root {
+    position: relative;
+    display: inline-flex;
+    animation: appear var(--dur-fast) var(--ease-out);
+  }
+
+  .trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    padding-inline: var(--space-5);
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: var(--text-control);
+    font-weight: 600;
+    line-height: var(--leading-control);
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      transform var(--dur-instant) var(--ease-out);
+  }
+
+  .trigger:hover {
+    background: var(--color-surface-raised);
+  }
+
+  .trigger:active {
+    transform: scale(0.98);
+  }
+
+  .trigger:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+
+  .caret {
+    font-size: 0.75em;
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  .root[data-open] .caret {
+    transform: rotate(180deg);
+  }
+
+  /* 버튼과 패널 사이 여백도 패널의 일부로 둔다(포인터가 지나가도 끊기지 않게). */
+  .panel {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    z-index: 20;
+    min-width: 17rem;
+    padding-top: var(--space-2);
+  }
+
+  .panel[hidden] {
+    display: none;
+  }
+
+  .list {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding: var(--space-2);
+    list-style: none;
+    border-radius: var(--radius-card);
+    background: var(--color-surface-overlay);
+    box-shadow: var(--elev-2);
+  }
+
+  .item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-control);
+    color: var(--color-text);
+    text-decoration: none;
+  }
+
+  .item:hover,
+  .item:focus-visible {
+    background: var(--color-accent-wash);
+  }
+
+  .item:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+
+  .cinema {
+    font-weight: 600;
+  }
+
+  .hint {
+    grid-column: 1;
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--color-text-tertiary);
+  }
+
+  /* 이 영화가 이미 골라진 링크만 금색 점과 금색 안내(design-direction 3-5). */
+  .item[data-kind='DIRECT'] .cinema::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: var(--space-2);
+    vertical-align: middle;
+    border-radius: 50%;
+    background: var(--color-accent);
+  }
+
+  .item[data-kind='DIRECT'] .hint {
+    color: var(--color-accent);
+  }
+
+  .external {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    color: var(--color-text-tertiary);
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  .item:hover .external,
+  .item:focus-visible .external {
+    transform: translate(2px, -2px);
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  /* 좁은 화면은 패널을 버튼 폭에 맞춰 아래로 편다. */
+  @media (max-width: 599px) {
+    .panel {
+      position: fixed;
+      inset: auto 0 0;
+      top: auto;
+      padding: var(--space-3);
+      padding-bottom: max(var(--space-3), env(safe-area-inset-bottom));
+    }
+
+    .item {
+      min-height: 56px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .root,
+    .caret,
+    .external,
+    .trigger {
+      animation: none;
+      transition: none;
+    }
+  }
+}

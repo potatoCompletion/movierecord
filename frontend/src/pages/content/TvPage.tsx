@@ -1,0 +1,57 @@
+import { useParams } from 'react-router';
+import { useGetTv } from '../../api/generated/content/content';
+import type { TvDetailResponse } from '../../api/generated/model';
+import type { DetailHeroMeta } from '../../components/DetailHero/DetailHero';
+import { parseTmdbId, yearOf } from '../../lib/format';
+import { ContentDetail, ContentSkeleton, type ContentDetailModel } from './ContentDetail';
+import { ContentError, ContentNotFound } from './ContentError';
+
+export function TvPage() {
+  const tvId = parseTmdbId(useParams().tvId);
+  if (tvId === null) return <ContentNotFound noun="TV 시리즈" />;
+  return <TvView key={tvId} tvId={tvId} />;
+}
+
+function TvView({ tvId }: { tvId: number }) {
+  const query = useGetTv(tvId);
+
+  if (query.isError) {
+    return (
+      <ContentError
+        noun="TV 시리즈"
+        error={query.error}
+        retrying={query.isFetching}
+        onRetry={() => {
+          void query.refetch();
+        }}
+      />
+    );
+  }
+  if (query.isPending) return <ContentSkeleton label="TV 시리즈 정보를 불러오는 중이에요" />;
+  // TV 는 예매 링크가 없다(서버 렌더링 화면과 같음).
+  return <ContentDetail content={toModel(query.data)} />;
+}
+
+function toModel({ tv, ratings, murabel, records }: TvDetailResponse): ContentDetailModel {
+  const meta: DetailHeroMeta[] = [];
+  const firstAirYear = yearOf(tv.firstAirDate);
+  if (firstAirYear) meta.push({ term: '첫 방영', detail: `${firstAirYear}년` });
+  if (tv.numberOfSeasons) meta.push({ term: '시즌', detail: `${String(tv.numberOfSeasons)}시즌` });
+  if (tv.numberOfEpisodes) meta.push({ term: '에피소드', detail: `${String(tv.numberOfEpisodes)}화` });
+  if (tv.genres.length > 0) meta.push({ term: '장르', detail: tv.genres.join(', ') });
+  return {
+    mediaType: 'tv',
+    tmdbId: tv.id,
+    title: tv.name,
+    originalTitle: tv.originalName,
+    tagline: null,
+    overview: tv.overview,
+    posterPath: tv.posterPath,
+    posterUrl: tv.posterUrl,
+    backdropUrl: tv.backdropUrl,
+    meta,
+    ratings,
+    murabel,
+    records,
+  };
+}

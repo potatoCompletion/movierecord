@@ -16,6 +16,20 @@
     transition: background var(--dur-scene) var(--ease-out);
   }
 
+  /* 배경 이미지는 흐리게 깔고 위 그라데이션이 잉크로 덮는다. 레이아웃에 끼지 않는다. */
+  .backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 25%;
+    opacity: 0.28;
+    filter: saturate(0.8);
+    mask-image: linear-gradient(to bottom, black 40%, transparent);
+  }
+
   .stageInner,
   .belowInner {
     display: grid;
@@ -62,6 +76,17 @@
     display: grid;
     gap: var(--space-5);
     padding-bottom: var(--space-2);
+  }
+
+  .titleBlock {
+    display: grid;
+    gap: var(--space-2);
+    justify-items: start;
+  }
+
+  .tagline {
+    max-width: var(--measure-sans);
+    color: var(--color-text-secondary);
   }
 
   .title {
