@@ -67,9 +67,17 @@ jobs:
           build-contexts: |
             api=api
           push: false
+          # 아래 스모크 테스트가 쓰도록 러너의 Docker 에 이미지를 넣는다.
+          load: true
           tags: movierecord:ci
           cache-from: type=gha,scope=ci-app
           cache-to: ${{ github.ref == 'refs/heads/master' && 'type=gha,mode=max,scope=ci-app' || '' }}
+
+      # 운영 docker-compose.yml 의 app·mysql·redis 정의로 이미지를 띄워 healthcheck 가 healthy 가 되는지,
+      # 앱이 root 가 아닌 고정 UID 로 돌고 /tmp(GC 로그)에 쓸 수 있는지 확인한다. 시크릿은 일회용 임의 값이다.
+      - name: Smoke test app image
+        working-directory: .
+        run: bash scripts/ci/app-smoke.sh movierecord:ci
 
   # nginx/default.conf 문법·참조 검증. 운영 웹 이미지의 베이스(nginx:stable)로 nginx -t 를 돌린다.
   # 운영과 같은 경로에 include 파일(nginx/snippets/)도 마운트한다.

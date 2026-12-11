@@ -12,6 +12,7 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 - master는 브랜치 보호 규칙으로 직접 push가 막혀 있고, PR은 CI의 `build` job이 통과해야 머지할 수 있습니다.
 - `backend/Dockerfile`은 `backend/`를 빌드 컨텍스트로 `./gradlew clean bootJar -x test`를 실행해 이미지를 만듭니다. 테스트는 CI에서 이미 끝났다는 전제이므로 CD가 이미지를 빌드할 때 반복하지 않습니다.
 - `backend/Dockerfile`은 소스를 복사하기 전에 빌드 스크립트·wrapper만으로 의존성 레이어를 만들고([이미지 빌드](#이미지-빌드)), CI·CD는 BuildKit 레이어 캐시를 GitHub Actions 캐시(`type=gha`)에 남깁니다. 빌드 스크립트(`build.gradle`, `settings.gradle`, `gradle.properties`, `gradle/`, `gradlew`)가 그대로면 Docker 빌드가 Maven Central에서 의존성을 다시 받지 않습니다. CI 캐시(`scope=ci-app`)는 setup-gradle 캐시처럼 master에서만 쓰고 PR은 읽기만 하며, CD 앱 이미지(기본 scope)·웹 이미지(`scope=web`) 캐시와 나눠 둡니다.
+- `build` 잡은 이어서 그 앱 이미지를 운영 `docker-compose.yml`의 app·mysql·redis 정의로 띄워, app의 [healthcheck](#컨테이너-시작-순서)가 healthy가 되는지, 앱 프로세스가 root가 아닌 UID/GID 10001로 돌고 `/tmp`에 GC 로그를 쓰는지 확인합니다([`scripts/ci/app-smoke.sh`](../scripts/ci/app-smoke.sh)). 시크릿은 실행마다 만든 임의 값이고, override로 awslogs 대신 json-file 로깅을 쓰며 호스트 포트는 열지 않습니다.
 - CI의 `frontend` 잡은 React SPA의 린트·타입 검사·테스트·빌드 뒤 [웹 이미지](#웹-이미지-nginx--spa)(`frontend/Dockerfile`)를 빌드하고, 운영 nginx 설정으로 띄워 라우팅·헤더(Spring으로 넘기는 전달 헤더 포함)를 확인합니다([`scripts/ci/web-smoke.sh`](../scripts/ci/web-smoke.sh)). `nginx-config` 잡은 `nginx/default.conf`와 include 파일(`nginx/snippets/`)로 `nginx -t`를 돌립니다.
 - `compose-config` 잡은 compose 파일을 해석해 보고, `docker-compose.yml`의 nginx 마운트 목록과 `scripts/deploy.sh` 배포 전 검증의 마운트 목록이 같은지, 배포 전 검증이 `nginx/` 설정을 배포 커밋에서 푼 임시 디렉터리에서 읽는지 확인합니다([`scripts/ci/check-nginx-mounts.sh`](../scripts/ci/check-nginx-mounts.sh)). `deploy-scripts` 잡은 `scripts/` 셸 스크립트에 `bash -n`과 shellcheck를 돌리고, CD 빌드 대상 판단([`scripts/ci/plan-images.sh`](../scripts/ci/plan-images.sh))을 임시 저장소로 테스트합니다([`plan-images.test.sh`](../scripts/ci/plan-images.test.sh)).
 
@@ -220,6 +221,27 @@ COPY --from=builder /app/build/libs/*.jar app.jar
 
 JVM 옵션은 `JAVA_TOOL_OPTIONS` 환경 변수로 주입합니다. Dockerfile을 수정하지 않고 Compose 설정만으로 힙 크기를 조정할 수 있어, 인스턴스 사양이 바뀌어도 이미지 재빌드가 필요 없습니다.
 
+### 실행 사용자
+
+앱 컨테이너는 root가 아닌 전용 사용자 `movierecord`(UID/GID **10001** 고정, `USER 10001:10001`)로 실행합니다. `app.jar`는 root 소유라 앱은 읽기만 합니다. 앱이 쓰는 곳은 컨테이너 안 `/tmp`(`JAVA_TOOL_OPTIONS`의 GC 로그 `/tmp/gc.log`와 OOM 힙 덤프, 내장 Tomcat 임시 디렉터리)뿐이고, 로그는 표준 출력(awslogs)으로만 나갑니다. `/tmp`는 베이스 이미지에서 누구나 쓸 수 있고(1777), app 서비스에는 볼륨·바인드 마운트가 없으므로 호스트 쪽 소유권을 맞출 것이 없습니다. 앞으로 app에 호스트 디렉터리나 볼륨을 마운트해 쓰게 하면 그 경로를 `10001:10001`로 `chown`해야 합니다. 서버에 `docker-compose.override.yml`을 두면 compose가 자동으로 함께 읽으므로, 거기서 app에 마운트를 더할 때도 마찬가지입니다.
+
+- 컨테이너 안에서 root 권한이 필요한 작업(디버깅용 패키지 설치 등)은 `docker compose exec -u root app ...`로 합니다. 힙 덤프는 지금처럼 `docker cp movierecord-app:/tmp/<파일> .`로 꺼냅니다.
+- [monitoring.md](monitoring.md)의 헬스 체크(`docker exec movierecord-app curl ...`)는 사용자와 관계없이 그대로 동작합니다.
+- 웹 이미지(nginx)는 공식 `nginx:stable` 방식 그대로 둡니다. 마스터 프로세스만 root(80·443 바인딩, 설정과 인증서 읽기)이고 요청을 처리하는 worker는 `nginx` 사용자로 돕니다. 마스터까지 비root로 바꾸려면 1024 미만 포트를 쓸 수 없어 listen 포트(`nginx/default.conf`)와 compose 포트 매핑, pid 파일 경로(배포 스크립트의 기동 확인), 인증서 파일 읽기 권한(certbot 갱신 때마다 다시 맞춰야 함)을 함께 바꿔야 하므로 별도 작업으로 다룹니다.
+
 ## 컨테이너 시작 순서
 
 `depends_on` + `healthcheck`로 MySQL과 Redis가 완전히 기동한 뒤에만 Spring Boot 컨테이너가 시작됩니다. `mysqladmin ping`을 10초 간격·최대 10회 재시도해 초기화 중 연결 실패를 방지합니다.
+
+Spring Boot 컨테이너(app)에도 healthcheck가 있습니다. 컨테이너 안에서 관리 포트의 readiness 프로브(`curl http://127.0.0.1:9090/actuator/health/readiness`, Spring Boot 4가 기본으로 켜는 health 그룹)를 부릅니다.
+
+| 항목 | 값 | 근거 |
+|------|----|------|
+| `interval` | 10s | 앱이 준비되면 늦어도 10초 안에 `healthy`로 바뀝니다. MySQL·Redis healthcheck와 같은 주기 |
+| `timeout` | 5s | curl은 4초(`--max-time`)에 먼저 끊습니다 |
+| `retries` | 3 | 기동 뒤 연속 3회(약 30초) 응답하지 못하면 `unhealthy` |
+| `start_period` | 90s | 운영에서 새 앱 컨테이너가 요청을 받기까지 약 25초(CD 스모크 테스트 로그)라 3배 넘게 둡니다. 이 동안의 실패는 retries에 세지 않고, 성공하면 바로 `healthy`가 됩니다 |
+
+- readiness 그룹은 앱의 기동 상태(`readinessState`)만 보고 DB·Redis·외부 API·서킷 상태는 보지 않습니다. 의존 대상이 잠시 흔들려도 `unhealthy`로 뒤집히지 않게 하려는 것이고, 전체 상태(`/actuator/health`)는 [monitoring.md](monitoring.md)의 1분 주기 체크가 지표로 남깁니다.
+- 상태는 `docker compose ps`의 `(healthy)`/`(unhealthy)`로 보입니다. `unhealthy`가 돼도 Docker는 컨테이너를 재시작하지 않습니다(`restart: always`는 프로세스가 끝났을 때만 동작).
+- nginx는 `depends_on: app`으로 **시작 순서만** 따르고 `condition: service_healthy`는 쓰지 않습니다. nginx는 기동할 때 `app` 이름만 풀리면 되고, healthy를 조건으로 걸면 앱이 healthy가 되지 못할 때 nginx를 새로 만드는 배포에서 SPA 정적 화면까지 뜨지 않으며, `scripts/deploy.sh`의 `docker compose up -d`도 매 배포 앱 기동을 기다리게 됩니다(compose는 의존 조건을 서비스를 시작할 때마다 확인합니다). 지금은 healthcheck를 기다리는 서비스가 없어 배포 시간과 배포 스크립트 동작은 그대로이고, 배포 뒤 앱 응답은 전과 같이 CD 스모크 테스트가 nginx를 거쳐 확인합니다.

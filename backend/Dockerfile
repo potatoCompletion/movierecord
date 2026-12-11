@@ -25,10 +25,21 @@ RUN ./gradlew clean bootJar -x test
 
 FROM eclipse-temurin:21-jre
 
+# 앱은 root 가 아닌 전용 사용자(고정 UID/GID 10001)로 실행한다. UID 를 고정해 두면 나중에 호스트 디렉터리를
+# 마운트할 때 chown 할 대상이 분명하다. 베이스 이미지의 ubuntu 사용자(1000)와 겹치지 않는 값이다.
+# 컨테이너가 쓰는 곳은 /tmp 뿐이다(docker-compose.yml 의 JAVA_TOOL_OPTIONS: GC 로그·OOM 힙 덤프, 내장 Tomcat 임시 디렉터리).
+# /tmp 는 베이스 이미지에서 누구나 쓸 수 있고(1777), 앱 로그는 표준 출력으로만 나간다. app.jar 는 root 소유로 두어 읽기만 한다.
+RUN groupadd --system --gid 10001 movierecord \
+    && useradd --system --uid 10001 --gid movierecord --create-home --home-dir /home/movierecord \
+        --shell /usr/sbin/nologin movierecord
+
 WORKDIR /app
 
 COPY --from=builder /app/build/libs/*.jar app.jar
 
 EXPOSE 8080
+
+# 숫자로 적어 이미지 메타데이터만 보고도 root 가 아님을 알 수 있게 한다(docker inspect, runAsNonRoot 류 검사).
+USER 10001:10001
 
 CMD ["java", "-jar", "app.jar"]
