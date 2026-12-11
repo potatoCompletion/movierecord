@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { departmentLabel, formatBirthday, formatCount, formatDotDate, formatRating, parseTmdbId, yearOf } from './format';
+import {
+  ddayLabel,
+  departmentLabel,
+  formatBirthday,
+  formatCount,
+  formatDotDate,
+  formatDotMonthDay,
+  formatMonthDay,
+  formatRating,
+  parseTmdbId,
+  yearOf,
+} from './format';
 import { safeImageUrl } from './imageUrl';
 
 describe('parseTmdbId', () => {
@@ -69,5 +80,25 @@ describe('작품 상세 표기', () => {
     expect(formatRating(4.25)).toBe('4.3');
     expect(formatRating(4)).toBe('4.0');
     expect(formatCount(37000)).toBe('37,000');
+  });
+});
+
+describe('홈 화면 날짜·D-day 표기', () => {
+  it('formatMonthDay: 기준일을 "M월 d일" 로', () => {
+    expect(formatMonthDay('2026-12-10')).toBe('12월 10일');
+    expect(formatMonthDay('2026-01-05')).toBe('1월 5일');
+    expect(formatMonthDay('어제')).toBe('어제');
+  });
+
+  it('formatDotMonthDay: 날짜와 오프셋 있는 일시를 "MM.dd" 로, 브라우저 시간대로 바꾸지 않는다', () => {
+    expect(formatDotMonthDay('2026-12-14')).toBe('12.14');
+    expect(formatDotMonthDay('2026-12-09T23:30:00+09:00')).toBe('12.09');
+    expect(formatDotMonthDay('12/09')).toBeNull();
+  });
+
+  it('ddayLabel: 당일은 D-DAY, 재개봉은 앞에 표시', () => {
+    expect(ddayLabel(0, false)).toBe('D-DAY');
+    expect(ddayLabel(3, false)).toBe('D-3');
+    expect(ddayLabel(3, true)).toBe('재개봉 · D-3');
   });
 });

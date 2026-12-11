@@ -1,6 +1,6 @@
 # frontend — 무라벨 React SPA
 
-Thymeleaf 화면을 옮기고 있는 React SPA입니다. 지금은 검색(`/search?q=`), 영화·TV·인물 상세(`/movie/:movieId`, `/tv/:tvId`, `/person/:personId`)와 로그인·회원가입(`/auth/login`, `/auth/signup`)을 옮겼습니다. 설계는 [docs/spa-migration](../docs/spa-migration/README.md)에 있고, 디자인 토큰은 [design-direction.md](../docs/spa-migration/design-direction.md)("영사실")를 따릅니다.
+Thymeleaf 화면을 옮기고 있는 React SPA입니다. 지금은 홈(`/`), 검색(`/search?q=`), 영화·TV·인물 상세(`/movie/:movieId`, `/tv/:tvId`, `/person/:personId`)와 로그인·회원가입(`/auth/login`, `/auth/signup`)을 옮겼습니다. 설계는 [docs/spa-migration](../docs/spa-migration/README.md)에 있고, 디자인 토큰은 [design-direction.md](../docs/spa-migration/design-direction.md)("영사실")를 따릅니다.
 
 Vite, React, TypeScript(strict), React Router, TanStack Query를 씁니다. API 클라이언트는 [orval](https://orval.dev)로 `api/openapi.yaml`에서 생성합니다.
 
@@ -65,7 +65,8 @@ src/
 - CSS는 `@layer reset, tokens, base, components, utilities` 순서를 고정합니다. 컴포넌트 CSS Module은 `@layer components` 안에 씁니다.
 - 서체(Pretendard, Hahmlet)는 npm 패키지로 셀프 호스팅합니다. 외부 CDN을 쓰지 않습니다.
 - 이미지는 API가 준 TMDB CDN URL을 그대로 씁니다. 클라이언트에서 URL을 조립하지 않고, `dangerouslySetInnerHTML`을 쓰지 않습니다.
-- 아직 SPA로 옮기지 않은 화면(홈, 영화·TV 상세, 검색, 감상평, 마이페이지, 관리자 등)으로는 일반 `<a>` 링크로 이동합니다.
+- 아직 SPA로 옮기지 않은 화면(감상평, 마이페이지, 관리자 등)으로는 일반 `<a>` 링크로 이동합니다.
+- 홈의 가로 레일은 라이브러리 없이 CSS scroll-snap 으로 만들었습니다(`src/pages/home/Rail.tsx`). 스포트라이트는 8초마다 넘기고 정지 버튼이 있으며, 움직임 줄이기를 켜면 자동으로 넘기지 않습니다.
 
 ## Docker (웹 이미지)
 
@@ -106,8 +107,8 @@ bash scripts/ci/web-smoke.sh movierecord-web:local
 
 운영 nginx(`nginx/default.conf`)를 이 이미지로 바꾸면서 아래를 모두 적용했습니다. SPA로 옮기는 화면을 늘릴 때도 같은 규칙을 따릅니다.
 
-- **`add_header` 상속**: `location`에 `add_header`가 하나라도 있으면 바깥(server) 블록의 `add_header`를 물려받지 않습니다. 보안 헤더를 [nginx/snippets/spa-security-headers.conf](../nginx/snippets/spa-security-headers.conf)로 빼고 `add_header`를 쓰는 SPA `location`(`/person/`, `/movie/`, `/tv/`, `= /search`, `= /auth/login`, `= /auth/signup`, `/spa-assets/`)마다 include합니다. Spring으로 프록시하는 `location`에는 넣지 않습니다(Spring Security가 붙이므로 중복).
+- **`add_header` 상속**: `location`에 `add_header`가 하나라도 있으면 바깥(server) 블록의 `add_header`를 물려받지 않습니다. 보안 헤더를 [nginx/snippets/spa-security-headers.conf](../nginx/snippets/spa-security-headers.conf)로 빼고 `add_header`를 쓰는 SPA `location`(`= /`, `/person/`, `/movie/`, `/tv/`, `= /search`, `= /auth/login`, `= /auth/signup`, `/spa-assets/`)마다 include합니다. Spring으로 프록시하는 `location`에는 넣지 않습니다(Spring Security가 붙이므로 중복).
 - **보안 헤더**: SPA HTML은 nginx가 직접 주므로 Spring Security가 지금 붙이는 것과 같은 값(`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection: 0`, `Strict-Transport-Security`)을 nginx에서 붙입니다. 여기에 `Referrer-Policy`와 CSP를 더합니다.
-- **SPA fallback 범위**: `location /`에는 `try_files`를 두지 않습니다. 옮긴 접두사에만 둡니다(`location ^~ /person/`, `^~ /movie/`, `^~ /tv/`, `try_files $uri /index.html =404`). 다른 경로와 섞인 `/auth/*`와 `/search`는 정확히 일치하는 경로만 둡니다(`location = /auth/login`, `= /search`, `try_files /index.html =404`, `/search/`는 `/search`로 301). `/api/search`·`/api/movies/*` 같은 API 는 접두사가 달라 Spring 으로 갑니다. `POST /auth/logout` 등 나머지 `/auth/*`는 Spring 입니다. `=404`를 마지막에 둬서 `/index.html`이 location 안에서 바로 서빙되고 Spring 프록시로 내부 리다이렉트되지 않습니다. `index.html`은 `Cache-Control: no-cache`입니다. 나머지 경로와 `/api/`는 계속 Spring으로 보냅니다.
+- **SPA fallback 범위**: `location /`에는 `try_files`를 두지 않습니다. 옮긴 접두사에만 둡니다(`location ^~ /person/`, `^~ /movie/`, `^~ /tv/`, `try_files $uri /index.html =404`). 다른 경로와 섞인 `/`, `/auth/*`, `/search`는 정확히 일치하는 경로만 둡니다(`location = /`, `= /auth/login`, `= /search`, `try_files /index.html =404`, `/search/`는 `/search`로 301). `/api/search`·`/api/movies/*` 같은 API 는 접두사가 달라 Spring 으로 갑니다. `POST /auth/logout` 등 나머지 `/auth/*`는 Spring 입니다. `=404`를 마지막에 둬서 `/index.html`이 location 안에서 바로 서빙되고 Spring 프록시로 내부 리다이렉트되지 않습니다. `index.html`은 `Cache-Control: no-cache`입니다. 나머지 경로와 `/api/`는 계속 Spring으로 보냅니다.
 - **자산 경로**: `location ^~ /spa-assets/`를 이미지의 정적 파일로 보내고 `Cache-Control: public, max-age=31536000, immutable`로 캐시합니다(해시 파일명). 없는 파일은 404이고 오래 캐시하지 않습니다. JS·CSS는 gzip으로 보냅니다. Spring 정적 경로(`/css/`, `/js/`, `/images/`)와 겹치지 않습니다.
 - **CSP**: `img-src`에 `https://image.tmdb.org`를 넣었습니다. 클라이언트도 이 출처의 이미지만 그립니다(`src/lib/imageUrl.ts`). 빌드가 작은 서체 조각을 `data:` URI로 인라인하므로 `font-src`에 `data:`가 있습니다. 새 외부 출처(이미지·API·서체)를 쓰게 되면 이 파일의 CSP를 같이 고칩니다.

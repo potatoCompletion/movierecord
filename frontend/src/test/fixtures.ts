@@ -1,6 +1,12 @@
 import type {
   BadGatewayResponse,
   BookingLink,
+  HomeBoxOffice,
+  HomeNowPlayingMovie,
+  HomeRecentRecord,
+  HomeSpotlight,
+  HomeTopRating,
+  HomeUpcomingMovie,
   InternalErrorResponse,
   MovieDetailResponse,
   NotFoundResponse,
@@ -125,4 +131,98 @@ export const searchResultsFixture: SearchResultItem[] = [
   { id: 9_300_001, mediaType: 'movie', title: '겨울의 영사기사', posterUrl: 'https://image.tmdb.org/t/p/w185/fixture-movie.jpg', releaseDate: '2025-11-20' },
   { id: 9_300_101, mediaType: 'tv', title: '등대지기들', posterUrl: null, releaseDate: '2024-03-02' },
   { id: 9_000_001, mediaType: 'person', title: '한서윤', posterUrl: 'https://image.tmdb.org/t/p/w185/fixture-profile.jpg', releaseDate: null },
+];
+
+// ── 홈(GET /api/home/*). 가상의 작품·닉네임이다. ──────────────────────────
+export const homeSpotlightsFixture: HomeSpotlight[] = [
+  {
+    tmdbId: 9_400_001,
+    mediaType: 'movie',
+    title: '겨울의 영사기사',
+    originalTitle: 'The Winter Projectionist',
+    posterUrl: 'https://image.tmdb.org/t/p/w500/fixture-spot-1.jpg',
+    backdropUrl: 'https://image.tmdb.org/t/p/w1280/fixture-spot-1b.jpg',
+    releaseYear: '2025',
+    overview: '폐관을 앞둔 단관 극장의 마지막 겨울.',
+    tmdbRating: 7.66,
+    rtScore: '91%',
+  },
+  {
+    tmdbId: 9_400_002,
+    mediaType: 'movie',
+    title: '등대 아래 상영회',
+    originalTitle: null,
+    posterUrl: null,
+    backdropUrl: null,
+    releaseYear: null,
+    overview: null,
+    tmdbRating: null,
+    rtScore: null,
+  },
+];
+
+export const homeBoxOfficeFixture: HomeBoxOffice = {
+  baseDate: '2026-12-10',
+  items: [
+    {
+      rank: 1,
+      title: '마지막 상영',
+      audienceAccumulated: 3_456_789,
+      posterUrl: 'https://image.tmdb.org/t/p/w342/fixture-bo-1.jpg',
+      tmdbId: 9_400_101,
+      mediaType: 'movie',
+    },
+    { rank: 2, title: '찾지 못한 영화', audienceAccumulated: 12_000, posterUrl: null, tmdbId: null, mediaType: null },
+  ],
+};
+
+export const homeNowPlayingFixture: HomeNowPlayingMovie[] = [
+  {
+    id: 9_400_201,
+    title: '소금꽃',
+    originalTitle: 'Salt Flower',
+    posterUrl: 'https://image.tmdb.org/t/p/w500/fixture-np-1.jpg',
+  },
+];
+
+export const homeUpcomingFixture: HomeUpcomingMovie[] = [
+  { id: 9_400_301, title: '여름, 정류장', originalTitle: 'Summer Stop', posterUrl: null, releaseDate: '2026-12-11', ddays: 0, reRelease: false },
+  {
+    id: 9_400_302,
+    title: '녹슨 철길 위에서',
+    originalTitle: 'On the Rusty Rail',
+    posterUrl: 'https://image.tmdb.org/t/p/w500/fixture-up-2.jpg',
+    releaseDate: '2026-12-14',
+    ddays: 3,
+    reRelease: true,
+  },
+];
+
+export const homeTopRatingsFixture: HomeTopRating[] = [
+  { rank: 1, tmdbId: 9_400_401, mediaType: 'movie', title: '밤의 편집실', posterUrl: null, averageRating: 4.75, reviewCount: 4 },
+  { rank: 2, tmdbId: 9_400_402, mediaType: 'tv', title: '등대지기들', posterUrl: null, averageRating: 4.5, reviewCount: 2 },
+  { rank: 3, tmdbId: 9_400_403, mediaType: null, title: '종류를 모르는 작품', posterUrl: null, averageRating: 4, reviewCount: 1 },
+];
+
+export const homeRecentRecordsFixture: HomeRecentRecord[] = [
+  {
+    id: 9_400_501,
+    title: '겨울의 영사기사',
+    posterUrl: 'https://image.tmdb.org/t/p/w342/fixture-rr-1.jpg',
+    nickname: '영사기사',
+    createdAt: '2026-12-09T23:30:00+09:00',
+    rating: 4.5,
+    oneLiner: '필름이 끊기는 소리까지 따뜻했다.',
+    goodPoints: '마지막 상영 장면',
+  },
+  {
+    id: 9_400_502,
+    title: '소금꽃',
+    posterUrl: null,
+    nickname: '관객',
+    createdAt: '2026-12-08T10:00:00+09:00',
+    rating: null,
+    oneLiner: null,
+    goodPoints: null,
+  },
 ];

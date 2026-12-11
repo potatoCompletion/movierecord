@@ -1,0 +1,111 @@
+@layer components {
+  .rail {
+    position: relative;
+  }
+
+  /* 거터 밖까지 스크롤되게 하고(포스터가 화면 끝에서 잘려 나가며 넘길 수 있음을 알림), 첫 항목은 본문 열에 맞춘다. */
+  .track {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: var(--rail-item-width, clamp(132px, 30vw, 176px));
+    gap: var(--space-4);
+    margin: 0;
+    /* 첫 항목은 섹션 제목과 같은 열(--content-max 가운데 정렬)에서 시작한다. */
+    --rail-inset: max(var(--gutter), (100% - var(--content-max)) / 2);
+    padding: var(--space-2) var(--rail-inset) var(--space-4);
+    list-style: none;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--rail-inset);
+    scrollbar-width: none;
+    /* 더 넘길 수 있는 쪽만 흐리게(아래 data-at-* 로 켠다). */
+    --fade-start: 0px;
+    --fade-end: 0px;
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      black var(--fade-start),
+      black calc(100% - var(--fade-end)),
+      transparent 100%
+    );
+  }
+
+  .track::-webkit-scrollbar {
+    display: none;
+  }
+
+  .track > li {
+    scroll-snap-align: start;
+    min-width: 0;
+  }
+
+  .rail[data-at-start='false'] .track {
+    --fade-start: var(--gutter);
+  }
+
+  .rail[data-at-end='false'] .track {
+    --fade-end: var(--space-16);
+  }
+
+  .arrow {
+    display: none;
+  }
+
+  /* 마우스가 있는 넓은 화면에서만 좌우 버튼. 레일에 올리면 나타난다. */
+  @media (hover: hover) and (pointer: fine) and (min-width: 600px) {
+    .arrow {
+      position: absolute;
+      top: calc(50% - var(--space-8));
+      display: grid;
+      place-items: center;
+      width: var(--space-10);
+      height: var(--space-10);
+      border: 1px solid var(--color-line-strong);
+      border-radius: var(--radius-pill);
+      background: var(--color-surface-overlay);
+      color: var(--color-text);
+      box-shadow: var(--elev-2);
+      cursor: pointer;
+      opacity: 0;
+      transition:
+        opacity var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
+    }
+
+    .arrow[data-direction='prev'] {
+      left: calc(var(--gutter) / 2);
+      transform: scaleX(-1);
+    }
+
+    .arrow[data-direction='next'] {
+      right: calc(var(--gutter) / 2);
+    }
+
+    .rail:hover .arrow:not(:disabled) {
+      opacity: 1;
+    }
+
+    .arrow:hover {
+      background: var(--ink-5);
+    }
+
+    .arrow:active {
+      transform: scale(0.94);
+    }
+
+    .arrow[data-direction='prev']:active {
+      transform: scaleX(-1) scale(0.94);
+    }
+
+    .arrow:disabled {
+      visibility: hidden;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .track {
+      scroll-behavior: smooth;
+    }
+  }
+}
