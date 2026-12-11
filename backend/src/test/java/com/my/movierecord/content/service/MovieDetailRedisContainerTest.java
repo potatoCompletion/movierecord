@@ -34,6 +34,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.clearInvocations;
@@ -44,6 +45,9 @@ import static org.mockito.Mockito.verify;
 /**
  * 영화 상세 캐시({@value MovieDetailService#CACHE})를 실제 Redis 에 붙여 운영 캐시 구성({@code prod} 프로필의
  * {@code RedisCacheManager}, fail-open 캐시 writer, 타입을 지정한 JSON 직렬화기)이 키·TTL·값을 그대로 지키는지 확인한다.
+ *
+ * <p>Lettuce(리액티브 드라이버)를 쓰면 Spring Data Redis 4 의 캐시 저장은 기본으로 비동기다. 그래서 저장 결과는 키가 나타날 때까지
+ * 기다린 뒤 확인한다({@link #awaitStored}).
  *
  * <p>Docker 가 없으면 건너뛴다(로컬). CI 에서는 {@code DockerAvailableInCiTest}가 Docker 가 있는지 확인해, 이 테스트가 조용히
  * 건너뛰어지지 않게 한다. 이미지는 운영 compose 와 같은 버전이다.
@@ -108,9 +112,9 @@ class MovieDetailRedisContainerTest {
         given(tmdbClient.getMovieDetail(27205L)).willReturn(movie);
 
         TmdbMovieDetail first = service.getMovie(27205L);
+        awaitStored(KEY);
 
         try (RedisConnection connection = connectionFactory.getConnection()) {
-            assertThat(connection.keyCommands().exists(KEY)).isTrue();
             Long ttlSeconds = connection.keyCommands().ttl(KEY);
             assertThat(ttlSeconds).isNotNull()
                     .isGreaterThan(MovieDetailService.TTL.minusMinutes(1).toSeconds())
@@ -129,8 +133,12 @@ class MovieDetailRedisContainerTest {
     @Test
     void 실패한_조회는_저장하지_않는다() {
         given(tmdbClient.getMovieDetail(404L)).willReturn(null);
+        given(tmdbClient.getMovieDetail(27205L)).willReturn(movie(27205L));
 
         assertThatThrownBy(() -> service.getMovie(404L)).isInstanceOf(RuntimeException.class);
+        // 저장이 비동기라, 뒤이은 성공 조회가 저장된 것을 본 뒤에 실패한 조회의 키가 없는지 확인한다.
+        service.getMovie(27205L);
+        awaitStored(KEY);
 
         try (RedisConnection connection = connectionFactory.getConnection()) {
             assertThat(connection.keyCommands().exists(key(404L))).isFalse();
@@ -146,10 +154,24 @@ class MovieDetailRedisContainerTest {
 
         assertThat(service.getMovie(27205L).title()).isEqualTo("인셉션");
         verify(tmdbClient, times(1)).getMovieDetail(27205L);
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            try (RedisConnection connection = connectionFactory.getConnection()) {
+                assertThat(new String(connection.stringCommands().get(KEY), StandardCharsets.UTF_8))
+                        .contains("\"title\":\"인셉션\"");
+            }
+        });
 
         clearInvocations(tmdbClient);
         assertThat(service.getMovie(27205L).title()).isEqualTo("인셉션");
         verify(tmdbClient, never()).getMovieDetail(27205L);
+    }
+
+    private void awaitStored(byte[] key) {
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            try (RedisConnection connection = connectionFactory.getConnection()) {
+                assertThat(connection.keyCommands().exists(key)).isTrue();
+            }
+        });
     }
 
     private static byte[] key(long movieId) {
