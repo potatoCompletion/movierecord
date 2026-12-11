@@ -61,7 +61,7 @@ api/        openapi.yaml
 
 인증([auth-design.md](auth-design.md) 10장). Q1·Q2·Q4·Q5·Q6·Q8은 위 결정 표로 옮겼습니다.
 
-- Q3 로그인 실패 응답 정책은 별도 작업이라 이 설계 범위에서 뺍니다. 2026-12-09 에 방향을 정했습니다: 15분 동안 5회 실패하면 계정을 잠그고 15분 뒤 자동으로 풀며, 잠긴 동안의 응답은 일반 실패와 같은 401 `INVALID_CREDENTIALS`, 실패 감사 로그는 앱 로그에 남깁니다. 잠금 상태 저장소는 아직 정하지 않았습니다(MySQL 선호)
+- Q3 로그인 실패 응답 정책은 별도 작업이라 이 설계 범위에서 뺍니다. 계정 단위 잠금 정책은 확정했고 구현 예정입니다(잠긴 동안의 응답은 일반 실패와 같음).
 - Q7 로컬 OAuth2 개발을 Vite 프록시(5173)로 할지, 8080 직접 접속으로 할지
 - Q9 nginx 레이트리밋 수치. 1단계는 `/api/auth/refresh`에 30r/m(burst 10)을 두고 로그인·회원가입 API는 기존 `auth_post` 존(5r/m)에 묶었습니다. 운영 지표를 보고 조정합니다. OAuth2 시작·콜백 전용 존은 아직 없습니다
 - 인증 2단계(로그인 화면 SPA 전환)는 적용했습니다: 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면 제거, nginx 가 `GET /auth/login`·`/auth/signup`만 SPA 로 서빙, SPA 의 CSRF 래퍼와 silent refresh single-flight, 헤더 로그인 상태. OAuth2 실패 리다이렉트는 SPA 로그인 화면의 안내 쿼리(`/auth/login?disabled|withdrawn|oauthError`)이고, `/auth/callback`은 만들지 않았습니다(성공 리다이렉트 응답에 토큰 쿠키가 이미 실려 서버 렌더링 화면 `/records`로 바로 갑니다). 자세한 동작은 [auth.md 4장](../auth.md#4-spa-로그인회원가입-화면)
