@@ -12,6 +12,11 @@ import styles from './HomePage.module.css';
 
 const UNTITLED = '제목 정보 없음';
 
+/** 한국어 제목이 없거나 빈 문자열이면 원제를 쓴다. */
+function displayTitleOf(title: string | null | undefined, originalTitle: string | null | undefined): string | null {
+  return title?.trim() ? title : (originalTitle?.trim() ? originalTitle : null);
+}
+
 /** 박스오피스 TOP 10(KOBIS 전일). 순위가 이 섹션의 내용이라 순위 숫자를 가장 크게 둔다(design-direction 1-2). */
 export function BoxOfficeSection() {
   const query = useGetHomeBoxOffice();
@@ -90,8 +95,8 @@ function NowPlayingCard({ movie }: { movie: HomeNowPlayingMovie }) {
   return (
     <PosterTile
       href={detailHref('movie', movie.id)}
-      title={movie.title ?? movie.originalTitle}
-      subtitle={movie.title ? movie.originalTitle : null}
+      title={displayTitleOf(movie.title, movie.originalTitle)}
+      subtitle={movie.title?.trim() ? movie.originalTitle : null}
       posterUrl={movie.posterUrl}
       overlay={<span className={styles.posterBadge}>상영중</span>}
       badgeLabel="상영중"
@@ -128,8 +133,8 @@ function UpcomingCard({ movie }: { movie: HomeUpcomingMovie }) {
   return (
     <PosterTile
       href={detailHref('movie', movie.id)}
-      title={movie.title ?? movie.originalTitle}
-      subtitle={movie.title ? movie.originalTitle : null}
+      title={displayTitleOf(movie.title, movie.originalTitle)}
+      subtitle={movie.title?.trim() ? movie.originalTitle : null}
       posterUrl={movie.posterUrl}
       overlay={
         <span className={styles.posterBadge} data-tone={movie.reRelease ? 'rerelease' : 'dday'}>
@@ -183,7 +188,11 @@ function PosterTile(props: PosterTileProps) {
         )}
         {overlay}
       </span>
-      <span className={styles.tileTitle}>{displayTitle}</span>
+      <span className={styles.tileTitle}>
+        {/* 링크가 없으면 링크 이름(label)이 없으므로 순위 등 앞말을 숨김 글로 읽게 한다. */}
+        {!href && labelPrefix && <span className="visually-hidden">{`${labelPrefix} `}</span>}
+        {displayTitle}
+      </span>
       {subtitle && <span className={styles.tileSub}>{subtitle}</span>}
       {meta && <span className={styles.tileMeta}>{meta}</span>}
     </>

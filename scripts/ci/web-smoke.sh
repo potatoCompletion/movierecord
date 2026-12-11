@@ -239,7 +239,8 @@ expect_header missing '^x-content-type-options: nosniff$'
 # 4) 나머지 경로는 Spring(app) 프록시 그대로. SPA 보안 헤더가 덧붙지 않는다.
 # /login 은 더 이상 폼 로그인 경로가 아니라 다른 경로처럼 Spring 으로 간다. 위 두 화면이 아닌 /auth/* 도 Spring 이다.
 # 새로 SPA 로 옮긴 화면의 API(/api/search, /api/movies/*, /api/tv/*)와 접두사만 비슷한 경로(/movie, /tvshow, /search/x),
-# 아직 서버 렌더링인 화면(/records, /admin, /my-page)도 Spring 이다. 홈은 정확히 / 만 SPA 라 홈 섹션 API(/api/home/*),
+# 아직 서버 렌더링인 화면(/records, /admin, /my-page)도 Spring 이다. /api/auth/csrf 는 CD 스모크 테스트 URL
+# (DEPLOY_HEALTHCHECK_URL, docs/deploy.md)이라 반드시 Spring 까지 가야 한다(정적 파일이면 앱이 죽어도 2xx). 홈은 정확히 / 만 SPA 라 홈 섹션 API(/api/home/*),
 # /index.html, 비슷한 경로(/home)는 Spring 이다.
 for path in /api/people/1 /api/me /api/auth/csrf /api/auth/refresh /person /index.html \
     '/api/search?q=test' '/api/search/titles?q=test' /api/movies/1 /api/movies/1/booking-links /api/tv/1 \

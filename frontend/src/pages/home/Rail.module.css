@@ -48,6 +48,12 @@
     --fade-end: var(--space-16);
   }
 
+  /* 키보드로 레일 안을 오가는 동안은 흐림을 끈다. 끝 쪽 항목의 포커스 링이 흐림에 가려지지 않게 한다. */
+  .rail:has(:focus-visible) .track {
+    --fade-start: 0px;
+    --fade-end: 0px;
+  }
+
   .arrow {
     display: none;
   }

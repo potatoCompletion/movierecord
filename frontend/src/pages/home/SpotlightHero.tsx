@@ -1,4 +1,4 @@
-import { useEffect, useState, type FocusEvent } from 'react';
+import { useEffect, useState, type FocusEvent, type PointerEvent } from 'react';
 import { Link } from 'react-router';
 import { useGetHomeSpotlights } from '../../api/generated/home/home';
 import type { HomeSpotlight } from '../../api/generated/model';
@@ -21,20 +21,34 @@ export function SpotlightHero() {
   const query = useGetHomeSpotlights();
   if (query.isPending) return <HeroSkeleton />;
   if (query.isError || query.data.length === 0) return null;
-  return <HeroCarousel slides={query.data} />;
+  // 다시 받은 목록이 바뀌면(편수가 줄어든 경우 등) 캐러셀 상태를 새로 시작한다.
+  return <HeroCarousel key={query.data.map((slide) => slide.tmdbId).join(',')} slides={query.data} />;
 }
+
+/** 이 요소에 포커스가 들어와도 자동 넘김을 멈추지 않는다(정지·재시작 버튼 자신). */
+const TOGGLE_ATTR = 'data-spotlight-toggle';
+
+/**
+ * 자동 넘김 규칙(WAI-ARIA APG carousel):
+ * - 사용자가 멈추면(정지 버튼, 또는 키보드·클릭으로 캐러셀 안 링크·점 버튼에 포커스) 그대로 멈춰 있고, 정지·재시작 버튼으로만 다시 시작한다.
+ *   포커스가 나간다고 저절로 다시 돌지 않는다. 버튼 문구는 이 상태(stopped)를 따른다.
+ * - 마우스를 올린 동안과 탭이 가려진 동안은 잠시 멈췄다가 벗어나면 이어서 돈다(버튼 문구는 그대로).
+ *   터치는 mouseleave 가 오지 않아 멈춘 채 남으므로 마우스 포인터만 센다.
+ * - 정지·재시작 버튼 자신은 포커스로 멈추지 않는다. 버튼을 누를 때 포커스가 먼저 와서 상태가 뒤집히지 않게 하기 위해서다.
+ */
 
 function HeroCarousel({ slides }: { slides: HomeSpotlight[] }) {
   const reducedMotion = usePrefersReducedMotion();
-  const [index, setIndex] = useState(0);
-  const [pausedByUser, setPausedByUser] = useState(false);
+  const [requestedIndex, setIndex] = useState(0);
+  const [stopped, setStopped] = useState(false);
   const [hovering, setHovering] = useState(false);
-  const [focusInside, setFocusInside] = useState(false);
   const pageHidden = usePageHidden();
 
+  // 목록이 줄어 범위를 벗어나면 첫 장을 보인다(모든 슬라이드가 숨는 일이 없게).
+  const index = requestedIndex < slides.length ? requestedIndex : 0;
   const canAutoplay = slides.length > 1 && !reducedMotion;
-  const playing = canAutoplay && !pausedByUser && !hovering && !focusInside && !pageHidden;
-  const current = slides[index] ?? slides[0];
+  const playing = canAutoplay && !stopped && !hovering && !pageHidden;
+  const current = slides[index];
 
   useEffect(() => {
     if (!playing) return undefined;
@@ -48,8 +62,12 @@ function HeroCarousel({ slides }: { slides: HomeSpotlight[] }) {
 
   if (!current) return null;
 
-  function handleBlur(event: FocusEvent<HTMLElement>) {
-    if (!event.currentTarget.contains(event.relatedTarget)) setFocusInside(false);
+  function handleFocus(event: FocusEvent<HTMLElement>) {
+    if (!(event.target instanceof Element) || !event.target.closest(`[${TOGGLE_ATTR}]`)) setStopped(true);
+  }
+
+  function handlePointer(event: PointerEvent<HTMLElement>, entering: boolean) {
+    if (event.pointerType === 'mouse') setHovering(entering);
   }
 
   return (
@@ -57,16 +75,13 @@ function HeroCarousel({ slides }: { slides: HomeSpotlight[] }) {
       className={styles.hero}
       aria-roledescription="carousel"
       aria-labelledby="home-spotlight-title"
-      onMouseEnter={() => {
-        setHovering(true);
+      onPointerEnter={(event) => {
+        handlePointer(event, true);
       }}
-      onMouseLeave={() => {
-        setHovering(false);
+      onPointerLeave={(event) => {
+        handlePointer(event, false);
       }}
-      onFocus={() => {
-        setFocusInside(true);
-      }}
-      onBlur={handleBlur}
+      onFocus={handleFocus}
     >
       <div className={styles.stage}>
         {slides.map((slide, slideIndex) => {
@@ -98,12 +113,12 @@ function HeroCarousel({ slides }: { slides: HomeSpotlight[] }) {
               오늘의 무라벨 스포트라이트
             </h2>
             {/* 자동 전환 중에는 바뀔 때마다 읽지 않고, 멈춘 뒤 사용자가 넘길 때만 알린다(APG carousel). */}
-            <div aria-live={playing ? 'off' : 'polite'}>
+            <div className={styles.slides} aria-live={playing ? 'off' : 'polite'}>
               {slides.map((slide, slideIndex) => (
                 <HeroSlide
                   key={slide.tmdbId}
                   slide={slide}
-                  hidden={slideIndex !== index}
+                  active={slideIndex === index}
                   label={`${String(slideIndex + 1)} / ${String(slides.length)}`}
                 />
               ))}
@@ -117,12 +132,13 @@ function HeroCarousel({ slides }: { slides: HomeSpotlight[] }) {
               <button
                 type="button"
                 className={styles.playToggle}
-                aria-label={pausedByUser ? '스포트라이트 자동 넘김 다시 시작' : '스포트라이트 자동 넘김 멈춤'}
+                {...{ [TOGGLE_ATTR]: '' }}
+                aria-label={stopped ? '스포트라이트 자동 넘김 다시 시작' : '스포트라이트 자동 넘김 멈춤'}
                 onClick={() => {
-                  setPausedByUser((value) => !value);
+                  setStopped((value) => !value);
                 }}
               >
-                {pausedByUser ? <PlayIcon /> : <PauseIcon />}
+                {stopped ? <PlayIcon /> : <PauseIcon />}
               </button>
             )}
             <div className={styles.dots} role="group" aria-label="스포트라이트 고르기">
@@ -159,11 +175,23 @@ function HeroPoster({ slide, active, eager }: { slide: HomeSpotlight; active: bo
   );
 }
 
-function HeroSlide({ slide, hidden, label }: { slide: HomeSpotlight; hidden: boolean; label: string }) {
+/**
+ * 슬라이드는 모두 같은 칸에 겹쳐 두고 지금 것만 보인다. 칸 높이가 가장 긴 슬라이드에 맞춰 고정되므로 넘길 때 아래 섹션이 밀리지 않는다.
+ * 보이지 않는 슬라이드는 inert 로 포커스·스크린리더에서 뺀다.
+ */
+function HeroSlide({ slide, active, label }: { slide: HomeSpotlight; active: boolean; label: string }) {
   const hasTmdb = slide.tmdbRating != null;
   const hasRt = Boolean(slide.rtScore);
   return (
-    <div className={styles.slide} role="group" aria-roledescription="slide" aria-label={label} hidden={hidden}>
+    <div
+      className={styles.slide}
+      role="group"
+      aria-roledescription="slide"
+      aria-label={label}
+      data-active={active}
+      inert={!active}
+      aria-hidden={!active || undefined}
+    >
       <h3 className={styles.title}>{slide.title}</h3>
       {(slide.originalTitle || slide.releaseYear) && (
         <p className={styles.original}>
@@ -226,7 +254,7 @@ function HeroSkeleton() {
           <div className={styles.posterStack}>
             <Skeleton className={styles.posterSkeleton} />
           </div>
-          <div className={styles.copy}>
+          <div className={`${styles.copy ?? ''} ${styles.copySkeleton ?? ''}`}>
             <Skeleton shape="text" style={{ width: '12rem' }} />
             <Skeleton shape="text" style={{ width: '70%', height: '2.75rem' }} />
             <Skeleton shape="text" style={{ width: '40%' }} />

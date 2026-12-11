@@ -10,6 +10,7 @@ import {
 } from '../../test/fixtures';
 import { jsonResponse, mockAuthApi, problemResponse, type Route } from '../../test/mockApi';
 import { renderRoute } from '../../test/renderRoute';
+import { getGetHomeSpotlightsQueryKey } from '../../api/generated/home/home';
 import { SPOTLIGHT_INTERVAL_MS } from './SpotlightHero';
 
 const HOME = {
@@ -100,6 +101,8 @@ describe('HomePage', () => {
     // TMDB 에서 찾지 못한 영화는 링크 없이 그린다.
     expect(within(boxOffice).getAllByRole('link')).toHaveLength(1);
     expect(within(boxOffice).getAllByText('찾지 못한 영화').length).toBeGreaterThan(0);
+    // 링크가 없는 항목도 스크린리더가 순위를 읽는다.
+    expect(within(boxOffice).getByText('2위', { exact: false }).className).toBe('visually-hidden');
 
     const nowPlaying = screen.getByRole('list', { name: '현재 상영작 목록' });
     expect(within(nowPlaying).getByRole('link', { name: '소금꽃, Salt Flower, 상영중' }).getAttribute('href')).toBe('/movie/9400201');
@@ -128,8 +131,8 @@ describe('HomePage', () => {
     expect(within(recent).getByRole('link', { name: '감상평 더 보기' }).getAttribute('href')).toBe('/records');
     const cards = within(recent).getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/records/'));
     expect(cards.map((link) => link.getAttribute('href'))).toEqual(['/records/9400501', '/records/9400502']);
-    // 서버가 붙인 +09:00 날짜 그대로(브라우저 시간대와 관계없이) 월.일
-    expect(within(recent).getByText('12.09').getAttribute('datetime')).toBe('2026-12-09T23:30:00+09:00');
+    // 서버가 준 작성일(Asia/Seoul) 그대로 월.일(브라우저 시간대로 바꾸지 않음)
+    expect(within(recent).getByText('12.09').getAttribute('datetime')).toBe('2026-12-09');
     expect(within(recent).getByText('★ 4.5')).toBeTruthy();
   });
 
@@ -155,6 +158,19 @@ describe('HomePage', () => {
     fireEvent.click(within(boxOffice).getByRole('button', { name: '다시 시도' }));
     expect(await screen.findByRole('list', { name: '박스오피스 순위' })).toBeTruthy();
     expect(api.keys().filter((key) => key === HOME.nowPlaying)).toHaveLength(1);
+  });
+
+  it('한국어 제목이 빈 문자열이면 원제를 제목으로 보인다', async () => {
+    mockAuthApi({
+      routes: homeRoutes({
+        nowPlaying: () => jsonResponse([{ id: 9_400_299, title: '', originalTitle: 'Untitled Night', posterUrl: null }]),
+      }),
+    });
+    renderRoute('/');
+
+    const list = await screen.findByRole('list', { name: '현재 상영작 목록' });
+    expect(within(list).getByRole('link', { name: 'Untitled Night, 상영중' })).toBeTruthy();
+    expect(within(list).queryByText('제목 정보 없음')).toBeNull();
   });
 
   it('빈 섹션: 스포트라이트는 숨기고, 나머지는 섹션 안에서 안내한다', async () => {
@@ -210,21 +226,130 @@ describe('HomePage 스포트라이트 캐러셀', () => {
     expect(screen.getByRole('button', { name: '스포트라이트 자동 넘김 다시 시작' })).toBeTruthy();
   });
 
-  it('점 버튼으로 직접 고를 수 있고, 키보드 포커스가 안에 있으면 넘기지 않는다', async () => {
+  it('정지 → 다시 시작 → 8초 뒤 넘어간다(버튼에 실제 포커스가 남아도)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    stubReducedMotion(false);
+    mockAuthApi({ routes: homeRoutes() });
+    renderRoute('/');
+
+    const toggle = await screen.findByRole('button', { name: '스포트라이트 자동 넘김 멈춤' });
+    // 키보드·마우스로 누르면 포커스가 먼저 버튼에 간다. 버튼 자신의 포커스로는 멈춘 상태가 뒤집히지 않아야 한다.
+    act(() => {
+      toggle.focus();
+    });
+    fireEvent.click(toggle);
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.getAttribute('aria-label')).toBe('스포트라이트 자동 넘김 다시 시작');
+    act(() => {
+      vi.advanceTimersByTime(SPOTLIGHT_INTERVAL_MS * 2);
+    });
+    expect(screen.getByRole('heading', { level: 3, name: '겨울의 영사기사' })).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-label')).toBe('스포트라이트 자동 넘김 멈춤');
+    act(() => {
+      vi.advanceTimersByTime(SPOTLIGHT_INTERVAL_MS);
+    });
+    expect(screen.getByRole('heading', { level: 3, name: '등대 아래 상영회' })).toBeTruthy();
+  });
+
+  it('점 버튼·링크에 포커스가 들어오면 사용자 정지로 멈추고, 포커스가 나가도 재시작 버튼으로만 다시 돈다', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     stubReducedMotion(false);
     mockAuthApi({ routes: homeRoutes() });
     renderRoute('/');
 
     const second = await screen.findByRole('button', { name: '2번째 스포트라이트: 등대 아래 상영회' });
+    act(() => {
+      second.focus();
+    });
     fireEvent.click(second);
     expect(screen.getByRole('heading', { level: 3, name: '등대 아래 상영회' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '스포트라이트 자동 넘김 다시 시작' })).toBeTruthy();
 
-    fireEvent.focus(second);
     act(() => {
+      second.blur();
       vi.advanceTimersByTime(SPOTLIGHT_INTERVAL_MS * 2);
     });
     expect(screen.getByRole('heading', { level: 3, name: '등대 아래 상영회' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '스포트라이트 자동 넘김 다시 시작' }));
+    act(() => {
+      vi.advanceTimersByTime(SPOTLIGHT_INTERVAL_MS);
+    });
+    expect(screen.getByRole('heading', { level: 3, name: '겨울의 영사기사' })).toBeTruthy();
+  });
+
+  it('마우스를 올린 동안과 탭이 가려진 동안은 잠시 멈추고, 벗어나면 이어서 돈다(터치는 멈추지 않음)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    stubReducedMotion(false);
+    mockAuthApi({ routes: homeRoutes() });
+    renderRoute('/');
+
+    const hero = await screen.findByRole('region', { name: '오늘의 무라벨 스포트라이트' });
+    fireEvent.pointerOver(hero, { pointerType: 'mouse' });
+    act(() => {
+      vi.advanceTimersByTime(SPOTLIGHT_INTERVAL_MS * 2);
+    });
+    expect(screen.getByRole('heading', { level: 3, name: '겨울의 영사기사' })).toBeTruthy();
+    // 잠시 멈춤이라 버튼은 여전히 "멈춤"이다.
+    expect(screen.getByRole('button', { name: '스포트라이트 자동 넘김 멈춤' })).toBeTruthy();
+    fireEvent.pointerOut(hero, { pointerType: 'mouse' });
+    act(() => {
+      vi.advanceTimersByTime(SPOTLIGHT_INTERVAL_MS);
+    });
+    expect(screen.getByRole('heading', { level: 3, name: '등대 아래 상영회' })).toBeTruthy();
+
+    // 터치(mouseleave 가 오지 않음)는 멈추지 않는다.
+    fireEvent.pointerOver(hero, { pointerType: 'touch' });
+    act(() => {
+      vi.advanceTimersByTime(SPOTLIGHT_INTERVAL_MS);
+    });
+    expect(screen.getByRole('heading', { level: 3, name: '겨울의 영사기사' })).toBeTruthy();
+
+    // 탭이 가려지면 멈추고, 다시 보이면 이어서 돈다.
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    act(() => {
+      vi.advanceTimersByTime(SPOTLIGHT_INTERVAL_MS * 2);
+    });
+    expect(screen.getByRole('heading', { level: 3, name: '겨울의 영사기사' })).toBeTruthy();
+    hidden.mockReturnValue(false);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    act(() => {
+      vi.advanceTimersByTime(SPOTLIGHT_INTERVAL_MS);
+    });
+    expect(screen.getByRole('heading', { level: 3, name: '등대 아래 상영회' })).toBeTruthy();
+  });
+
+  it('다시 받은 목록의 편수가 줄어도 빈 화면 없이 첫 장을 보인다', async () => {
+    mockAuthApi({ routes: homeRoutes() });
+    const { queryClient } = renderRoute('/');
+
+    fireEvent.click(await screen.findByRole('button', { name: '2번째 스포트라이트: 등대 아래 상영회' }));
+    expect(screen.getByRole('heading', { level: 3, name: '등대 아래 상영회' })).toBeTruthy();
+
+    act(() => {
+      queryClient.setQueryData(getGetHomeSpotlightsQueryKey(), homeSpotlightsFixture.slice(0, 1));
+    });
+    expect(await screen.findByRole('heading', { level: 3, name: '겨울의 영사기사' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /번째 스포트라이트/ })).toBeNull();
+  });
+
+  it('슬라이드는 모두 그려 두고(높이 고정) 보이지 않는 슬라이드는 inert 로 포커스에서 뺀다', async () => {
+    mockAuthApi({ routes: homeRoutes() });
+    renderRoute('/');
+
+    await screen.findByRole('heading', { level: 3, name: '겨울의 영사기사' });
+    const slides = document.querySelectorAll('[aria-roledescription="slide"]');
+    expect(slides).toHaveLength(2);
+    expect(slides[0]?.hasAttribute('inert')).toBe(false);
+    expect(slides[1]?.hasAttribute('inert')).toBe(true);
+    expect(slides[1]?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('움직임 줄이기를 켜면 자동으로 넘기지 않고 정지 버튼도 두지 않는다', async () => {

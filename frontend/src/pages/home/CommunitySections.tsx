@@ -108,7 +108,7 @@ export function RecentRecordsSection() {
 /** 감상평 한 장. 사용자가 쓴 말(한줄평·좋았던 점)은 명조로, 텍스트로만 그린다. */
 function ReviewStub({ record }: { record: HomeRecentRecord }) {
   const src = safeImageUrl(record.posterUrl);
-  const date = formatDotMonthDay(record.createdAt);
+  const date = formatDotMonthDay(record.createdDate);
   const initial = Array.from(record.nickname)[0] ?? '?';
   return (
     <a className={styles.review} href={`/records/${String(record.id)}`}>
@@ -127,7 +127,7 @@ function ReviewStub({ record }: { record: HomeRecentRecord }) {
           </span>
           <span className={styles.reviewNick}>{record.nickname}</span>
           {date && (
-            <time className={styles.reviewDate} dateTime={record.createdAt}>
+            <time className={styles.reviewDate} dateTime={record.createdDate}>
               {date}
             </time>
           )}

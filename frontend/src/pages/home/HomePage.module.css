@@ -190,8 +190,11 @@
     backdrop-filter: blur(6px);
   }
 
+  /* 재개봉은 감정 팔레트가 아니라 중립 반전색으로 구분한다(감정색은 감정에만, design-direction 2-4). */
   .posterBadge[data-tone='rerelease'] {
-    background: color-mix(in srgb, var(--emo-linger) 30%, var(--color-scrim));
+    background: var(--color-text);
+    color: var(--color-bg-sunken);
+    backdrop-filter: none;
   }
 
   /* 카드는 떠오르지 않는다. 포스터가 빛으로만 반응한다(design-direction 2-8). */

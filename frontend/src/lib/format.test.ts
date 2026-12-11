@@ -90,9 +90,9 @@ describe('홈 화면 날짜·D-day 표기', () => {
     expect(formatMonthDay('어제')).toBe('어제');
   });
 
-  it('formatDotMonthDay: 날짜와 오프셋 있는 일시를 "MM.dd" 로, 브라우저 시간대로 바꾸지 않는다', () => {
+  it('formatDotMonthDay: 날짜를 "MM.dd" 로, 날짜가 아니면 null', () => {
     expect(formatDotMonthDay('2026-12-14')).toBe('12.14');
-    expect(formatDotMonthDay('2026-12-09T23:30:00+09:00')).toBe('12.09');
+    expect(formatDotMonthDay('2026-12-09T23:30:00+09:00')).toBeNull();
     expect(formatDotMonthDay('12/09')).toBeNull();
   });
 

@@ -75,12 +75,12 @@ export function formatMonthDay(value: string): string {
 }
 
 /**
- * 날짜·일시 문자열의 월·일을 "MM.dd" 로(개봉일, 감상평 작성일. 서버 렌더링 홈과 같은 표기).
- * 일시는 서버가 붙인 오프셋(+09:00)의 날짜를 그대로 쓴다(브라우저 시간대로 바꾸지 않는다). 형식이 다르면 null.
+ * 날짜(yyyy-MM-dd)의 월·일을 "MM.dd" 로(개봉일, 감상평 작성일. 서버 렌더링 홈과 같은 표기).
+ * 서버가 준 한국 날짜를 그대로 쓴다(브라우저 시간대로 바꾸지 않는다). 형식이 다르면 null.
  */
 export function formatDotMonthDay(value: string): string | null {
-  const match = /^\d{4}-(\d{2})-(\d{2})(?:$|T)/.exec(value);
-  return match ? `${match[1] ?? ''}.${match[2] ?? ''}` : null;
+  const match = ISO_DATE.exec(value);
+  return match ? `${match[2] ?? ''}.${match[3] ?? ''}` : null;
 }
 
 /** 개봉까지 남은 날 → "D-DAY", "D-3". 재개봉이면 앞에 "재개봉 · " 를 붙인다(서버 렌더링 홈과 같은 문구). */

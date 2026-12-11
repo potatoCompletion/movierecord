@@ -91,6 +91,12 @@
     padding-bottom: var(--space-12);
   }
 
+  /* 불러오는 동안 실제 글(제목·원제·줄거리 세 줄·평점·버튼)과 비슷한 높이를 잡아 둔다. */
+  .copySkeleton {
+    align-content: end;
+    min-height: 20rem;
+  }
+
   /* 영문 대문자 eyebrow 대신 한국어 작은 제목(design-direction 1-2). */
   .kicker {
     font-size: var(--text-caption);
@@ -99,15 +105,22 @@
     color: var(--color-text-secondary);
   }
 
-  .slide {
+  /* 슬라이드를 한 칸에 겹친다. 칸 높이는 가장 긴 슬라이드 기준이라 넘겨도 높이가 바뀌지 않는다(CLS 없음). */
+  .slides {
     display: grid;
-    gap: var(--space-4);
-    animation: slide-in var(--dur-slow) var(--ease-out);
   }
 
-  /* display 가 hidden 속성을 덮지 않게 한다(지금 슬라이드만 보인다). */
-  .slide[hidden] {
-    display: none;
+  .slide {
+    grid-area: 1 / 1;
+    display: grid;
+    align-content: end;
+    gap: var(--space-4);
+    visibility: hidden;
+  }
+
+  .slide[data-active='true'] {
+    visibility: visible;
+    animation: slide-in var(--dur-slow) var(--ease-out);
   }
 
   /* 작품명이 이 자리의 주인공이다. 줄거리보다 훨씬 크게, 명조로. */
@@ -268,7 +281,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .slide {
+    .slide[data-active='true'] {
       animation: none;
     }
 

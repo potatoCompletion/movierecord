@@ -25,7 +25,7 @@ CD는 CI 워크플로 전체의 성공을 조건으로 하므로, 같은 워크�
 
 1. **build-push**: GitHub의 ARM64 러너(`ubuntu-24.04-arm`)에서 앱 이미지 `ghcr.io/potatocompletion/movierecord:<커밋 SHA>`(`backend/`)와 웹 이미지 `ghcr.io/potatocompletion/movierecord-web:<커밋 SHA>`(`frontend/`)를 준비합니다. 둘 다 `api/`를 named context `api`로 받습니다. 이미지마다 빌드해 올리거나, 입력이 그대로면 기준 커밋의 이미지를 이 커밋의 SHA 태그로 복사(retag)하거나, 이 커밋의 SHA 태그가 이미 있으면(CD 재실행) 그대로 둡니다(keep). 어느 쪽이든 이 단계가 끝나면 **두 이미지 모두 이 커밋의 SHA 태그가 GHCR에 있습니다**(배포가 SHA 태그로 받기 때문입니다). 두 이미지가 모두 준비된 뒤에만 레지스트리 안에서 `:latest`를 옮기므로, 한쪽이 실패하면 어느 `:latest`도 옮기지 않습니다. `:latest` 이동 자체는 이미지마다 최대 3번 시도하는데, 그래도 앱은 옮겨지고 웹은 실패하면 두 `:latest`가 서로 다른 커밋을 가리킬 수 있습니다(잡은 실패로 끝나고 배포하지 않습니다). 배포와 롤백은 SHA 태그만 쓰므로 이 경우에도 영향이 없고, 다음 배포가 둘을 다시 맞춥니다. 운영 서버와 같은 아키텍처에서 네이티브로 빌드하므로 에뮬레이션이 없고, 메모리 2GB인 운영 서버에서 Gradle·Node 빌드를 돌리지 않습니다.
 2. **deploy**: SSH로 서버에 접속해 [`scripts/deploy.sh`](../scripts/deploy.sh)를 실행합니다. 스크립트는 먼저 해당 SHA의 앱 이미지를 받고, 배포 커밋의 `docker-compose.yml`이 웹 이미지를 쓰면 웹 이미지도 받습니다. 어느 이미지든 없으면 서버를 건드리지 않고 멈춥니다(`git fetch`만 한 상태). 이어서 **checkout 전에** 배포 커밋의 `nginx/` 설정을 임시 디렉터리에 풀어, 그 커밋이 쓸 nginx 이미지(웹 이미지, 웹 이전 커밋이면 그 커밋 compose의 `nginx:stable`)로 `nginx -t`를 돌립니다. CI `nginx-config` 잡과 같은 방식(`--network none --add-host app:127.0.0.1`)이라 app 컨테이너가 없거나 멈춰 있어도(최초 배포, 장애 중 롤백) 검증할 수 있고, 실패하면 서버를 건드리지 않고 멈춥니다. 이 검증의 마운트 목록은 `docker-compose.yml`의 nginx `volumes`와 따로 적혀 있으므로, 한쪽을 바꾸면 다른 쪽도 바꿔야 합니다(CI `compose-config` 잡이 어긋나면 실패합니다). 그다음 저장소를 배포 커밋으로 checkout(detached)하고 `docker compose up -d --no-build`로 정의가 바뀐 서비스(보통 app과 nginx)를 다시 만듭니다. 같은 커밋에서 다른 서비스의 compose 정의를 바꿨다면 그 서비스(예: MySQL)도 재시작됩니다. nginx 컨테이너가 이번에 새로 만들어졌으면 새 app을 보고 떴으므로 reload 없이 기동을 확인합니다. 컨테이너 안의 pid 파일(`/run/nginx.pid`, 공식 nginx 이미지의 `nginx.conf` 설정)에 적힌 프로세스가 살아 있고(`kill -0`) `nginx -t`가 성공할 때까지(최대 약 30초) 기다립니다. nginx는 설정을 읽고 포트를 연 뒤에 pid 파일을 쓰므로, `nginx -t`만으로는 알 수 없는 "마스터 프로세스가 실제로 떠 있는지"를 pid 파일과 그 프로세스로 봅니다. 컨테이너가 그대로면 설정을 검증한 뒤 다시 읽힙니다(nginx는 app의 IP를 기동 시 고정해 둡니다). 이 확인까지 성공한 뒤에만 로컬 `:latest`를 배포한 이미지로 옮기고, 미사용 이미지 중 **빌드된 지** 7일이 넘은 것을 지웁니다(`docker image prune --filter until=168h`). 기준은 서버가 받은 시각이 아니라 이미지의 빌드 시각이라, retag로 재사용된 이미지는 받은 지 얼마 안 됐어도 지워질 수 있습니다. 지워진 이미지는 롤백할 때 GHCR에서 다시 받습니다.
-3. **smoke test**: `DEPLOY_HEALTHCHECK_URL`이 3분 안에 2xx를 돌려주는지 확인합니다. 실패하면 job이 실패로 끝나며, 자동 롤백은 하지 않습니다.
+3. **smoke test**: `DEPLOY_HEALTHCHECK_URL`(nginx 를 거쳐 Spring 까지 가는 `/api/auth/csrf`, 아래 표)이 3분 안에 2xx를 돌려주는지 확인합니다. 실패하면 job이 실패로 끝나며, 자동 롤백은 하지 않습니다.
 
 배포는 `cd-production` 동시성 그룹으로 한 번에 하나씩만 돕니다. 진행 중인 배포는 취소하지 않고, 대기 중인 배포는 더 새 배포가 들어오면 GitHub가 취소합니다.
 
@@ -99,7 +99,7 @@ CD 워크플로가 master에 들어가는 순간부터 머지마다 배포가 �
 | | `DEPLOY_SSH_KEY` | 배포 전용 SSH 개인키(이 용도로만 새로 만든 키) |
 | | `DEPLOY_KNOWN_HOSTS` | 서버 호스트 키. **`DEPLOY_HOST`와 같은 주소로** `ssh-keyscan -t ed25519 <DEPLOY_HOST>`를 실행하고, 서버의 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` 지문과 대조한 뒤 등록. IP로 스캔하고 도메인으로 접속하면 `Host key verification failed`가 난다 |
 | GitHub Environment `production` variable | `DEPLOY_PATH` | 서버의 저장소 절대 경로(서버의 저장소 폴더에서 `pwd` 결과) |
-| | `DEPLOY_HEALTHCHECK_URL` | 스모크 테스트 URL(예: 서비스 홈 `https://<도메인>/`) |
+| | `DEPLOY_HEALTHCHECK_URL` | 스모크 테스트 URL: `https://<도메인>/api/auth/csrf`. nginx 를 거쳐 Spring 까지 가고(204), 외부 API·DB 를 부르지 않는 공개 GET 이다. 홈 `/`는 SPA 전환 뒤 nginx 의 정적 파일이라 Spring 이 죽어도 200 이므로 쓰지 않는다 |
 
 - 서버: 배포 전용 공개키를 `DEPLOY_USER`의 `~/.ssh/authorized_keys`에 추가합니다. 이 사용자는 `docker` 명령을 쓸 수 있어야 합니다.
 - 보안 그룹: GitHub 호스티드 러너는 IP가 고정되지 않아 22번 포트를 러너에 열어야 합니다. 키 인증만 허용하고(`PasswordAuthentication no`) 배포 키는 이 용도로만 씁니다.
