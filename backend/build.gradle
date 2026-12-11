@@ -107,3 +107,23 @@ openApiGenerate {
 
 // builtBy 로 생성 태스크를 소스 디렉터리에 묶어 둔다. compileJava, sourcesJar, IDE 동기화가 모두 이 의존을 따라간다.
 sourceSets.main.java.srcDir(files(openApiOutDir.map { it.dir('src/main/java') }).builtBy(tasks.named('openApiGenerate')))
+
+// ===== Docker 의존성 레이어 =====
+// backend/Dockerfile 은 소스를 복사하기 전에 빌드 스크립트·wrapper 만으로 이 태스크를 돌려 bootJar 에 필요한
+// 라이브러리를 받아 둔다. 빌드 스크립트가 그대로면 이 레이어는 BuildKit 캐시에서 재사용되어 Maven Central 을 다시 부르지 않는다.
+// bootJar 가 읽는 구성(컴파일·애너테이션 처리·런타임, bootJar 가 빼는 developmentOnly 등)을 모두 넣는다. 테스트 구성은 넣지 않는다.
+tasks.register('resolveDependencies') {
+    group = 'build setup'
+    description = 'Docker 의존성 레이어용: bootJar 에 필요한 의존성을 미리 받는다.'
+    def classpaths = files(
+        configurations.named('compileClasspath'),
+        configurations.named('annotationProcessor'),
+        configurations.named('runtimeClasspath'),
+        configurations.named('developmentOnly'),
+        configurations.named('testAndDevelopmentOnly'),
+        configurations.named('productionRuntimeClasspath'),
+    )
+    doLast {
+        classpaths.files
+    }
+}

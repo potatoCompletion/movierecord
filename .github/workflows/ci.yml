@@ -52,10 +52,24 @@ jobs:
       - name: Build bootJar
         run: ./gradlew bootJar
 
+      # GitHub Actions 캐시(type=gha)에 BuildKit 레이어 캐시를 남기려면 docker-container 드라이버 빌더가 필요하다.
+      - uses: docker/setup-buildx-action@v4
+
       # backend/Dockerfile이 현재 소스로 빌드되는지만 확인한다. 테스트는 위 단계에서 끝났으므로 -x test 유지, push 없음.
       # OpenAPI 스펙은 컨텍스트 밖(api/)에 있어 named context 로 넘긴다(CD 의 build-contexts 와 같은 방식).
+      # Dockerfile 의 의존성 레이어(빌드 스크립트만으로 resolveDependencies)를 캐시에서 다시 써서, 빌드 스크립트가 그대로면
+      # Docker 빌드가 Maven Central 에서 의존성을 다시 받지 않는다. setup-gradle 과 같이 master 만 캐시를 쓰고 PR 은 읽기만 한다.
+      # scope 는 CD 의 앱(ARM64, 기본 scope)·웹(scope=web) 캐시와 나눈다. 같은 scope 에 쓰면 서로의 캐시 목록을 덮어쓴다.
       - name: Docker build (no push)
-        run: docker build --build-context api=../api -t movierecord:ci .
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          build-contexts: |
+            api=api
+          push: false
+          tags: movierecord:ci
+          cache-from: type=gha,scope=ci-app
+          cache-to: ${{ github.ref == 'refs/heads/master' && 'type=gha,mode=max,scope=ci-app' || '' }}
 
   # nginx/default.conf 문법·참조 검증. 운영 웹 이미지의 베이스(nginx:stable)로 nginx -t 를 돌린다.
   # 운영과 같은 경로에 include 파일(nginx/snippets/)도 마운트한다.
