@@ -1,0 +1,233 @@
+@layer components {
+  /* ── 히어로 안: 평점 · 행동 ─────────────────────────────── */
+  .ratings {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3) var(--space-6);
+  }
+
+  .murabel {
+    display: grid;
+    gap: var(--space-1);
+  }
+
+  .murabelLabel {
+    font-size: var(--text-caption);
+    font-weight: 600;
+    line-height: var(--leading-caption);
+    color: var(--color-text-tertiary);
+  }
+
+  .murabelScore {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-1);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 무라벨 평점만 금색 별 + 명조 숫자. 평점이 없으면 별도 숫자도 흐리게 둔다. */
+  .star {
+    color: var(--color-rating);
+    font-size: 1.25rem;
+  }
+
+  .scoreValue {
+    font-family: var(--font-serif);
+    font-size: 1.75rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .murabelScore[data-empty] .star,
+  .murabelScore[data-empty] .scoreValue {
+    color: var(--color-rating-empty);
+  }
+
+  .scoreMax,
+  .scoreCount {
+    font-size: var(--text-caption);
+    color: var(--color-text-tertiary);
+  }
+
+  .external {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* 외부 평점은 브랜드색 없이 같은 중립 배지(금색과 경쟁하지 않게). */
+  .badge {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-pill);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--color-rating-external);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .badgeSource {
+    font-weight: 600;
+    color: var(--color-text-tertiary);
+  }
+
+  .badgeValue {
+    font-weight: 600;
+    color: var(--color-text);
+  }
+
+  .badgeMax,
+  .badgeCount {
+    color: var(--color-text-tertiary);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  /* ── 본문 ─────────────────────────────────────────────── */
+  .overview {
+    display: grid;
+    gap: var(--space-3);
+    max-width: var(--measure-sans);
+    color: var(--color-text-secondary);
+    white-space: pre-line;
+  }
+
+  .sectionTitle {
+    font-size: var(--text-h2);
+    font-weight: 700;
+    line-height: var(--leading-h2);
+    letter-spacing: var(--tracking-h2);
+    color: var(--color-text);
+  }
+
+  .count {
+    font-size: var(--text-caption);
+    font-weight: 500;
+    color: var(--color-text-tertiary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .records {
+    max-width: var(--page-max);
+    margin-inline: auto;
+    margin-top: var(--section-gap);
+    padding-inline: var(--gutter);
+  }
+
+  .sectionHeader {
+    margin-bottom: var(--space-6);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .empty {
+    color: var(--color-text-tertiary);
+  }
+
+  .recordList {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .record {
+    display: grid;
+    gap: var(--space-2);
+    height: 100%;
+    padding: var(--space-4) var(--space-5);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    box-shadow: var(--elev-1);
+    color: inherit;
+    text-decoration: none;
+    transition: background-color var(--dur-fast) var(--ease-out);
+  }
+
+  .record:hover {
+    background: var(--color-surface-raised);
+  }
+
+  .record:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+
+  .recordHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2) var(--space-3);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+  }
+
+  .recordUser {
+    font-weight: 600;
+  }
+
+  .recordDate {
+    color: var(--color-text-tertiary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .recordRating {
+    margin-left: auto;
+    color: var(--color-rating);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .recordOneLiner {
+    color: var(--color-text-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  /* ── 로딩 자리 예약: 실제 화면과 같은 틀 ─────────────────── */
+  .skeletonStage {
+    padding: var(--space-16) var(--gutter) var(--space-8);
+    background: linear-gradient(to bottom, var(--ambient-1), var(--color-bg));
+  }
+
+  .skeletonInner {
+    display: grid;
+    grid-template-columns: var(--portrait-width) minmax(0, 1fr);
+    gap: clamp(var(--space-6), 4vw, var(--space-12));
+    align-items: end;
+    max-width: var(--content-max);
+    margin-inline: auto;
+  }
+
+  .skeletonPoster {
+    aspect-ratio: 2 / 3;
+  }
+
+  .skeletonLines {
+    display: grid;
+    gap: var(--space-4);
+    padding-bottom: var(--space-2);
+  }
+
+  @media (max-width: 599px) {
+    .skeletonInner {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .skeletonPoster {
+      width: var(--portrait-width);
+    }
+  }
+}

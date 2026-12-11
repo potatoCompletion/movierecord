@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { departmentLabel, formatBirthday, parseTmdbId } from './format';
+import { departmentLabel, formatBirthday, formatCount, formatDotDate, formatRating, parseTmdbId, yearOf } from './format';
 import { safeImageUrl } from './imageUrl';
 
 describe('parseTmdbId', () => {
@@ -14,6 +14,13 @@ describe('parseTmdbId', () => {
     expect(parseTmdbId('2147483647')).toBe(2147483647);
     expect(parseTmdbId('2147483648')).toBeNull();
     expect(parseTmdbId('99999999999')).toBeNull();
+  });
+
+  it('서버 렌더링 경로([0-9]{1,10})처럼 앞자리 0 을 받는다', () => {
+    expect(parseTmdbId('027205')).toBe(27205);
+    expect(parseTmdbId('0000000001')).toBe(1);
+    expect(parseTmdbId('00')).toBeNull();
+    expect(parseTmdbId('02147483648')).toBeNull();
   });
 });
 
@@ -42,5 +49,25 @@ describe('safeImageUrl', () => {
     expect(safeImageUrl('http://image.tmdb.org/a.jpg')).toBeNull();
     expect(safeImageUrl('not a url')).toBeNull();
     expect(safeImageUrl(null)).toBeNull();
+  });
+});
+
+describe('작품 상세 표기', () => {
+  it('formatDotDate: yyyy-MM-dd 만 점으로 바꾼다', () => {
+    expect(formatDotDate('2024-06-01')).toBe('2024.06.01');
+    expect(formatDotDate('2024')).toBe('2024');
+  });
+
+  it('yearOf: 앞의 네 자리 연도', () => {
+    expect(yearOf('2010-07-15')).toBe('2010');
+    expect(yearOf('')).toBeNull();
+    expect(yearOf(null)).toBeNull();
+    expect(yearOf('미정')).toBeNull();
+  });
+
+  it('formatRating·formatCount', () => {
+    expect(formatRating(4.25)).toBe('4.3');
+    expect(formatRating(4)).toBe('4.0');
+    expect(formatCount(37000)).toBe('37,000');
   });
 });

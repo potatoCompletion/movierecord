@@ -1,6 +1,6 @@
 # frontend — 무라벨 React SPA
 
-Thymeleaf 화면을 옮기고 있는 React SPA입니다. 지금은 인물 상세(`/person/:personId`)와 로그인·회원가입(`/auth/login`, `/auth/signup`)을 옮겼습니다. 설계는 [docs/spa-migration](../docs/spa-migration/README.md)에 있고, 디자인 토큰은 [design-direction.md](../docs/spa-migration/design-direction.md)("영사실")를 따릅니다.
+Thymeleaf 화면을 옮기고 있는 React SPA입니다. 지금은 검색(`/search?q=`), 영화·TV·인물 상세(`/movie/:movieId`, `/tv/:tvId`, `/person/:personId`)와 로그인·회원가입(`/auth/login`, `/auth/signup`)을 옮겼습니다. 설계는 [docs/spa-migration](../docs/spa-migration/README.md)에 있고, 디자인 토큰은 [design-direction.md](../docs/spa-migration/design-direction.md)("영사실")를 따릅니다.
 
 Vite, React, TypeScript(strict), React Router, TanStack Query를 씁니다. API 클라이언트는 [orval](https://orval.dev)로 `api/openapi.yaml`에서 생성합니다.
 
@@ -91,7 +91,7 @@ bash scripts/ci/web-smoke.sh movierecord-web:local
 [SiteHeader](src/components/SiteHeader/SiteHeader.tsx)는 서버 렌더링 화면의 공통 헤더(`backend/src/main/resources/templates/fragments/layout.html`)와 같은 구성·문구를 둡니다.
 
 - 로고(서버와 같은 `/images/murabel_logo.png`, alt `Murabel`, 높이 100px·좁은 화면 70px) → `/`, 메뉴 링크(홈 `/`, 감상평 `/records`, 마이페이지 `/my-page`). 모두 일반 `<a>`(전체 페이지 이동)입니다. 로고는 Spring 정적 경로라 nginx가 Spring으로 넘기고, 같은 출처라 CSP `img-src 'self'`로 허용됩니다.
-- 검색은 서버 검색 화면으로 `GET /search?q=`를 제출하는 폼입니다. 서버 헤더처럼 앞뒤 공백을 지우고 빈 검색어는 보내지 않습니다. 자동완성 드롭다운은 아직 옮기지 않았습니다.
+- 검색은 SPA 검색 화면(`/search?q=`)으로 라우터 이동합니다(폼의 `action`·`method`는 스크립트가 없을 때를 위해 같은 주소로 둡니다). 서버 헤더처럼 앞뒤 공백을 지우고 빈 검색어는 보내지 않습니다. 자동완성 드롭다운은 아직 옮기지 않았습니다.
 - 좁은 화면(600px 미만)에서는 메뉴 줄에 같은 링크가 있으므로 계정 영역의 마이페이지를 숨기고, 로고 칸이 먼저 폭을 잡은 뒤 계정 영역이 남은 폭에서 줄바꿈합니다.
 - 계정 영역은 `GET /api/me`로 정합니다([HeaderAccount](src/components/SiteHeader/HeaderAccount.tsx)). 로그인하면 닉네임, 마이페이지, 관리자 페이지(ADMIN 만, `/admin/members`), 로그아웃 버튼. 아니면 로그인 링크(`/auth/login?next=<지금 화면>`, 로그인 화면에서는 숨김). 확인 중이거나 확인이 실패했으면(429·5xx) 자리만 잡아 둡니다(로그인 상태를 모르므로 로그인 링크도 두지 않음).
 - 로그아웃은 `POST /api/auth/logout`이 성공해야 `/`로 전체 이동합니다. 실패하면 헤더에 오류를 알리고 로그인 상태를 그대로 둡니다.
@@ -106,8 +106,8 @@ bash scripts/ci/web-smoke.sh movierecord-web:local
 
 운영 nginx(`nginx/default.conf`)를 이 이미지로 바꾸면서 아래를 모두 적용했습니다. SPA로 옮기는 화면을 늘릴 때도 같은 규칙을 따릅니다.
 
-- **`add_header` 상속**: `location`에 `add_header`가 하나라도 있으면 바깥(server) 블록의 `add_header`를 물려받지 않습니다. 보안 헤더를 [nginx/snippets/spa-security-headers.conf](../nginx/snippets/spa-security-headers.conf)로 빼고 `add_header`를 쓰는 SPA `location`(`/person/`, `= /auth/login`, `= /auth/signup`, `/spa-assets/`)마다 include합니다. Spring으로 프록시하는 `location`에는 넣지 않습니다(Spring Security가 붙이므로 중복).
+- **`add_header` 상속**: `location`에 `add_header`가 하나라도 있으면 바깥(server) 블록의 `add_header`를 물려받지 않습니다. 보안 헤더를 [nginx/snippets/spa-security-headers.conf](../nginx/snippets/spa-security-headers.conf)로 빼고 `add_header`를 쓰는 SPA `location`(`/person/`, `/movie/`, `/tv/`, `= /search`, `= /auth/login`, `= /auth/signup`, `/spa-assets/`)마다 include합니다. Spring으로 프록시하는 `location`에는 넣지 않습니다(Spring Security가 붙이므로 중복).
 - **보안 헤더**: SPA HTML은 nginx가 직접 주므로 Spring Security가 지금 붙이는 것과 같은 값(`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection: 0`, `Strict-Transport-Security`)을 nginx에서 붙입니다. 여기에 `Referrer-Policy`와 CSP를 더합니다.
-- **SPA fallback 범위**: `location /`에는 `try_files`를 두지 않습니다. 옮긴 접두사에만 둡니다(`location ^~ /person/`, `try_files $uri /index.html =404`). 다른 경로와 섞인 `/auth/*`는 정확히 일치하는 두 경로만 둡니다(`location = /auth/login`, `try_files /index.html =404`). `POST /auth/logout` 등 나머지 `/auth/*`는 Spring 입니다. `=404`를 마지막에 둬서 `/index.html`이 location 안에서 바로 서빙되고 Spring 프록시로 내부 리다이렉트되지 않습니다. `index.html`은 `Cache-Control: no-cache`입니다. 나머지 경로와 `/api/`는 계속 Spring으로 보냅니다.
+- **SPA fallback 범위**: `location /`에는 `try_files`를 두지 않습니다. 옮긴 접두사에만 둡니다(`location ^~ /person/`, `^~ /movie/`, `^~ /tv/`, `try_files $uri /index.html =404`). 다른 경로와 섞인 `/auth/*`와 `/search`는 정확히 일치하는 경로만 둡니다(`location = /auth/login`, `= /search`, `try_files /index.html =404`, `/search/`는 `/search`로 301). `/api/search`·`/api/movies/*` 같은 API 는 접두사가 달라 Spring 으로 갑니다. `POST /auth/logout` 등 나머지 `/auth/*`는 Spring 입니다. `=404`를 마지막에 둬서 `/index.html`이 location 안에서 바로 서빙되고 Spring 프록시로 내부 리다이렉트되지 않습니다. `index.html`은 `Cache-Control: no-cache`입니다. 나머지 경로와 `/api/`는 계속 Spring으로 보냅니다.
 - **자산 경로**: `location ^~ /spa-assets/`를 이미지의 정적 파일로 보내고 `Cache-Control: public, max-age=31536000, immutable`로 캐시합니다(해시 파일명). 없는 파일은 404이고 오래 캐시하지 않습니다. JS·CSS는 gzip으로 보냅니다. Spring 정적 경로(`/css/`, `/js/`, `/images/`)와 겹치지 않습니다.
 - **CSP**: `img-src`에 `https://image.tmdb.org`를 넣었습니다. 클라이언트도 이 출처의 이미지만 그립니다(`src/lib/imageUrl.ts`). 빌드가 작은 서체 조각을 `data:` URI로 인라인하므로 `font-src`에 `data:`가 있습니다. 새 외부 출처(이미지·API·서체)를 쓰게 되면 이 파일의 CSP를 같이 고칩니다.

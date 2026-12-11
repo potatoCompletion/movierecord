@@ -1,0 +1,57 @@
+import { useParams } from 'react-router';
+import { useGetMovie } from '../../api/generated/content/content';
+import type { MovieDetailResponse } from '../../api/generated/model';
+import { BookingMenu } from '../../components/BookingMenu/BookingMenu';
+import type { DetailHeroMeta } from '../../components/DetailHero/DetailHero';
+import { formatKoreanDate, parseTmdbId } from '../../lib/format';
+import { ContentDetail, ContentSkeleton, type ContentDetailModel } from './ContentDetail';
+import { ContentError, ContentNotFound } from './ContentError';
+
+export function MoviePage() {
+  const movieId = parseTmdbId(useParams().movieId);
+  if (movieId === null) return <ContentNotFound noun="영화" />;
+  // key 로 영화가 바뀔 때 상태(재시도 중 표시, 예매 메뉴 열림 등)를 새로 시작한다.
+  return <MovieView key={movieId} movieId={movieId} />;
+}
+
+function MovieView({ movieId }: { movieId: number }) {
+  const query = useGetMovie(movieId);
+
+  if (query.isError) {
+    return (
+      <ContentError
+        noun="영화"
+        error={query.error}
+        retrying={query.isFetching}
+        onRetry={() => {
+          void query.refetch();
+        }}
+      />
+    );
+  }
+  if (query.isPending) return <ContentSkeleton label="영화 정보를 불러오는 중이에요" />;
+  // 예매 링크는 상세와 따로 불러온다(최대 몇 초 걸릴 수 있어 본문을 붙잡지 않게). 상세가 그려진 뒤 버튼이 나타난다.
+  return <ContentDetail content={toModel(query.data)} extraAction={<BookingMenu movieId={movieId} />} />;
+}
+
+function toModel({ movie, ratings, murabel, records }: MovieDetailResponse): ContentDetailModel {
+  const meta: DetailHeroMeta[] = [];
+  if (movie.releaseDate) meta.push({ term: '개봉', detail: formatKoreanDate(movie.releaseDate) });
+  if (movie.runtime) meta.push({ term: '상영 시간', detail: `${String(movie.runtime)}분` });
+  if (movie.genres.length > 0) meta.push({ term: '장르', detail: movie.genres.join(', ') });
+  return {
+    mediaType: 'movie',
+    tmdbId: movie.id,
+    title: movie.title,
+    originalTitle: movie.originalTitle,
+    tagline: movie.tagline,
+    overview: movie.overview,
+    posterPath: movie.posterPath,
+    posterUrl: movie.posterUrl,
+    backdropUrl: movie.backdropUrl,
+    meta,
+    ratings,
+    murabel,
+    records,
+  };
+}

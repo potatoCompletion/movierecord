@@ -27,7 +27,7 @@ function renderHeader(path = '/person/1') {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { header: screen.getByRole('banner'), queryClient };
+  return { header: screen.getByRole('banner'), queryClient, router };
 }
 
 /** react-query 가 창 포커스를 되찾았다고 보게 한다. */
@@ -69,7 +69,7 @@ describe('SiteHeader 공통 구성', () => {
     ]);
   });
 
-  it('검색은 서버 검색 화면(GET /search?q=)으로 제출하는 폼이다', () => {
+  it('검색 폼은 스크립트 없이도 검색 화면(GET /search?q=)으로 제출되는 형태다', () => {
     mockAuthApi();
     renderHeader();
     const { form, input } = searchParts();
@@ -80,26 +80,32 @@ describe('SiteHeader 공통 구성', () => {
     expect(within(form).getByRole('button', { name: '검색' }).getAttribute('type')).toBe('submit');
   });
 
-  it('검색어가 비어 있거나 공백뿐이면 제출하지 않고 입력란에 포커스를 둔다', () => {
+  it('검색어가 비어 있거나 공백뿐이면 이동하지 않고 입력란에 포커스를 둔다', () => {
     mockAuthApi();
-    renderHeader();
+    const renderHeaderResult = renderHeader();
     const { form, input } = searchParts();
 
+    const { router } = renderHeaderResult;
     expect(fireEvent.submit(form)).toBe(false);
 
     fireEvent.change(input, { target: { value: '   ' } });
     expect(fireEvent.submit(form)).toBe(false);
     expect(document.activeElement).toBe(input);
+    expect(router.state.location.pathname).toBe('/person/1');
   });
 
-  it('검색어 앞뒤 공백을 지우고 제출한다', () => {
+  it('검색어 앞뒤 공백을 지우고 라우터로 검색 화면에 간다(페이지를 다시 받지 않는다)', async () => {
     mockAuthApi();
-    renderHeader();
+    const { router } = renderHeader();
     const { form, input } = searchParts();
 
-    fireEvent.change(input, { target: { value: '  기생충 ' } });
-    expect(fireEvent.submit(form)).toBe(true);
-    expect(input.value).toBe('기생충');
+    fireEvent.change(input, { target: { value: '  기생충 & 괴물 ' } });
+    expect(fireEvent.submit(form)).toBe(false);
+    expect(input.value).toBe('기생충 & 괴물');
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/search');
+    });
+    expect(new URLSearchParams(router.state.location.search).get('q')).toBe('기생충 & 괴물');
   });
 
   it('모든 라우트의 AppShell 에 들어간다', async () => {

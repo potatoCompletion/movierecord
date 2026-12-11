@@ -116,6 +116,40 @@ expect_header person '^referrer-policy: strict-origin-when-cross-origin$'
 expect_header person "^content-security-policy: .*img-src 'self' data: https://image.tmdb.org"
 expect_header person "^content-security-policy: .*frame-ancestors 'self'"
 
+# 1-0) 영화·TV 상세와 검색 화면도 SPA index.html 과 같은 보안 헤더. 검색은 정확히 /search 만(쿼리는 SPA 가 읽는다).
+for path in /movie/1 /movie/27205 /tv/1399 /search '/search?q=test' '/search?q=%EC%9D%B8%EC%85%89%EC%85%98'; do
+    fetch "$path" spa_page
+    expect_status spa_page 200
+    expect_header spa_page '^content-type: text/html'
+    expect_body spa_page '<div id="root">'
+    expect_header spa_page '^cache-control: no-cache$'
+    expect_header spa_page '^x-content-type-options: nosniff$'
+    expect_header spa_page "^content-security-policy: .*img-src 'self' data: https://image.tmdb.org"
+done
+# 끝에 / 가 붙은 검색 주소는 쿼리를 살려 정규 경로로 301.
+fetch '/search/?q=test' search_slash
+expect_status search_slash 301
+expect_header search_slash '^location: /search?q=test$'
+# ID 가 빈 상세 주소도 SPA 가 받는다(SPA 의 "페이지를 찾을 수 없어요" 화면). Spring 으로 넘어가지 않는다.
+for path in /movie/ /tv/; do
+    fetch "$path" spa_empty_id
+    expect_status spa_empty_id 200
+    expect_body spa_empty_id '<div id="root">'
+done
+# HEAD 도 GET 과 같은 상태·헤더(본문 없음).
+for path in /movie/27205 /tv/1399 '/search?q=test'; do
+    fetch "$path" spa_head HEAD -I
+    expect_status spa_head 200
+    expect_header spa_head '^content-type: text/html'
+    expect_header spa_head '^cache-control: no-cache$'
+done
+# 정적 파일이라 POST 는 받지 않는다(405). 서버 렌더링 검색 폼은 GET 이었다. Spring 으로 넘어가지 않는다.
+for path in /search /movie/27205 /tv/1399; do
+    fetch "$path" spa_post POST
+    expect_status spa_post 405
+    ! grep -q 'app-stub' "$work/spa_post.body" || fail "POST $path must not reach Spring"
+done
+
 # 1-1) 로그인·회원가입 화면도 SPA index.html 과 같은 보안 헤더(정확히 그 두 경로만). 쿼리는 SPA 가 읽는다.
 for path in /auth/login /auth/signup '/auth/login?next=%2Fmy-page' '/auth/login?disabled'; do
     fetch "$path" auth_page
@@ -185,7 +219,11 @@ expect_header missing '^x-content-type-options: nosniff$'
 
 # 4) 나머지 경로는 Spring(app) 프록시 그대로. SPA 보안 헤더가 덧붙지 않는다.
 # /login 은 더 이상 폼 로그인 경로가 아니라 다른 경로처럼 Spring 으로 간다. 위 두 화면이 아닌 /auth/* 도 Spring 이다.
-for path in / /api/people/1 /api/me /api/auth/csrf /api/auth/refresh /person /index.html /search?q=test \
+# 새로 SPA 로 옮긴 화면의 API(/api/search, /api/movies/*, /api/tv/*)와 접두사만 비슷한 경로(/movie, /tvshow, /search/x),
+# 아직 서버 렌더링인 화면(/records, /admin, /my-page)도 Spring 이다.
+for path in / /api/people/1 /api/me /api/auth/csrf /api/auth/refresh /person /index.html \
+    '/api/search?q=test' '/api/search/titles?q=test' /api/movies/1 /api/movies/1/booking-links /api/tv/1 \
+    /movie /tv /tvshow /search/x /records /records/new /admin/members /my-page \
     /images/murabel_logo.png /login /auth/other /auth/login/x /login/oauth2/code/google /oauth2/authorization/naver; do
     fetch "$path" proxied
     expect_status proxied 200

@@ -1,4 +1,6 @@
 import { useRef, type SubmitEvent } from 'react';
+import { useNavigate } from 'react-router';
+import { searchHref } from '../../lib/contentLinks';
 import { HeaderAccount } from './HeaderAccount';
 import styles from './SiteHeader.module.css';
 
@@ -45,26 +47,36 @@ export function SiteHeader() {
 }
 
 /**
- * 서버의 검색 화면(GET /search?q=)으로 폼을 그대로 제출한다(header-search.js 와 같은 파라미터).
- * 서버 헤더처럼 앞뒤 공백을 지우고, 비어 있으면 제출하지 않는다. 자동완성 드롭다운은 아직 옮기지 않았다.
+ * 검색 화면(/search?q=, SPA)으로 간다(header-search.js 와 같은 파라미터). 라우터로 이동하므로 페이지를 다시 받지 않는다.
+ * 폼의 action·method 는 스크립트가 없을 때를 위해 그대로 둔다(같은 주소). 서버 헤더처럼 앞뒤 공백을 지우고,
+ * 비어 있으면 이동하지 않는다. 자동완성 드롭다운은 아직 옮기지 않았다.
  */
 function HeaderSearch() {
   const inputRef = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
     const input = inputRef.current;
     if (!input) return;
     const query = input.value.trim();
     if (query === '') {
-      event.preventDefault();
       input.focus();
       return;
     }
     input.value = query;
+    void navigate(searchHref(query));
   }
 
   return (
-    <form className={styles.search} role="search" action="/search" method="get" onSubmit={handleSubmit}>
+    <form
+      className={styles.search}
+      role="search"
+      aria-label="사이트 검색"
+      action="/search"
+      method="get"
+      onSubmit={handleSubmit}
+    >
       <input
         ref={inputRef}
         className={styles.searchInput}

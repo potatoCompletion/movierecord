@@ -21,22 +21,47 @@ export function departmentLabel(department: string): string {
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** "1974-11-11" → "1974년 11월 11일". 형식이 다르면 받은 문자열을 그대로 돌려준다. */
-export function formatBirthday(value: string): string {
+export function formatKoreanDate(value: string): string {
   const match = ISO_DATE.exec(value);
   if (!match) return value;
   const [, year, month, day] = match;
   return `${year}년 ${String(Number(month))}월 ${String(Number(day))}일`;
 }
 
+/** 인물 생년월일. {@link formatKoreanDate} 와 같다. */
+export const formatBirthday = formatKoreanDate;
+
+/** "2024-06-01" → "2024.06.01"(감상 기록 날짜, 서버 렌더링 화면과 같은 표기). 형식이 다르면 그대로. */
+export function formatDotDate(value: string): string {
+  return ISO_DATE.test(value) ? value.replaceAll('-', '.') : value;
+}
+
+/** "2010-07-15" → "2010". yyyy 로 시작하지 않으면 null. */
+export function yearOf(value: string | null | undefined): string | null {
+  const match = value ? /^(\d{4})/.exec(value) : null;
+  return match?.[1] ?? null;
+}
+
+/** 37000 → "37,000". */
+export function formatCount(value: number): string {
+  return value.toLocaleString('ko-KR');
+}
+
+/** 평점을 소수 한 자리로(4.25 → "4.3", 4 → "4.0"). */
+export function formatRating(value: number): string {
+  return value.toFixed(1);
+}
+
 /** TMDB 는 ID 를 int32 로 정의한다. API 도 이보다 큰 ID 는 400 으로 거절한다(api/openapi.yaml). */
 export const MAX_TMDB_ID = 2_147_483_647;
 
 /**
- * 라우트 파라미터를 TMDB ID 로 해석한다. 1 이상 {@link MAX_TMDB_ID} 이하의 정수가 아니면 null.
+ * 라우트 파라미터를 TMDB ID 로 해석한다. 숫자 1~10자리이고 1 이상 {@link MAX_TMDB_ID} 이하가 아니면 null.
+ * 서버 렌더링 경로(`[0-9]{1,10}`)처럼 앞자리 0 은 받는다(`/movie/027205` → 27205).
  * 생성 클라이언트가 이 숫자로 요청 경로를 만들므로, 문자열을 경로에 그대로 넣지 않게 여기서 막는다.
  */
 export function parseTmdbId(raw: string | undefined): number | null {
-  if (raw === undefined || !/^[1-9]\d{0,9}$/.test(raw)) return null;
+  if (raw === undefined || !/^\d{1,10}$/.test(raw)) return null;
   const id = Number(raw);
-  return id <= MAX_TMDB_ID ? id : null;
+  return id >= 1 && id <= MAX_TMDB_ID ? id : null;
 }
