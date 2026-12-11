@@ -4,14 +4,11 @@ import com.my.movierecord.api.generated.model.ContentMediaType;
 import com.my.movierecord.api.generated.model.FilmographyItem;
 import com.my.movierecord.api.generated.model.PersonDetail;
 import com.my.movierecord.common.api.ContentNotFoundException;
+import com.my.movierecord.common.cache.SingleFlight;
 import com.my.movierecord.common.exception.ExternalApiClientException;
 import com.my.movierecord.tmdb.client.TmdbClient;
 import com.my.movierecord.tmdb.dto.TmdbPersonDetail;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
@@ -39,30 +36,16 @@ public class PersonDetailService {
     private final TmdbClient tmdbClient;
 
     /**
-     * 같은 인물을 동시에 처음 조회하는 요청들이 TMDB를 한 번만 부르게 하는 진행 중 호출 목록(앱 인스턴스 하나 기준).
+     * 같은 인물을 동시에 처음 조회하는 요청들이 TMDB를 한 번만 부르게 한다(앱 인스턴스 하나 기준).
      *
      * <p>{@code @Cacheable(sync = true)}는 쓰지 않는다. Spring Data Redis 4 의 기본(잠금 없는) 캐시 writer 에서는
      * 동시 미스를 묶어 주지 않고, 저장된 값이 깨져 역직렬화가 실패하면 원래 메서드만 부르고 다시 저장하지 않는다.
      */
-    private final ConcurrentMap<Long, CompletableFuture<PersonDetail>> inFlight = new ConcurrentHashMap<>();
+    private final SingleFlight<Long, PersonDetail> singleFlight = new SingleFlight<>();
 
     @Cacheable(cacheNames = CACHE, key = "#personId")
     public PersonDetail getPerson(long personId) {
-        CompletableFuture<PersonDetail> mine = new CompletableFuture<>();
-        CompletableFuture<PersonDetail> running = inFlight.putIfAbsent(personId, mine);
-        if (running != null) {
-            return await(running);
-        }
-        try {
-            PersonDetail result = load(personId);
-            mine.complete(result);
-            return result;
-        } catch (RuntimeException | Error e) {
-            mine.completeExceptionally(e);
-            throw e;
-        } finally {
-            inFlight.remove(personId, mine);
-        }
+        return singleFlight.run(personId, () -> load(personId));
     }
 
     private PersonDetail load(long personId) {
@@ -76,20 +59,6 @@ public class PersonDetailService {
             throw new ExternalApiClientException("tmdb", null, "TMDB person response without id or name");
         }
         return toModel(detail);
-    }
-
-    private static PersonDetail await(CompletableFuture<PersonDetail> running) {
-        try {
-            return running.join();
-        } catch (CompletionException e) {
-            if (e.getCause() instanceof RuntimeException cause) {
-                throw cause;
-            }
-            if (e.getCause() instanceof Error cause) {
-                throw cause;
-            }
-            throw e;
-        }
     }
 
     private static PersonDetail toModel(TmdbPersonDetail detail) {

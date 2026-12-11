@@ -156,4 +156,54 @@ class BookingLinkServiceTest {
         assertThat(service.linksFor(10L, "폭설", null)).extracting(BookingLink::kind)
                 .containsExactly(Kind.MAIN, Kind.MAIN, Kind.DIRECT, Kind.SEARCH);
     }
+
+    @Test
+    void 두_체인_목록을_모두_받으면_complete() {
+        given(catalog.lotte()).willReturn(List.of(new CinemaMovie("25121", "폭설")));
+        given(catalog.megabox()).willReturn(List.of(new CinemaMovie("26078700", "다른 영화")));
+
+        BookingLinkService.Lookup lookup = service.lookup(10L, "폭설", null);
+
+        assertThat(lookup.complete()).isTrue();
+        assertThat(lookup.links()).hasSize(4);
+    }
+
+    @Test
+    void 한_체인이_예외를_던지면_complete_가_아니다() {
+        given(catalog.lotte()).willThrow(new IllegalStateException("redis down"));
+        given(catalog.megabox()).willReturn(List.of(new CinemaMovie("26078700", "폭설")));
+
+        BookingLinkService.Lookup lookup = service.lookup(10L, "폭설", null);
+
+        assertThat(lookup.complete()).isFalse();
+        assertThat(lookup.links()).extracting(BookingLink::kind)
+                .containsExactly(Kind.MAIN, Kind.MAIN, Kind.DIRECT, Kind.SEARCH);
+    }
+
+    @Test
+    void 한_체인이_빈_목록이면_클라이언트_fallback_으로_보고_complete_가_아니다() {
+        given(catalog.lotte()).willReturn(List.of(new CinemaMovie("25121", "폭설")));
+        given(catalog.megabox()).willReturn(List.of());
+
+        assertThat(service.lookup(10L, "폭설", null).complete()).isFalse();
+    }
+
+    @Test
+    void 대기_시간을_넘긴_체인이_있으면_complete_가_아니다() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        given(catalog.lotte()).willAnswer(inv -> {
+            release.await(5, TimeUnit.SECONDS);
+            return List.of(new CinemaMovie("25121", "폭설"));
+        });
+        given(catalog.megabox()).willReturn(List.of(new CinemaMovie("26078700", "폭설")));
+
+        try (CinemaFetchExecutor pool = new CinemaFetchExecutor(2, 4)) {
+            BookingLinkService bounded =
+                    new BookingLinkService(catalog, tmdbHomeService, pool.executor(), Duration.ofMillis(200));
+
+            assertThat(bounded.lookup(10L, "폭설", null).complete()).isFalse();
+        } finally {
+            release.countDown();
+        }
+    }
 }

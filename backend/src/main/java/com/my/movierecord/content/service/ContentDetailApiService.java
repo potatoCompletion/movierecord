@@ -73,23 +73,43 @@ public class ContentDetailApiService {
     /**
      * 예매 링크. 부가 기능이라 어떤 실패(영화 정보 조회 실패·없는 영화 포함, 영화관 목록 장애, 캐시 장애)도 빈 목록이다.
      * 제목은 클라이언트에게 받지 않고 영화 상세(캐시)에서 다시 읽는다.
+     *
+     * <p>{@link BookingLinks#complete()}는 영화관 목록을 모두 받아 링크가 정확한지다. 실패해 빈 목록이 된 경우와 체인 목록 일부가
+     * 시간 초과·오류였던 경우는 false 라서, 컨트롤러가 브라우저 캐시를 끈다.
      */
-    public List<BookingLink> bookingLinks(long movieId) {
+    public BookingLinks bookingLinks(long movieId) {
         TmdbMovieDetail detail;
         try {
             detail = movieDetailService.getMovie(movieId);
         } catch (RuntimeException e) {
             log.warn("Booking links skipped for movie {}: movie detail unavailable ({})", movieId,
                     e.getClass().getSimpleName());
-            return List.of();
+            return BookingLinks.FAILED;
         }
         try {
-            return bookingLinkService.linksFor(detail.id(), detail.title(), detail.originalTitle()).stream()
+            BookingLinkService.Lookup lookup =
+                    bookingLinkService.lookup(detail.id(), detail.title(), detail.originalTitle());
+            List<BookingLink> links = lookup.links().stream()
                     .map(ContentDetailApiService::toModel)
                     .toList();
+            return new BookingLinks(links, lookup.complete());
         } catch (RuntimeException e) {
             log.warn("Booking links failed for movie {}: {}", movieId, e.toString());
-            return List.of();
+            return BookingLinks.FAILED;
+        }
+    }
+
+    /**
+     * 예매 링크 API 결과.
+     *
+     * @param links    응답 본문
+     * @param complete 영화관 목록을 모두 받아 만든 결과면 true(브라우저에 잠시 캐시해도 됨)
+     */
+    public record BookingLinks(List<BookingLink> links, boolean complete) {
+        static final BookingLinks FAILED = new BookingLinks(List.of(), false);
+
+        public BookingLinks {
+            links = List.copyOf(links);
         }
     }
 
