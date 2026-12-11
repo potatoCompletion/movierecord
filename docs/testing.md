@@ -49,6 +49,7 @@ master push, PR, 수동 실행 시 GitHub Actions([`.github/workflows/ci.yml`](.
 2. `./gradlew test` — 실패해도 `backend/build/reports/tests`, `backend/build/test-results`를 아티팩트로 업로드
 3. `./gradlew bootJar`
 4. `backend/Dockerfile` 이미지 빌드(push 없음, `docker/build-push-action`, named context `api=api`) — 현재 소스와 OpenAPI 스펙으로 빌드되는지 확인. Dockerfile의 의존성 레이어는 GitHub Actions 캐시(`scope=ci-app`, master만 쓰기)에서 재사용합니다([deploy.md](deploy.md#ci와-docker-빌드의-역할-분담))
+5. 앱 이미지 스모크 테스트([`scripts/ci/app-smoke.sh`](../scripts/ci/app-smoke.sh)) — 운영 `docker-compose.yml`의 app·mysql·redis 정의로 띄워 app healthcheck가 `healthy`가 되는지, 앱 프로세스(PID 1)가 UID/GID 10001로 도는지, `/tmp/gc.log`를 쓰는지 확인. 시크릿은 실행마다 만든 임의 값이고 운영 `.env`는 쓰지 않습니다
 
 별도 `spec-lint` 잡은 고정 버전 Redocly CLI로 `api/openapi.yaml`을 린트합니다(설정은 루트 `redocly.yaml`, 텔레메트리 끔). `backend-js` 잡은 서버 렌더링 화면의 정적 JS 테스트(`node --test backend/src/test/js/*.test.mjs`)를 돌립니다.
 

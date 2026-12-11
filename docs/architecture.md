@@ -47,7 +47,11 @@ JVM 옵션은 `JAVA_TOOL_OPTIONS` 환경 변수로 주입합니다. GC 로그와
 
 **Actuator 관리 포트 분리**
 
-Actuator는 서비스 포트(8080)가 아닌 9090에만 노출합니다. 9090은 호스트에 publish하지 않고 expose만 하므로 같은 Docker 네트워크의 컨테이너(헬스 체크 스크립트)만 접근할 수 있고, Nginx는 8080만 프록시하므로 공개 도메인에서 `/actuator/**`에 닿지 않습니다.
+Actuator는 서비스 포트(8080)가 아닌 9090에만 노출합니다. 9090은 호스트에 publish하지 않고 expose만 하므로 같은 Docker 네트워크의 컨테이너(헬스 체크 스크립트)만 접근할 수 있고, Nginx는 8080만 프록시하므로 공개 도메인에서 `/actuator/**`에 닿지 않습니다. compose의 app healthcheck도 컨테이너 안에서 9090의 readiness 프로브를 부릅니다([deploy.md](deploy.md#컨테이너-시작-순서)).
+
+**앱 컨테이너 비root 실행**
+
+앱 컨테이너는 root가 아닌 고정 UID/GID 10001 사용자로 실행합니다. 앱이 쓰는 곳은 컨테이너 안 `/tmp`(GC 로그, 힙 덤프)뿐이고 볼륨 마운트가 없어 호스트 쪽 권한 조정이 필요 없습니다. Nginx는 공식 이미지 방식대로 worker만 비root입니다([deploy.md](deploy.md#실행-사용자)).
 
 **HTTPS 강제 + SSL 종단**
 
@@ -72,7 +76,7 @@ location / {
 | DB | H2 (로컬·테스트) / MySQL 8.4 (운영), Flyway | 로컬에서 DB 설치 없이 개발, 운영은 MySQL. 로컬 H2는 MySQL 호환 모드로 같은 마이그레이션을 실행 |
 | Cache | Redis (운영) / Spring Cache | TTL 기반 캐싱으로 응답 속도 개선 및 반복 연산 비용 절감 |
 | Infra | AWS EC2 (t4g.small / ARM64) + Docker + Nginx | 컨테이너 단위 배포, 리버스 프록시로 SSL 종단과 앱 서버 분리 |
-| CI/CD | GitHub Actions + GHCR | push·PR마다 테스트, bootJar, Docker 빌드 실행. master 머지 조건. 머지 후 ARM64 이미지를 GHCR에 올리고 SSH로 배포 |
+| CI/CD | GitHub Actions + GHCR | push·PR마다 테스트, bootJar, Docker 빌드 실행, 앱 이미지를 운영 compose 정의로 띄워 healthy·비root 확인. master 머지 조건. 머지 후 ARM64 이미지를 GHCR에 올리고 SSH로 배포 |
 | Resilience | Resilience4j | 외부 API 3종 장애가 전체 서비스로 전파되지 않도록 격리·차단 |
 | Observability | AWS CloudWatch + Actuator | 관측 데이터를 인스턴스 외부에 적재해 서버가 죽어도 마지막 상태가 남도록 구성 |
 
