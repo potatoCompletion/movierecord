@@ -9,7 +9,10 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.ElementKind;
+import jakarta.validation.Path;
 import java.util.List;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
@@ -27,6 +30,7 @@ import org.springframework.security.authentication.InternalAuthenticationService
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.ResourceAccessException;
@@ -87,10 +91,49 @@ public class ApiExceptionHandler {
         return problem(HttpStatus.BAD_GATEWAY, ApiErrorCode.EXTERNAL_ERROR, DETAIL_EXTERNAL_ERROR, null);
     }
 
+    /** 경로·쿼리 값 형식 오류, 범위·길이 제약 위반, 필수 쿼리 파라미터 누락(예: {@code GET /api/search}에 {@code q} 없음). */
     @ExceptionHandler({MethodArgumentTypeMismatchException.class, HandlerMethodValidationException.class,
-            ConstraintViolationException.class})
+            MissingServletRequestParameterException.class})
     public ResponseEntity<ProblemDetail> handleInvalidParameter(Exception ex, HttpServletRequest request) {
         log.warn("400 Bad Request at {}: {}", request.getRequestURI(), ex.toString());
+        return invalidParameter();
+    }
+
+    /**
+     * 메서드 검증 위반. 생성된 인터페이스는 클래스에 {@code @Validated}가 붙어 경로·쿼리 값 위반이 이 예외로 온다(400).
+     *
+     * <p>반환값 위반은 클라이언트가 고칠 수 없는 서버 결함이라 500 으로 응답하고, 위반 내용은 로그에만 남긴다. 지금 생성된
+     * 인터페이스의 반환 타입 {@code @Valid ResponseEntity<...>}는 {@code ResponseEntity} 안까지 내려가지 않아 응답 본문이
+     * 검증되지 않는다({@code ApiResponseValidationTest}). 생성기 버전이나 옵션이 바뀌어 반환값 검증이 돌기 시작해도
+     * 응답 결함이 400 {@code INVALID_PARAMETER}로 바뀌어 나가지 않게 하려는 방어다.
+     */
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ProblemDetail> handleConstraintViolation(ConstraintViolationException ex,
+                                                                   HttpServletRequest request) {
+        if (hasReturnValueViolation(ex)) {
+            log.error("500 Internal Server Error at {}: response violates its schema: {}", request.getRequestURI(),
+                    ex.getMessage());
+            return problem(HttpStatus.INTERNAL_SERVER_ERROR, ApiErrorCode.INTERNAL_ERROR, "서버 오류가 발생했습니다.", null);
+        }
+        log.warn("400 Bad Request at {}: {}", request.getRequestURI(), ex.toString());
+        return invalidParameter();
+    }
+
+    static boolean hasReturnValueViolation(ConstraintViolationException ex) {
+        if (ex.getConstraintViolations() == null) {
+            return false;
+        }
+        for (ConstraintViolation<?> violation : ex.getConstraintViolations()) {
+            for (Path.Node node : violation.getPropertyPath()) {
+                if (node.getKind() == ElementKind.RETURN_VALUE) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static ResponseEntity<ProblemDetail> invalidParameter() {
         return problem(HttpStatus.BAD_REQUEST, ApiErrorCode.INVALID_PARAMETER, "요청 값이 올바르지 않습니다.", null);
     }
 

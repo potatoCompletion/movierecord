@@ -158,12 +158,32 @@ public class TmdbClient {
                 "movie", releaseDate);
     }
 
+    // --- 부가 영역: 헤더 자동완성(영화·TV·인물) (실패 시 빈 목록) ---
+    // 결과는 통합 검색과 같고, 장애 때 503 대신 빈 목록으로 degrade 한다(자동완성은 부가 영역, docs/resilience.md).
+    @Bulkhead(name = INSTANCE)
+    @RateLimiter(name = INSTANCE)
+    @CircuitBreaker(name = INSTANCE)
+    @Retry(name = INSTANCE, fallbackMethod = "searchMultiSuggestFallback")
+    public List<TmdbSearchItem> searchMultiSuggest(String query) {
+        return fetchMultiUnified(query);
+    }
+
+    @SuppressWarnings("unused")
+    private List<TmdbSearchItem> searchMultiSuggestFallback(String query, Throwable t) {
+        log.warn("TMDB searchMultiSuggest failed: {}", t.toString());
+        return List.of();
+    }
+
     // --- 핵심 콘텐츠: 통합 검색 결과 (실패 시 예외 전파 → 503) ---
     @Bulkhead(name = INSTANCE)
     @RateLimiter(name = INSTANCE)
     @CircuitBreaker(name = INSTANCE)
     @Retry(name = INSTANCE)
     public List<TmdbSearchItem> searchMultiUnified(String query) {
+        return fetchMultiUnified(query);
+    }
+
+    private List<TmdbSearchItem> fetchMultiUnified(String query) {
         Map<String, Object> body = restClient.get()
                 .uri(uriBuilder -> uriBuilder
                         .path(SEARCH_MULTI_PATH)

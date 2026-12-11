@@ -33,6 +33,10 @@ public List<TmdbSearchItem> searchMulti(String query) { ... }
 - **핵심 콘텐츠**(검색 결과, 영화/TV/인물 상세): fallback 없이 예외를 전파해 상위에서 503 에러 페이지로 표면화 — 잘못된 정보를 보여주느니 실패를 명확히 드러냄
 - **부가 영역**(자동완성, 홈 캐러셀, 박스오피스 포스터 보강, 작품별 한국 개봉일 조회, 영화관 예매 가능 목록): `fallbackMethod`로 빈 결과·null을 반환 — 부가 기능 하나가 죽어도 홈은 정상 렌더링
 
+검색은 같은 TMDB 통합 검색이라도 쓰는 곳에 따라 나눕니다. 검색 결과 화면(`/search`, `GET /api/search`)은 핵심이라 `searchMultiUnified`(fallback 없음, 503)를, 헤더 자동완성(`GET /api/tmdb/search/unified`)은 부가 영역이라 같은 요청에 fallback 만 붙인 `searchMultiSuggest`(장애 시 200 빈 목록)를 씁니다. 기록 폼 제목 검색(`/api/tmdb/search`, `GET /api/search/titles`)도 부가 영역(`searchMulti`)입니다.
+
+SPA API 의 상태 코드도 같은 분류를 따릅니다. 핵심 콘텐츠 API(`/api/search`, `/api/movies/{id}`, `/api/tv/{id}`, `/api/people/{id}`)는 TMDB 404 를 404, 그 밖의 4xx·깨진 응답을 502, 일시 장애를 503 으로 돌려주고, 부가 API(`/api/search/titles`, `/api/movies/{id}/booking-links`)는 실패해도 200 빈 목록입니다. 영화·TV 상세의 OMDb 평점은 실패하면 `ratings`에서 빠질 뿐입니다.
+
 같은 클래스 안에서 다른 메서드를 직접 호출하면 AOP 프록시를 거치지 않아 데코레이터가 적용되지 않습니다. 예를 들어 "곧 개봉해요"의 작품별 개봉일 조회는 `TmdbClient` 내부가 아니라 `TmdbHomeService`가 호출하도록 두어 각 호출이 독립적으로 보호됩니다.
 
 ## 예외 분류로 재시도·차단 대상 제어
@@ -107,7 +111,7 @@ Resilience4j 이전에, RestClient 자체에 connect/read 타임아웃을 걸어
 
 ## 검증 테스트
 
-- `ExternalClientResilienceTest`: RestClient 빈을 항상 전송 오류를 내는 스텁으로 바꿔, 부가 호출은 빈 결과를 반환하고(TMDB 부가 호출은 재시도 소진 후, OMDb는 전송 오류를 재시도하지 않고 바로) 핵심 호출은 예외를 전파하는지 검증합니다.
+- `ExternalClientResilienceTest`: RestClient 빈을 항상 전송 오류를 내는 스텁으로 바꿔, 부가 호출(자동완성·제목 검색 포함)은 빈 결과를 반환하고(TMDB 부가 호출은 재시도 소진 후, OMDb는 전송 오류를 재시도하지 않고 바로) 핵심 호출(영화 상세, 검색 결과)은 예외를 전파하는지 검증합니다. 자동완성 경로가 부가 메서드를 쓰는지는 `TmdbControllerAutocompleteTest`가 봅니다.
 - `KobisClientResilienceTest`: 벤더 SDK를 목으로 대체해 재시도 횟수와 최종 fallback을 확인합니다. 프록시 설정이 빠지면 바로 실패합니다.
 - `CinemaClientResilienceTest`: 영화관 클라이언트에 `MockRestServiceServer`를 붙여, 응답 구조 오류와 4xx는 재시도 없이 빈 목록으로 degrade하면서 서킷에 실패로 집계되고, 5xx는 한 번만 다시 시도하는지, 403이나 파싱할 수 없는 본문이 최소 호출 수만큼 반복되면 서킷이 열려 이후 호출이 외부로 나가지 않고(요청 수를 셈) 빈 목록을 받는지 검증합니다.
 - `OmdbClientResilienceTest`: OMDb 클라이언트에 `MockRestServiceServer`를 붙여, 읽기 타임아웃은 한 번만 호출하고 빈 목록으로 degrade하면서 서킷에 실패로 집계되는지, 5xx는 최대 2회 호출하는지, 서킷이 열려 있으면 OMDb를 부르지 않고 빈 목록을 주는지, 다른 API의 재시도 설정과 서킷 느린 호출 기준은 그대로인지 검증합니다.

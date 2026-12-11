@@ -1,0 +1,441 @@
+package com.my.movierecord.content.api;
+
+import com.my.movierecord.auth.repository.UserRepository;
+import com.my.movierecord.auth.service.CustomOAuth2UserService;
+import com.my.movierecord.booking.dto.BookingLink;
+import com.my.movierecord.booking.service.BookingLinkService;
+import com.my.movierecord.common.exception.ExternalApiClientException;
+import com.my.movierecord.common.exception.ExternalApiTransientException;
+import com.my.movierecord.config.SecurityConfig;
+import com.my.movierecord.content.service.ContentDetailApiService;
+import com.my.movierecord.content.service.MovieDetailService;
+import com.my.movierecord.omdb.client.OmdbClient;
+import com.my.movierecord.omdb.dto.OmdbRating;
+import com.my.movierecord.record.domain.WatchRecord;
+import com.my.movierecord.record.repository.WatchRecordRepository;
+import com.my.movierecord.support.SecurityTestConfig;
+import com.my.movierecord.support.WatchRecordFixture;
+import com.my.movierecord.tmdb.client.TmdbClient;
+import com.my.movierecord.tmdb.dto.TmdbGenreItem;
+import com.my.movierecord.tmdb.dto.TmdbMovieDetail;
+import com.my.movierecord.tmdb.dto.TmdbTvDetail;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static com.atlassian.oai.validator.mockmvc.OpenApiValidationMatchers.openApi;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * {@code GET /api/movies/{movieId}}, {@code GET /api/movies/{movieId}/booking-links}, {@code GET /api/tv/{tvId}} 계약 테스트.
+ * 실제 {@code SecurityConfig}로 비로그인 요청을 보내고 응답이 {@code api/openapi.yaml}과 맞는지 검증한다.
+ * 이 슬라이스에는 캐시가 없다(캐시 동작은 {@code MovieDetailCacheTest}).
+ */
+@WebMvcTest(ContentApiController.class)
+@Import({SecurityConfig.class, SecurityTestConfig.class, ContentDetailApiService.class, MovieDetailService.class})
+@ActiveProfiles("test")
+class ContentApiContractTest {
+
+    private static final String SPEC = Path.of(System.getProperty("openapi.spec", "../api/openapi.yaml"))
+            .toAbsolutePath().normalize().toString();
+
+    private static final Duration TMDB_OPEN_STATE_WAIT = Duration.ofSeconds(30);
+
+    @TestConfiguration
+    static class CircuitBreakerTestConfig {
+        @Bean
+        CircuitBreakerRegistry circuitBreakerRegistry() {
+            CircuitBreakerRegistry registry = CircuitBreakerRegistry.ofDefaults();
+            registry.circuitBreaker("tmdbApi",
+                    CircuitBreakerConfig.custom().waitDurationInOpenState(TMDB_OPEN_STATE_WAIT).build());
+            return registry;
+        }
+    }
+
+    @Autowired
+    MockMvc mockMvc;
+
+    @Autowired
+    CircuitBreakerRegistry circuitBreakerRegistry;
+
+    @MockitoBean
+    TmdbClient tmdbClient;
+
+    @MockitoBean
+    OmdbClient omdbClient;
+
+    @MockitoBean
+    WatchRecordRepository watchRecordRepository;
+
+    @MockitoBean
+    BookingLinkService bookingLinkService;
+
+    @MockitoBean
+    UserRepository userRepository;
+
+    @MockitoBean
+    CustomOAuth2UserService customOAuth2UserService;
+
+    static TmdbMovieDetail movie(long id) {
+        return new TmdbMovieDetail(id, "인셉션", "Inception", "", "꿈속의 꿈", "/p.jpg", "/b.jpg",
+                "https://image.tmdb.org/t/p/w342/p.jpg", "https://image.tmdb.org/t/p/w1280/b.jpg", "2010-07-15", 148,
+                List.of(new TmdbGenreItem(28L, "액션"), new TmdbGenreItem(878L, "SF")), 8.369, 37000, "en",
+                List.of("United States of America"), "tt1375666");
+    }
+
+    // ===== GET /api/movies/{movieId} =====
+
+    @Test
+    void 영화_상세_200_스펙과_일치() throws Exception {
+        given(tmdbClient.getMovieDetail(27205L)).willReturn(movie(27205L));
+        given(omdbClient.getRatings("tt1375666")).willReturn(List.of(
+                new OmdbRating("IMDb", "8.8/10", "rating-imdb"),
+                new OmdbRating("Rotten Tomatoes", "87%", "rating-rt-fresh")));
+        WatchRecord first = WatchRecordFixture.createWatchRecordWithId(11L);
+        WatchRecord second = WatchRecordFixture.createWatchRecordWithId(12L);
+        given(watchRecordRepository.findByContent(27205L, "movie")).willReturn(List.of(first, second));
+
+        mockMvc.perform(get("/api/movies/27205").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.movie.id").value(27205))
+                .andExpect(jsonPath("$.movie.title").value("인셉션"))
+                .andExpect(jsonPath("$.movie.originalTitle").value("Inception"))
+                // 빈 태그라인은 null 로 준다.
+                .andExpect(jsonPath("$.movie.tagline").value(nullValue()))
+                .andExpect(jsonPath("$.movie.posterPath").value("/p.jpg"))
+                .andExpect(jsonPath("$.movie.backdropPath").doesNotExist())
+                .andExpect(jsonPath("$.movie.imdbId").doesNotExist())
+                .andExpect(jsonPath("$.movie.genres[1]").value("SF"))
+                .andExpect(jsonPath("$.movie.releaseDate").value("2010-07-15"))
+                // TMDB 평점이 먼저, 소수 한 자리, 만점 표기와 참여 수(숫자)
+                .andExpect(jsonPath("$.ratings", hasSize(3)))
+                .andExpect(jsonPath("$.ratings[0].source").value("TMDB"))
+                .andExpect(jsonPath("$.ratings[0].value").value("8.4"))
+                .andExpect(jsonPath("$.ratings[0].maxScore").value("/10"))
+                .andExpect(jsonPath("$.ratings[0].voteCount").value(37000))
+                .andExpect(jsonPath("$.ratings[1].source").value("IMDb"))
+                .andExpect(jsonPath("$.ratings[1].cssClass").doesNotExist())
+                .andExpect(jsonPath("$.ratings[2].value").value("87%"))
+                .andExpect(jsonPath("$.murabel.recordCount").value(2))
+                .andExpect(jsonPath("$.murabel.averageRating").value(4.5))
+                .andExpect(jsonPath("$.records", hasSize(2)))
+                .andExpect(jsonPath("$.records[0].id").value(11))
+                .andExpect(jsonPath("$.records[0].nickname").value("user"))
+                .andExpect(jsonPath("$.records[0].watchedDate").value("2024-06-01"))
+                .andExpect(jsonPath("$.records[0].rating").value(4.5))
+                .andExpect(jsonPath("$.records[0].oneLiner").value("재미있었다"))
+                // 엔티티를 그대로 내보내지 않는다.
+                .andExpect(jsonPath("$.records[0].user").doesNotExist())
+                .andExpect(jsonPath("$.records[0].goodPoints").doesNotExist());
+    }
+
+    @Test
+    void 영화_상세_기록이_없으면_평균은_null() throws Exception {
+        given(tmdbClient.getMovieDetail(27205L)).willReturn(movie(27205L));
+        given(omdbClient.getRatings(any())).willReturn(List.of());
+        given(watchRecordRepository.findByContent(27205L, "movie")).willReturn(List.of());
+
+        mockMvc.perform(get("/api/movies/27205"))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.murabel.recordCount").value(0))
+                .andExpect(jsonPath("$.murabel.averageRating").value(nullValue()))
+                .andExpect(jsonPath("$.records", hasSize(0)))
+                .andExpect(jsonPath("$.ratings", hasSize(1)));
+    }
+
+    /** OMDb 는 부가 정보다. 클라이언트 fallback 이 빈 목록을 주면 TMDB 평점만 남는다(OmdbClient 의 degrade 는 별도 테스트). */
+    @Test
+    void 영화_상세_OMDb_평점이_없어도_200() throws Exception {
+        given(tmdbClient.getMovieDetail(27205L)).willReturn(movie(27205L));
+        given(omdbClient.getRatings(anyString())).willReturn(List.of());
+        given(watchRecordRepository.findByContent(anyLong(), anyString())).willReturn(List.of());
+
+        mockMvc.perform(get("/api/movies/27205"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ratings", hasSize(1)))
+                .andExpect(jsonPath("$.ratings[0].source").value("TMDB"));
+    }
+
+    @Test
+    void 영화_없음_404_CONTENT_NOT_FOUND() throws Exception {
+        given(tmdbClient.getMovieDetail(anyLong())).willReturn(null);
+
+        mockMvc.perform(get("/api/movies/1"))
+                .andExpect(status().isNotFound())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("CONTENT_NOT_FOUND"))
+                .andExpect(jsonPath("$.instance").value("/api/movies/1"));
+    }
+
+    @Test
+    void 영화_TMDB_404_404_CONTENT_NOT_FOUND() throws Exception {
+        given(tmdbClient.getMovieDetail(anyLong())).willThrow(new ExternalApiClientException("tmdb", 404, "nf"));
+
+        mockMvc.perform(get("/api/movies/1"))
+                .andExpect(status().isNotFound())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("CONTENT_NOT_FOUND"));
+    }
+
+    @Test
+    void 영화_TMDB_응답에_제목이_없으면_502_EXTERNAL_ERROR() throws Exception {
+        given(tmdbClient.getMovieDetail(anyLong())).willReturn(new TmdbMovieDetail(1L, null, null, null, null, null,
+                null, null, null, null, null, List.of(), null, null, null, List.of(), null));
+
+        mockMvc.perform(get("/api/movies/1"))
+                .andExpect(status().isBadGateway())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("EXTERNAL_ERROR"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {429, 500, 503})
+    void 영화_TMDB_일시_장애_503_EXTERNAL_UNAVAILABLE(int upstreamStatus) throws Exception {
+        given(tmdbClient.getMovieDetail(anyLong()))
+                .willThrow(new ExternalApiTransientException("tmdb", upstreamStatus, "boom"));
+
+        mockMvc.perform(get("/api/movies/1"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(header().doesNotExist("Retry-After"))
+                .andExpect(jsonPath("$.code").value("EXTERNAL_UNAVAILABLE"))
+                .andExpect(content().string(not(containsString("boom"))));
+    }
+
+    @Test
+    void 영화_서킷_오픈_503_Retry_After는_서킷_대기시간() throws Exception {
+        given(tmdbClient.getMovieDetail(anyLong())).willThrow(CallNotPermittedException
+                .createCallNotPermittedException(circuitBreakerRegistry.circuitBreaker("tmdbApi")));
+
+        mockMvc.perform(get("/api/movies/1"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(header().string("Retry-After", String.valueOf(TMDB_OPEN_STATE_WAIT.toSeconds())));
+    }
+
+    @Test
+    void 영화_예상하지_못한_예외_500_INTERNAL_ERROR() throws Exception {
+        given(tmdbClient.getMovieDetail(anyLong())).willThrow(new IllegalStateException("internal-secret"));
+
+        mockMvc.perform(get("/api/movies/1"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+                .andExpect(content().string(not(containsString("internal-secret"))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "1.5", "0", "2147483648", "99999999999999999999"})
+    void 잘못된_ID_400_INVALID_PARAMETER_TMDB_를_부르지_않는다(String rawId) throws Exception {
+        for (String path : List.of("/api/movies/", "/api/tv/")) {
+            mockMvc.perform(get(path + rawId))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        }
+        verifyNoInteractions(tmdbClient);
+    }
+
+    // ===== GET /api/movies/{movieId}/booking-links =====
+
+    @Test
+    void 예매_링크_200_제목은_서버가_영화_상세에서_읽는다() throws Exception {
+        given(tmdbClient.getMovieDetail(27205L)).willReturn(movie(27205L));
+        given(bookingLinkService.lookup(27205L, "인셉션", "Inception"))
+                .willReturn(new BookingLinkService.Lookup(fourLinks(), true));
+
+        mockMvc.perform(get("/api/movies/27205/booking-links"))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(header().string("Cache-Control", "max-age=300, private"))
+                .andExpect(jsonPath("$", hasSize(4)))
+                .andExpect(jsonPath("$[1].cinema").value("롯데시네마"))
+                .andExpect(jsonPath("$[1].kind").value("DIRECT"))
+                .andExpect(jsonPath("$[3].kind").value("SEARCH"))
+                // 표시 문구(hint)는 화면이 kind 로 정한다.
+                .andExpect(jsonPath("$[0].hint").doesNotExist())
+                .andExpect(jsonPath("$[0].direct").doesNotExist());
+
+        verify(bookingLinkService).lookup(27205L, "인셉션", "Inception");
+    }
+
+    /** 체인 목록 일부가 시간 초과·오류였다면 링크가 덜 정확할 수 있어 브라우저에 남기지 않는다. */
+    @Test
+    void 영화관_목록_일부_실패면_200_링크는_주되_no_store() throws Exception {
+        given(tmdbClient.getMovieDetail(27205L)).willReturn(movie(27205L));
+        given(bookingLinkService.lookup(27205L, "인셉션", "Inception"))
+                .willReturn(new BookingLinkService.Lookup(fourLinks(), false));
+
+        mockMvc.perform(get("/api/movies/27205/booking-links"))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$", hasSize(4)));
+    }
+
+    private static List<BookingLink> fourLinks() {
+        return List.of(
+                new BookingLink("CGV", "https://cgv.co.kr/cnm/movieBook/movie", BookingLink.Kind.MAIN),
+                new BookingLink("롯데시네마", "https://www.lottecinema.co.kr/NLCHS/Ticketing?link_movieCd=1",
+                        BookingLink.Kind.DIRECT),
+                new BookingLink("메가박스", "https://www.megabox.co.kr/booking", BookingLink.Kind.MAIN),
+                new BookingLink("기타 영화관", "https://search.naver.com/search.naver?query=x", BookingLink.Kind.SEARCH));
+    }
+
+    @Test
+    void 예매_불가면_200_빈_목록_no_store() throws Exception {
+        given(tmdbClient.getMovieDetail(27205L)).willReturn(movie(27205L));
+        given(bookingLinkService.lookup(any(), any(), any())).willReturn(new BookingLinkService.Lookup(List.of(), true));
+
+        mockMvc.perform(get("/api/movies/27205/booking-links"))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    /** 예매 링크는 부가 기능이라 영화 정보 조회가 어떻게 실패해도(없는 영화 포함) 404·503 이 아니라 빈 목록이다. */
+    @Test
+    void 예매_링크_영화_조회_실패는_200_빈_목록() throws Exception {
+        given(tmdbClient.getMovieDetail(1L)).willReturn(null);
+        given(tmdbClient.getMovieDetail(2L)).willThrow(new ExternalApiClientException("tmdb", 404, "nf"));
+        given(tmdbClient.getMovieDetail(3L)).willThrow(new ExternalApiTransientException("tmdb", 503, "down"));
+        given(tmdbClient.getMovieDetail(4L)).willThrow(CallNotPermittedException
+                .createCallNotPermittedException(circuitBreakerRegistry.circuitBreaker("tmdbApi")));
+
+        for (long id = 1; id <= 4; id++) {
+            mockMvc.perform(get("/api/movies/" + id + "/booking-links"))
+                    .andExpect(status().isOk())
+                    .andExpect(openApi().isValid(SPEC))
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(jsonPath("$", hasSize(0)));
+        }
+        verifyNoInteractions(bookingLinkService);
+    }
+
+    /** 링크 생성 중 예외(캐시 저장소 장애 등)도 빈 목록이다. 서버 렌더링 화면의 처리와 같다. */
+    @Test
+    void 예매_링크_생성_실패는_200_빈_목록() throws Exception {
+        given(tmdbClient.getMovieDetail(27205L)).willReturn(movie(27205L));
+        given(bookingLinkService.lookup(any(), any(), any())).willThrow(new IllegalStateException("redis down"));
+
+        mockMvc.perform(get("/api/movies/27205/booking-links"))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    void 예매_링크_잘못된_ID_400_INVALID_PARAMETER() throws Exception {
+        mockMvc.perform(get("/api/movies/0/booking-links"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+
+        verifyNoInteractions(tmdbClient, bookingLinkService);
+    }
+
+    // ===== GET /api/tv/{tvId} =====
+
+    @Test
+    void TV_상세_200_스펙과_일치() throws Exception {
+        given(tmdbClient.getTvDetail(1399L)).willReturn(new TmdbTvDetail(1399L, "왕좌의 게임", "Game of Thrones",
+                "줄거리", "/t.jpg", "/tb.jpg", "https://image.tmdb.org/t/p/w342/t.jpg", null, "2011-04-17", 8, 73,
+                List.of(new TmdbGenreItem(10765L, "Sci-Fi & Fantasy")), 8.456, 24000));
+        given(tmdbClient.getTvExternalIds(1399L)).willReturn("tt0944947");
+        given(omdbClient.getRatings("tt0944947")).willReturn(List.of(new OmdbRating("IMDb", "9.2/10", "rating-imdb")));
+        given(watchRecordRepository.findByContent(1399L, "tv")).willReturn(List.of());
+
+        mockMvc.perform(get("/api/tv/1399"))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.tv.id").value(1399))
+                .andExpect(jsonPath("$.tv.name").value("왕좌의 게임"))
+                .andExpect(jsonPath("$.tv.posterPath").value("/t.jpg"))
+                .andExpect(jsonPath("$.tv.backdropUrl").value(nullValue()))
+                .andExpect(jsonPath("$.tv.firstAirDate").value("2011-04-17"))
+                .andExpect(jsonPath("$.tv.numberOfSeasons").value(8))
+                .andExpect(jsonPath("$.ratings", hasSize(2)))
+                .andExpect(jsonPath("$.ratings[0].value").value("8.5"))
+                .andExpect(jsonPath("$.ratings[1].source").value("IMDb"))
+                .andExpect(jsonPath("$.murabel.averageRating").value(nullValue()));
+    }
+
+    /** IMDb ID 조회는 부가 영역이라 실패하면(클라이언트 fallback null) OMDb 없이 TMDB 평점만 준다. */
+    @Test
+    void TV_IMDb_ID_를_모르면_TMDB_평점만() throws Exception {
+        given(tmdbClient.getTvDetail(1399L)).willReturn(new TmdbTvDetail(1399L, "왕좌의 게임", null, null, null,
+                null, null, null, null, null, null, List.of(), null, null));
+        given(tmdbClient.getTvExternalIds(1399L)).willReturn(null);
+        given(omdbClient.getRatings(null)).willReturn(List.of());
+        given(watchRecordRepository.findByContent(1399L, "tv")).willReturn(List.of());
+
+        mockMvc.perform(get("/api/tv/1399"))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.ratings", hasSize(0)))
+                .andExpect(jsonPath("$.tv.firstAirDate").value(nullValue()));
+    }
+
+    @Test
+    void TV_없음_404_CONTENT_NOT_FOUND() throws Exception {
+        given(tmdbClient.getTvDetail(anyLong())).willReturn(null);
+
+        mockMvc.perform(get("/api/tv/1"))
+                .andExpect(status().isNotFound())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("CONTENT_NOT_FOUND"));
+    }
+
+    @Test
+    void TV_TMDB_장애_503_EXTERNAL_UNAVAILABLE() throws Exception {
+        given(tmdbClient.getTvDetail(anyLong())).willThrow(new ExternalApiTransientException("tmdb", 500, "boom"));
+
+        mockMvc.perform(get("/api/tv/1"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("EXTERNAL_UNAVAILABLE"));
+    }
+
+    @Test
+    void TV_TMDB_403_502_EXTERNAL_ERROR() throws Exception {
+        given(tmdbClient.getTvDetail(anyLong())).willThrow(new ExternalApiClientException("tmdb", 403, "forbidden"));
+
+        mockMvc.perform(get("/api/tv/1"))
+                .andExpect(status().isBadGateway())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("EXTERNAL_ERROR"));
+    }
+}
