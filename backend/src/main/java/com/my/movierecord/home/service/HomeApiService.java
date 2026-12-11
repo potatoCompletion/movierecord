@@ -8,7 +8,8 @@ import com.my.movierecord.api.generated.model.HomeRecentRecord;
 import com.my.movierecord.api.generated.model.HomeSpotlight;
 import com.my.movierecord.api.generated.model.HomeTopRating;
 import com.my.movierecord.api.generated.model.HomeUpcomingMovie;
-import com.my.movierecord.common.controller.HomeController;
+import com.my.movierecord.common.exception.ExternalApiException;
+import com.my.movierecord.home.HomeSectionRules;
 import com.my.movierecord.kobis.dto.BoxOfficeItemDto;
 import com.my.movierecord.kobis.service.KobisService;
 import com.my.movierecord.movie.domain.ContentMediaTypes;
@@ -26,17 +27,24 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import io.github.resilience4j.bulkhead.BulkheadFullException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.ratelimiter.RequestNotPermitted;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
 
 /**
- * 홈 화면 섹션 API({@code GET /api/home/*}) 응답을 만든다. 서버 렌더링 홈({@link HomeController})과 같은 서비스·캐시·규칙을 쓴다.
+ * 홈 화면 섹션 API({@code GET /api/home/*}) 응답을 만든다. 서버 렌더링 홈({@code HomeController})과 같은 서비스·캐시·규칙을 쓴다.
  *
  * <p>섹션은 서로 독립이다. 한 섹션의 외부 API·캐시·DB 오류가 다른 섹션이나 화면 전체를 막지 않도록, 섹션마다 실패를
  * 빈 목록으로 바꾼다({@link #degrade}). 외부 API 의 재시도·서킷·타임아웃은 각 클라이언트 설정을 그대로 따른다.
@@ -47,10 +55,6 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class HomeApiService {
-
-    /** "이 주의 무라벨 명화" 건수(3건 유지, 2026-12-09 결정)와 집계 기간(최근 7일). 서버 렌더링 홈도 같은 값을 쓴다. */
-    public static final int TOP_RATING_LIMIT = 3;
-    public static final int TOP_RATING_DAYS = 7;
 
     private static final Pattern YEAR = Pattern.compile("\\d{4}");
 
@@ -100,9 +104,9 @@ public class HomeApiService {
 
     public List<HomeTopRating> topRatings() {
         return degrade("top-ratings", () -> {
-            LocalDateTime since = LocalDateTime.now(clock).minusDays(TOP_RATING_DAYS);
+            LocalDateTime since = LocalDateTime.now(clock).minusDays(HomeSectionRules.TOP_RATING_DAYS);
             List<TopRatingProjection> rows =
-                    watchRecordRepository.findTopRated(since, PageRequest.of(0, TOP_RATING_LIMIT));
+                    watchRecordRepository.findTopRated(since, PageRequest.of(0, HomeSectionRules.TOP_RATING_LIMIT));
             List<HomeTopRating> result = new ArrayList<>(rows.size());
             for (TopRatingProjection row : rows) {
                 HomeTopRating item = toTopRating(TopRatingItem.from(row, images), result.size() + 1);
@@ -131,15 +135,44 @@ public class HomeApiService {
     }
 
     /**
-     * 섹션 하나를 계산하고, 실패하면 빈 목록을 준다. 예외 메시지에는 외부 API 주소(키 포함 가능)가 들어갈 수 있어 로그에는 예외 종류만 남긴다.
+     * 섹션 하나를 계산하고, 실패하면 빈 목록을 준다.
+     *
+     * <p>예외 메시지에는 외부 API 주소(키 포함 가능)가 들어갈 수 있어 로그에 메시지를 남기지 않는다. 예상한 장애(외부 API·서킷·동시 호출
+     * 한도·레이트리밋, DB·Redis 접근)는 예외 종류만 WARN 으로, 그 밖의 예외(코드 결함일 수 있음)는 예외 종류와 위치(스택 상위 프레임)를
+     * ERROR 로 남긴다.
      */
     private static <T> List<T> degrade(String section, Supplier<List<T>> supplier) {
         try {
             return supplier.get();
         } catch (RuntimeException e) {
-            log.warn("Home section {} degraded to empty list: {}", section, e.getClass().getName());
+            if (isExpectedOutage(e)) {
+                log.warn("Home section {} degraded to empty list: {}", section, e.getClass().getName());
+            } else {
+                log.error("Home section {} degraded to empty list by unexpected {} at {}", section,
+                        e.getClass().getName(), topFrames(e));
+            }
             return List.of();
         }
+    }
+
+    /** 외부 API·서킷·동시 호출 한도·레이트리밋·HTTP 전송 오류, DB·Redis 접근 오류(Spring 의 DataAccessException 계열). */
+    static boolean isExpectedOutage(RuntimeException e) {
+        return e instanceof ExternalApiException
+                || e instanceof DataAccessException
+                || e instanceof ResourceAccessException
+                || e instanceof CallNotPermittedException
+                || e instanceof BulkheadFullException
+                || e instanceof RequestNotPermitted;
+    }
+
+    private static final int LOGGED_FRAMES = 5;
+
+    /** 메시지 없이 스택의 위쪽 프레임만(클래스.메서드:줄). 프레임에는 요청 값이 들어가지 않는다. */
+    static String topFrames(Throwable e) {
+        return Arrays.stream(e.getStackTrace())
+                .limit(LOGGED_FRAMES)
+                .map(StackTraceElement::toString)
+                .collect(Collectors.joining(" <- "));
     }
 
     /**
@@ -208,13 +241,15 @@ public class HomeApiService {
         return rating;
     }
 
-    /** 작성 시각은 DB 에 Asia/Seoul 로컬 시각으로 저장되므로 그 시간대의 오프셋(+09:00)을 붙인다. */
-    private HomeRecentRecord toRecentRecord(RecentRecordItem item) {
+    /**
+     * 작성일만 준다(서버 렌더링 홈도 "MM.dd" 날짜만 보였다). 작성 시각은 JPA auditing 이 {@code Clock}(Asia/Seoul) 로컬 시각으로
+     * 저장하므로 그 날짜 부분이 곧 한국 날짜다. 시·분·초 이하는 화면에 쓰지 않아 공개하지 않는다.
+     */
+    private static HomeRecentRecord toRecentRecord(RecentRecordItem item) {
         if (item.id() == null || item.title() == null || item.nickname() == null || item.createdAt() == null) {
             return null;
         }
-        return new HomeRecentRecord(item.id(), item.title(), item.nickname(),
-                item.createdAt().atZone(clock.getZone()).toOffsetDateTime())
+        return new HomeRecentRecord(item.id(), item.title(), item.nickname(), item.createdAt().toLocalDate())
                 .posterUrl(item.posterUrl())
                 .rating(item.rating() == null ? null : item.rating().doubleValue())
                 .oneLiner(item.oneLiner())

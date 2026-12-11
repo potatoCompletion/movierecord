@@ -26,10 +26,13 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -44,6 +47,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static com.atlassian.oai.validator.mockmvc.OpenApiValidationMatchers.openApi;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -59,6 +63,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 이 슬라이스에는 캐시가 없다(Redis 캐시 직렬화는 {@code HomeCacheRedisContainerTest}).
  */
 @WebMvcTest(HomeApiController.class)
+@ExtendWith(OutputCaptureExtension.class)
 @Import({SecurityConfig.class, SecurityTestConfig.class, HomeApiService.class, TmdbImageUrlProvider.class})
 @ActiveProfiles("test")
 class HomeApiContractTest {
@@ -244,9 +249,10 @@ class HomeApiContractTest {
     // ===== H6 GET /api/home/recent-records =====
 
     @Test
-    void 최근_감상평은_서버_렌더링_홈이_보이던_필드만_주고_작성_시각에_KST_오프셋을_붙인다() throws Exception {
+    void 최근_감상평은_서버_렌더링_홈이_보이던_필드만_주고_작성_시각은_날짜만_준다() throws Exception {
         WatchRecord record = WatchRecordFixture.createWatchRecordWithContent(7L, "/r.jpg");
-        ReflectionTestUtils.setField(record, "createdAt", LocalDateTime.of(2026, 12, 9, 21, 30));
+        // 초 이하까지 있는 저장 시각(자정 직전)도 날짜만 나간다.
+        ReflectionTestUtils.setField(record, "createdAt", LocalDateTime.of(2026, 12, 9, 23, 59, 59, 999_999_000));
         given(watchRecordRepository.findTop4ByOrderByCreatedAtDesc()).willReturn(List.of(record));
 
         mockMvc.perform(get("/api/home/recent-records").accept(MediaType.APPLICATION_JSON))
@@ -257,7 +263,8 @@ class HomeApiContractTest {
                 .andExpect(jsonPath("$[0].title").value("테스트 영화"))
                 .andExpect(jsonPath("$[0].posterUrl").value("https://image.tmdb.org/t/p/w342/r.jpg"))
                 .andExpect(jsonPath("$[0].nickname").value("user"))
-                .andExpect(jsonPath("$[0].createdAt").value("2026-12-09T21:30:00+09:00"))
+                .andExpect(jsonPath("$[0].createdDate").value("2026-12-09"))
+                .andExpect(jsonPath("$[0].createdAt").doesNotExist())
                 .andExpect(jsonPath("$[0].rating").value(4.5))
                 .andExpect(jsonPath("$[0].oneLiner").value("재미있었다"))
                 .andExpect(jsonPath("$[0].goodPoints").value("연출이 좋았다"))
@@ -317,6 +324,23 @@ class HomeApiContractTest {
                 // 연결된 작품이 없는 기록은 포스터 없음
                 .andExpect(jsonPath("$[0].posterUrl").isEmpty());
         verify(spotlightService).getSpotlights(TODAY);
+    }
+
+    @Test
+    void 예상하지_못한_예외도_200_빈_목록이고_로그에_예외_메시지를_남기지_않는다(CapturedOutput output) throws Exception {
+        given(spotlightService.getSpotlights(any(LocalDate.class)))
+                .willThrow(new IllegalStateException("https://api.example/v1?api_key=leak-me"));
+        given(tmdbHomeService.getNowPlaying()).willThrow(new ExternalApiTransientException("tmdb", 503, "key=leak-me"));
+        given(tmdbHomeService.getUpcoming()).willReturn(List.of());
+
+        mockMvc.perform(get("/api/home/spotlights")).andExpect(status().isOk()).andExpect(content().json("[]"));
+        mockMvc.perform(get("/api/home/now-playing")).andExpect(status().isOk()).andExpect(content().json("[]"));
+
+        assertThat(output.getOut())
+                .contains("Home section spotlights degraded to empty list by unexpected java.lang.IllegalStateException at ")
+                .contains("Home section now-playing degraded to empty list: "
+                        + ExternalApiTransientException.class.getName())
+                .doesNotContain("leak-me");
     }
 
     private void failEverySection() {

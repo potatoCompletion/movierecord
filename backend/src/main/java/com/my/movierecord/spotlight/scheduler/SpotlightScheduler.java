@@ -1,6 +1,8 @@
 package com.my.movierecord.spotlight.scheduler;
 
+import com.my.movierecord.config.TimeConfig;
 import com.my.movierecord.spotlight.service.SpotlightService;
+import java.time.Clock;
 import java.time.LocalDate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,14 +25,16 @@ import org.springframework.stereotype.Component;
 public class SpotlightScheduler {
 
     private final SpotlightService spotlightService;
+    /** Asia/Seoul. 23시·'내일'을 JVM 기본 시간대가 아니라 서비스 시간대로 센다. */
+    private final Clock clock;
 
     /**
-     * 매일 23:00:00 에 익일 스포트라이트를 사전 워밍한다.
+     * 매일 23:00:00(Asia/Seoul) 에 익일 스포트라이트를 사전 워밍한다.
      * 자정 전 워밍으로 00:00 직후 접속 유저에게 cache miss 없이 즉시 응답한다.
      */
-    @Scheduled(cron = "0 0 23 * * *")
+    @Scheduled(cron = "0 0 23 * * *", zone = TimeConfig.ZONE)
     public void warmDailySpotlight() {
-        LocalDate tomorrow = LocalDate.now().plusDays(1);
+        LocalDate tomorrow = LocalDate.now(clock).plusDays(1);
         log.info("[SpotlightScheduler] 익일({}) 스포트라이트 캐시 사전 워밍 시작", tomorrow);
         try {
             spotlightService.warmSpotlights(tomorrow);

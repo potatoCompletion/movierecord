@@ -9,6 +9,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.data.redis.cache.CacheStatistics;
 import org.springframework.data.redis.cache.CacheStatisticsCollector;
 import org.springframework.data.redis.cache.RedisCacheWriter;
@@ -17,14 +18,20 @@ import org.springframework.data.redis.cache.RedisCacheWriter;
  * fail-open 캐시({@link CacheConfig#FAIL_OPEN_CACHES})의 Redis 접근을, Redis 오류가 난 뒤 잠시({@code cooldown}) 건너뛰는
  * {@link RedisCacheWriter} 래퍼.
  *
- * <p>Redis 가 멈추면 명령마다 타임아웃({@code spring.data.redis.timeout})을 기다린다. fail-open 캐시는 조회 오류를 캐시 미스로
- * 바꿔 원래 메서드를 부른 뒤 결과를 다시 저장하므로, 건너뛰지 않으면 한 요청이 조회와 저장에서 타임아웃을 두 번 기다린다.
- * 그래서 조회·저장 중 오류가 나면 그 뒤 {@code cooldown} 동안 같은 캐시들의 조회는 바로 미스, 저장은 바로 건너뛴다.
- * 오류를 낸 요청은 타임아웃을 한 번만 기다리고, 그동안 들어온 요청은 기다리지 않는다.
+ * <p>Redis 가 멈추면 조회 명령마다 타임아웃({@code spring.data.redis.timeout})을 기다린다. fail-open 캐시는 조회 오류를 캐시
+ * 미스로 바꿔 원래 메서드를 부르므로 요청은 성공하지만, 건너뛰지 않으면 Redis 가 멈춘 동안 모든 요청이 조회에서 타임아웃을
+ * 기다리고 저장 명령도 계속 쌓인다. 그래서 조회·저장 중 오류가 나면 그 뒤 {@code cooldown} 동안 같은 캐시들의 조회는 바로 미스,
+ * 저장은 바로 건너뛴다. 오류를 낸 요청은 타임아웃을 한 번만 기다리고, 그동안 들어온 요청은 기다리지 않는다.
  *
  * <p>{@code cooldown} 이 지나면 요청 하나만 Redis 를 다시 써 본다(시각을 먼저 바꾼 요청, compareAndSet). 나머지는 그 결과가
  * 나올 때까지 계속 건너뛰므로, Redis 가 아직 멈춰 있어도 동시에 들어온 요청들이 함께 타임아웃을 기다리지 않는다.
  * 써 본 호출이 성공하면 평소대로 돌아가고, 실패하면 {@code cooldown} 을 다시 시작한다.
+ *
+ * <p>저장({@link #put})은 Lettuce 처럼 비동기 명령을 쓸 수 있는 연결이면 요청 스레드가 기다리지 않는다. Spring Data Redis 4 의
+ * 기본 writer({@code DefaultRedisCacheWriter#put})도 이때 비동기 저장({@code store})을 시작하고 결과를 버리므로, 저장 실패가
+ * 이 래퍼에도 {@link FailOpenCacheErrorHandler}에도 오지 않아 로그도 cooldown 도 없었다. 그래서 fail-open 캐시의 저장은
+ * 여기서 직접 {@link RedisCacheWriter#store}를 부르고 그 결과를 받아, 실패하면 로그를 남기고 cooldown 을 시작한다.
+ * 위임 writer 의 즉시 쓰기 설정({@code immediateWrites})은 보지 않는다. 지금 구성({@link CacheConfig})은 기본값(비동기)이다.
  *
  * <p>오류 자체는 그대로 던진다. {@link FailOpenCacheErrorHandler}가 로그를 남기고 캐시 미스로 바꾼다. 캐시를 채우는 원래
  * 메서드({@code valueLoader})의 예외는 Redis 오류가 아니므로 {@code cooldown} 을 시작하지 않는다.
@@ -142,6 +149,11 @@ public class FailOpenRedisCacheWriter implements RedisCacheWriter {
         if (admission == Admission.BYPASS) {
             return;
         }
+        if (failOpenCaches.contains(name) && delegate.supportsAsyncRetrieve()) {
+            // 기본 writer 처럼 기다리지 않되, 결과를 받아 실패를 기록하고 cooldown 을 시작한다(클래스 설명 참고).
+            callAsync(name, admission, () -> delegate.store(name, key, value, ttl));
+            return;
+        }
         call(name, admission, () -> {
             delegate.put(name, key, value, ttl);
             return null;
@@ -228,7 +240,7 @@ public class FailOpenRedisCacheWriter implements RedisCacheWriter {
             result = redisCall.get();
         } catch (RuntimeException e) {
             if (!failedOutsideRedis.getAsBoolean()) {
-                tripIfFailOpen(name);
+                tripIfFailOpen(name, e);
             }
             throw e;
         }
@@ -242,18 +254,24 @@ public class FailOpenRedisCacheWriter implements RedisCacheWriter {
                                                Supplier<CompletableFuture<T>> redisCall) {
         return call(name, Admission.PASS, redisCall).whenComplete((value, error) -> {
             if (error != null) {
-                tripIfFailOpen(name);
+                tripIfFailOpen(name, error);
             } else if (admission == Admission.PROBE) {
                 recover(name);
             }
         });
     }
 
-    private void tripIfFailOpen(String name) {
+    /**
+     * 로그에는 가장 안쪽 원인의 종류와 메시지만 남긴다(장애 동안 반복되므로 스택은 생략한다). 비동기 저장 실패는 다른 곳에서 로그가
+     * 남지 않으므로 원인을 여기 적는다. 리액티브 경로의 예외는 {@code RedisSystemException: Error in execution} 처럼 감싸져 있어,
+     * 바깥 예외만 적으면 Redis 가 무엇을 거부했는지(예: {@code OOM}) 알 수 없다.
+     */
+    private void tripIfFailOpen(String name, Throwable error) {
         if (failOpenCaches.contains(name)) {
             state.bypassUntil.set(nanoClock.getAsLong() + cooldownNanos);
             state.tripped.set(true);
-            log.warn("Redis cache {} failed; bypassing fail-open caches for {} ms", name, cooldownNanos / 1_000_000);
+            log.warn("Redis cache {} failed; bypassing fail-open caches for {} ms: {}", name,
+                    cooldownNanos / 1_000_000, NestedExceptionUtils.getMostSpecificCause(error).toString());
         }
     }
 
