@@ -67,7 +67,14 @@ function SearchForm({ initialQuery }: { initialQuery: string }) {
   }
 
   return (
-    <form className={styles.form} role="search" action="/search" method="get" onSubmit={handleSubmit}>
+    <form
+      className={styles.form}
+      role="search"
+      aria-label="검색 페이지"
+      action="/search"
+      method="get"
+      onSubmit={handleSubmit}
+    >
       <input
         ref={inputRef}
         className={styles.input}

@@ -70,8 +70,13 @@ function BookingDisclosure({ links }: { links: readonly BookingLink[] }) {
     };
   }, [open]);
 
+  /**
+   * 포커스가 메뉴 밖의 요소로 옮겨 가면(Tab 등) 닫는다. relatedTarget 이 null 이면 무시한다: Safari 는 링크·버튼을 눌러도
+   * 포커스를 주지 않아 null 이 오므로, 여기서 닫으면 링크를 누르기 전에 메뉴가 사라진다. 그때 닫기는 바깥 pointerdown·Esc 가 맡는다.
+   */
   function handleBlur(event: FocusEvent<HTMLDivElement>) {
     const next = event.relatedTarget;
+    if (next === null) return;
     if (next instanceof Node && event.currentTarget.contains(next)) return;
     setOpen(false);
   }

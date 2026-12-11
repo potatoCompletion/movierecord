@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { bookingLinksFixture, movieFixture, notFoundProblem, unavailableProblem } from '../../test/fixtures';
 import { jsonResponse, mockAuthApi, problemResponse, userFixture, type Route } from '../../test/mockApi';
@@ -28,7 +28,15 @@ describe('MoviePage', () => {
     renderRoute(PATH);
 
     expect(screen.getByRole('status').textContent).toContain('불러오는 중');
+    await waitFor(() => {
+      expect(document.title).toBe('불러오는 중 — 무라벨');
+    });
     expect(await screen.findByRole('heading', { level: 1, name: '겨울의 영사기사' })).toBeTruthy();
+    await waitFor(() => {
+      expect(document.title).toBe('겨울의 영사기사 — 무라벨');
+    });
+    // 정상 상세는 색인 대상이다.
+    expect(document.querySelector('meta[name="robots"]')).toBeNull();
 
     // 히어로
     expect(screen.getByText('The Winter Projectionist')).toBeTruthy();
@@ -101,6 +109,71 @@ describe('MoviePage', () => {
     fireEvent.click(trigger);
     fireEvent.pointerDown(document.body);
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('예매 메뉴: 포커스가 메뉴 밖으로 나가면 닫고, relatedTarget 이 없는 blur(Safari 클릭)는 무시한다', async () => {
+    mockAuthApi({
+      routes: { [DETAIL]: () => jsonResponse(movieFixture), [BOOKING]: () => jsonResponse(bookingLinksFixture) },
+    });
+    renderRoute(PATH);
+
+    const trigger = await screen.findByRole('button', { name: /예매하기/ });
+    fireEvent.click(trigger);
+    const firstLink = within(screen.getByRole('list', { name: '예매할 영화관' })).getAllByRole('link')[0];
+    if (!firstLink) throw new Error('예매 링크가 없습니다');
+
+    // Safari 는 링크를 눌러도 포커스를 주지 않아 relatedTarget 이 null 이다. 여기서 닫으면 링크를 누를 수 없다.
+    fireEvent.blur(trigger, { relatedTarget: null });
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    // 메뉴 안에서 포커스가 옮겨 가면 그대로 둔다.
+    fireEvent.blur(trigger, { relatedTarget: firstLink });
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    // Tab 등으로 메뉴 밖 요소에 포커스가 가면 닫는다.
+    const outside = screen.getByRole('link', { name: '감상평 남기기' });
+    fireEvent.blur(firstLink, { relatedTarget: outside });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('SPA 안에서 다른 영화로 가면 이전 영화의 정보·열린 예매 메뉴가 남지 않는다', async () => {
+    const otherId = 9_300_002;
+    const other = deferred();
+    const otherBooking = deferred();
+    mockAuthApi({
+      routes: {
+        [DETAIL]: () => jsonResponse(movieFixture),
+        [BOOKING]: () => jsonResponse(bookingLinksFixture),
+        [`GET /api/movies/${String(otherId)}`]: other.route,
+        [`GET /api/movies/${String(otherId)}/booking-links`]: otherBooking.route,
+      },
+    });
+    const { router } = renderRoute(PATH);
+
+    const trigger = await screen.findByRole('button', { name: /예매하기/ });
+    fireEvent.click(trigger);
+    expect(screen.getByRole('list', { name: '예매할 영화관' })).toBeTruthy();
+
+    await act(async () => {
+      await router.navigate(`/movie/${String(otherId)}`);
+    });
+
+    // 새 영화를 받는 동안: 이전 제목·예매 메뉴 없이 불러오는 중 표시만.
+    expect(screen.getByRole('status').textContent).toContain('불러오는 중');
+    expect(screen.queryByRole('heading', { level: 1, name: '겨울의 영사기사' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /예매하기/ })).toBeNull();
+    expect(screen.queryByRole('list', { name: '예매할 영화관' })).toBeNull();
+
+    other.resolve(
+      jsonResponse({ ...movieFixture, movie: { ...movieFixture.movie, id: otherId, title: '봄의 영사기사' } }),
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: '봄의 영사기사' })).toBeTruthy();
+    // 새 영화의 예매 링크는 아직 오지 않았다. 이전 영화의 버튼이 남아 있지 않다.
+    expect(screen.queryByRole('button', { name: /예매하기/ })).toBeNull();
+
+    otherBooking.resolve(jsonResponse(bookingLinksFixture));
+    const newTrigger = await screen.findByRole('button', { name: /예매하기/ });
+    expect(newTrigger.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('예매 링크가 빈 목록이면(예매 불가·영화관 목록 장애) 버튼을 그리지 않는다', async () => {
@@ -211,6 +284,8 @@ describe('MoviePage', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: '영화를 찾을 수 없어요' })).toBeTruthy();
     expect(screen.getByRole('link', { name: '검색하러 가기' }).getAttribute('href')).toBe('/search');
+    // SPA 는 없는 작품도 HTTP 200 으로 준다. 검색 엔진이 이 화면을 색인하지 않게 한다.
+    expect(document.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex');
     expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull();
     expect(api.keys()).not.toContain(BOOKING);
   });
@@ -230,10 +305,18 @@ describe('MoviePage', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '영화 정보를 잠시 불러올 수 없어요' })).toBeTruthy();
     expect(screen.getByText(/10초 뒤에 다시 시도해 주세요/)).toBeTruthy();
     expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
+    expect(document.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex');
     expect(api.keys().filter((key) => key === DETAIL)).toHaveLength(1);
   });
 
-  it.each(['abc', '0', '2147483648', '12abc'])('잘못된 ID(%s)는 API 를 부르지 않고 찾을 수 없음', async (rawId) => {
+  it('앞자리 0 이 붙은 ID 는 서버 렌더링 경로처럼 같은 영화로 본다', async () => {
+    mockAuthApi({ routes: { [DETAIL]: () => jsonResponse(movieFixture), [BOOKING]: () => jsonResponse([]) } });
+    renderRoute(`/movie/0${String(ID)}`);
+
+    expect(await screen.findByRole('heading', { level: 1, name: '겨울의 영사기사' })).toBeTruthy();
+  });
+
+  it.each(['abc', '0', '00', '2147483648', '12abc'])('잘못된 ID(%s)는 API 를 부르지 않고 찾을 수 없음', async (rawId) => {
     const api = mockAuthApi();
     renderRoute(`/movie/${rawId}`);
 

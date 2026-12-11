@@ -56,11 +56,12 @@ export function formatRating(value: number): string {
 export const MAX_TMDB_ID = 2_147_483_647;
 
 /**
- * 라우트 파라미터를 TMDB ID 로 해석한다. 1 이상 {@link MAX_TMDB_ID} 이하의 정수가 아니면 null.
+ * 라우트 파라미터를 TMDB ID 로 해석한다. 숫자 1~10자리이고 1 이상 {@link MAX_TMDB_ID} 이하가 아니면 null.
+ * 서버 렌더링 경로(`[0-9]{1,10}`)처럼 앞자리 0 은 받는다(`/movie/027205` → 27205).
  * 생성 클라이언트가 이 숫자로 요청 경로를 만들므로, 문자열을 경로에 그대로 넣지 않게 여기서 막는다.
  */
 export function parseTmdbId(raw: string | undefined): number | null {
-  if (raw === undefined || !/^[1-9]\d{0,9}$/.test(raw)) return null;
+  if (raw === undefined || !/^\d{1,10}$/.test(raw)) return null;
   const id = Number(raw);
-  return id <= MAX_TMDB_ID ? id : null;
+  return id >= 1 && id <= MAX_TMDB_ID ? id : null;
 }

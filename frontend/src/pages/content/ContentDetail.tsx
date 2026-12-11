@@ -194,6 +194,7 @@ function Records({ content }: { content: ContentDetailModel }) {
 export function ContentSkeleton({ label }: { label: string }) {
   return (
     <div aria-busy="true">
+      <title>불러오는 중 — 무라벨</title>
       <p role="status" className="visually-hidden">
         {label}
       </p>

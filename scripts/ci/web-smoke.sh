@@ -130,6 +130,25 @@ done
 fetch '/search/?q=test' search_slash
 expect_status search_slash 301
 expect_header search_slash '^location: /search?q=test$'
+# ID 가 빈 상세 주소도 SPA 가 받는다(SPA 의 "페이지를 찾을 수 없어요" 화면). Spring 으로 넘어가지 않는다.
+for path in /movie/ /tv/; do
+    fetch "$path" spa_empty_id
+    expect_status spa_empty_id 200
+    expect_body spa_empty_id '<div id="root">'
+done
+# HEAD 도 GET 과 같은 상태·헤더(본문 없음).
+for path in /movie/27205 /tv/1399 '/search?q=test'; do
+    fetch "$path" spa_head HEAD -I
+    expect_status spa_head 200
+    expect_header spa_head '^content-type: text/html'
+    expect_header spa_head '^cache-control: no-cache$'
+done
+# 정적 파일이라 POST 는 받지 않는다(405). 서버 렌더링 검색 폼은 GET 이었다. Spring 으로 넘어가지 않는다.
+for path in /search /movie/27205 /tv/1399; do
+    fetch "$path" spa_post POST
+    expect_status spa_post 405
+    ! grep -q 'app-stub' "$work/spa_post.body" || fail "POST $path must not reach Spring"
+done
 
 # 1-1) 로그인·회원가입 화면도 SPA index.html 과 같은 보안 헤더(정확히 그 두 경로만). 쿼리는 SPA 가 읽는다.
 for path in /auth/login /auth/signup '/auth/login?next=%2Fmy-page' '/auth/login?disabled'; do

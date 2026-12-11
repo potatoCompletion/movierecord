@@ -69,7 +69,14 @@ function HeaderSearch() {
   }
 
   return (
-    <form className={styles.search} role="search" action="/search" method="get" onSubmit={handleSubmit}>
+    <form
+      className={styles.search}
+      role="search"
+      aria-label="사이트 검색"
+      action="/search"
+      method="get"
+      onSubmit={handleSubmit}
+    >
       <input
         ref={inputRef}
         className={styles.searchInput}

@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { externalErrorProblem, tvFixture } from '../../test/fixtures';
+import { externalErrorProblem, tvFixture, unavailableProblem } from '../../test/fixtures';
 import { jsonResponse, mockAuthApi, problemResponse, userFixture } from '../../test/mockApi';
 import { renderRoute } from '../../test/renderRoute';
 
@@ -38,6 +38,26 @@ describe('TvPage', () => {
     renderRoute(PATH);
 
     expect(await screen.findByRole('heading', { level: 1, name: 'TV 시리즈를 찾을 수 없어요' })).toBeTruthy();
+  });
+
+  it('503: Retry-After 를 안내하고 자동으로 다시 보내지 않는다', async () => {
+    const api = mockAuthApi({
+      routes: {
+        [DETAIL]: () =>
+          new Response(JSON.stringify(unavailableProblem), {
+            status: 503,
+            headers: { 'content-type': 'application/problem+json', 'retry-after': '20' },
+          }),
+      },
+    });
+    renderRoute(PATH);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'TV 시리즈 정보를 잠시 불러올 수 없어요' }),
+    ).toBeTruthy();
+    expect(screen.getByText(/20초 뒤에 다시 시도해 주세요/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
+    expect(api.keys().filter((key) => key === DETAIL)).toHaveLength(1);
   });
 
   it('502 EXTERNAL_ERROR 는 자동으로 다시 보내지 않고 서버 문구를 보여 준다', async () => {

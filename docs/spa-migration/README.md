@@ -52,6 +52,7 @@ api/        openapi.yaml
 | 헤더 자동완성 장애 처리 | TMDB 장애 시 200 빈 목록(부가 영역). 검색 결과 화면(`GET /api/search`, SSR `/search`)은 503 유지 (2026-12-09) | 결정. SSR 자동완성(`/api/tmdb/search/unified`)에 적용 |
 | 예매 링크 제목 | `GET /api/movies/{id}/booking-links`는 TMDB ID 만 받는다. 서버가 영화 상세(캐시 `movieDetail.v1`, 1시간)에서 제목을 다시 읽고, 제목 조회 실패도 `[]` (api-inventory 2.3 방안 (a), 2026-12-09) | 결정, 구현 |
 | 기록 폼 제목 검색 공개 여부 | `GET /api/search/titles`는 지금(`/api/tmdb/search`)처럼 로그인 필요. 쓰는 화면이 로그인 전용 기록 작성뿐이고, 비로그인 검색은 공개 `GET /api/search`가 맡는다. 나중에 여는 것은 호환되지만 닫는 것은 호환되지 않는다 | 결정, 구현 |
+| SPA 화면의 없는 작품·오류 응답 | SPA 로 옮긴 상세 화면(`/person/{id}`, `/movie/{id}`, `/tv/{id}`)은 없는 작품도 nginx 가 index.html 을 HTTP 200 으로 주고 SPA 가 404 화면을 그린다(soft 404). 서버 렌더링 HTML(제목·본문)은 첫 응답에 없다. `/person` 전환 때와 같이 받아들인다. 보완으로 SPA 의 404·오류 화면에만 `<meta name="robots" content="noindex">`를 단다(정상 상세 화면에는 달지 않음) (2026-12-11) | 결정, 구현 |
 | 홈 API | 섹션 6개를 각각 엔드포인트로 두고 각각 장애 시 빈 목록으로 degrade (2026-12-09) | 결정, 홈 단계에서 구현 |
 | 홈 TOP 평점 | 3건 유지. "TOP 5" 주석을 고친다 (2026-12-09) | 결정, 홈 단계에서 구현 |
 | 기록 평점 단위 | 0.5 단위를 서버에서 강제(어긋나면 400) (2026-12-09) | 결정, 기록 단계에서 구현 |

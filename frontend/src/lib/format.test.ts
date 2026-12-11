@@ -15,6 +15,13 @@ describe('parseTmdbId', () => {
     expect(parseTmdbId('2147483648')).toBeNull();
     expect(parseTmdbId('99999999999')).toBeNull();
   });
+
+  it('서버 렌더링 경로([0-9]{1,10})처럼 앞자리 0 을 받는다', () => {
+    expect(parseTmdbId('027205')).toBe(27205);
+    expect(parseTmdbId('0000000001')).toBe(1);
+    expect(parseTmdbId('00')).toBeNull();
+    expect(parseTmdbId('02147483648')).toBeNull();
+  });
 });
 
 describe('formatBirthday', () => {

@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { searchResultsFixture, unavailableProblem } from '../../test/fixtures';
-import { jsonResponse, mockAuthApi } from '../../test/mockApi';
+import { externalErrorProblem, searchResultsFixture, unavailableProblem } from '../../test/fixtures';
+import { jsonResponse, mockAuthApi, problemResponse } from '../../test/mockApi';
 import { renderRoute } from '../../test/renderRoute';
 
 const SEARCH = 'GET /api/search';
@@ -89,6 +89,38 @@ describe('SearchPage', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: '검색 결과를 잠시 불러올 수 없어요' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
+  });
+
+  it('502: 서버 문구로 안내하고 다시 시도할 수 있다', async () => {
+    const api = mockAuthApi({
+      routes: { [SEARCH]: () => problemResponse(502, 'EXTERNAL_ERROR', { detail: externalErrorProblem.detail }) },
+    });
+    renderRoute('/search?q=겨울');
+
+    expect(await screen.findByRole('heading', { level: 1, name: '검색 결과를 불러오지 못했어요' })).toBeTruthy();
+    expect(screen.getByText(externalErrorProblem.detail ?? '')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
+    await waitFor(() => {
+      expect(api.keys().filter((key) => key === SEARCH)).toHaveLength(1);
+    });
+  });
+
+  it('네트워크 오류: 연결을 확인하라고 안내한다', async () => {
+    mockAuthApi({ routes: { [SEARCH]: () => Promise.reject(new TypeError('Failed to fetch')) } });
+    renderRoute('/search?q=겨울');
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: '검색 결과를 불러오지 못했어요' }, { timeout: 3000 }),
+    ).toBeTruthy();
+    expect(screen.getByText(/네트워크에 연결되어 있는지 확인/)).toBeTruthy();
+  });
+
+  it('헤더 검색과 검색 페이지 폼은 이름으로 구분된다', async () => {
+    mockAuthApi();
+    renderRoute('/search');
+
+    expect(await screen.findByRole('search', { name: '검색 페이지' })).toBeTruthy();
+    expect(screen.getByRole('search', { name: '사이트 검색' })).toBeTruthy();
   });
 
   it('100자를 넘는 검색어는 보내지 않고 안내한다', async () => {
