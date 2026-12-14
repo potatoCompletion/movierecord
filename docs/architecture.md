@@ -49,9 +49,9 @@ JVM 옵션은 `JAVA_TOOL_OPTIONS` 환경 변수로 주입합니다. GC 로그와
 
 Actuator는 서비스 포트(8080)가 아닌 9090에만 노출합니다. 9090은 호스트에 publish하지 않고 expose만 하므로 같은 Docker 네트워크의 컨테이너(헬스 체크 스크립트)만 접근할 수 있고, Nginx는 8080만 프록시하므로 공개 도메인에서 `/actuator/**`에 닿지 않습니다. compose의 app healthcheck도 컨테이너 안에서 9090의 readiness 프로브를 부릅니다([deploy.md](deploy.md#컨테이너-시작-순서)).
 
-**앱 컨테이너 비root 실행**
+**컨테이너 비root 실행**
 
-앱 컨테이너는 root가 아닌 고정 UID/GID 10001 사용자로 실행합니다. 앱이 쓰는 곳은 컨테이너 안 `/tmp`(GC 로그, 힙 덤프)뿐이고 볼륨 마운트가 없어 호스트 쪽 권한 조정이 필요 없습니다. Nginx는 공식 이미지 방식대로 worker만 비root입니다([deploy.md](deploy.md#실행-사용자)).
+앱 컨테이너는 root가 아닌 고정 UID/GID 10001 사용자로 실행합니다. 앱이 쓰는 곳은 컨테이너 안 `/tmp`(GC 로그, 힙 덤프)뿐이고 볼륨 마운트가 없어 호스트 쪽 권한 조정이 필요 없습니다. Nginx 컨테이너도 마스터 프로세스까지 root가 아닌 고정 UID/GID 10002로 실행하고, 컨테이너 안에서는 8080·8443으로 들어 호스트 80·443에서 매핑합니다. 호스트의 Let's Encrypt 인증서는 이 GID에 읽기 권한을 줍니다([deploy.md](deploy.md#웹-컨테이너-실행-사용자와-인증서-권한)).
 
 **HTTPS 강제 + SSL 종단**
 

@@ -13,7 +13,7 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 - `backend/Dockerfile`은 `backend/`를 빌드 컨텍스트로 `./gradlew clean bootJar -x test`를 실행해 이미지를 만듭니다. 테스트는 CI에서 이미 끝났다는 전제이므로 CD가 이미지를 빌드할 때 반복하지 않습니다.
 - `backend/Dockerfile`은 소스를 복사하기 전에 빌드 스크립트·wrapper만으로 의존성 레이어를 만들고([이미지 빌드](#이미지-빌드)), CI·CD는 BuildKit 레이어 캐시를 GitHub Actions 캐시(`type=gha`)에 남깁니다. 빌드 스크립트(`build.gradle`, `settings.gradle`, `gradle.properties`, `gradle/`, `gradlew`)가 그대로면 Docker 빌드가 Maven Central에서 의존성을 다시 받지 않습니다. CI 캐시(`scope=ci-app`)는 setup-gradle 캐시처럼 master에서만 쓰고 PR은 읽기만 하며, CD 앱 이미지(기본 scope)·웹 이미지(`scope=web`) 캐시와 나눠 둡니다.
 - `build` 잡은 이어서 그 앱 이미지를 운영 `docker-compose.yml`의 app·mysql·redis 정의로 띄워, app의 [healthcheck](#컨테이너-시작-순서)가 healthy가 되는지, 앱 프로세스가 root가 아닌 UID/GID 10001로 돌고 `/tmp`에 GC 로그를 쓰는지 확인합니다([`scripts/ci/app-smoke.sh`](../scripts/ci/app-smoke.sh)). 시크릿은 실행마다 만든 임의 값이고, override로 awslogs 대신 json-file 로깅을 쓰며 호스트 포트는 열지 않습니다.
-- CI의 `frontend` 잡은 React SPA의 린트·타입 검사·테스트·빌드 뒤 [웹 이미지](#웹-이미지-nginx--spa)(`frontend/Dockerfile`)를 빌드하고, 운영 nginx 설정으로 띄워 라우팅·헤더(Spring으로 넘기는 전달 헤더 포함)를 확인합니다([`scripts/ci/web-smoke.sh`](../scripts/ci/web-smoke.sh)). `nginx-config` 잡은 `nginx/default.conf`와 include 파일(`nginx/snippets/`)로 `nginx -t`를 돌립니다.
+- CI의 `frontend` 잡은 React SPA의 린트·타입 검사·테스트·빌드 뒤 [웹 이미지](#웹-이미지-nginx--spa)(`frontend/Dockerfile`)를 빌드하고, 운영 nginx 설정으로 띄워 라우팅·헤더(Spring으로 넘기는 전달 헤더 포함)를 확인합니다([`scripts/ci/web-smoke.sh`](../scripts/ci/web-smoke.sh)). 이 스모크는 먼저 nginx 마스터·worker가 root가 아닌 UID/GID 10002로 도는지, 그 사용자로 pid 파일(`/tmp/nginx.pid`)·`nginx -t`·reload가 되는지 확인합니다([웹 컨테이너 실행 사용자](#웹-컨테이너-실행-사용자와-인증서-권한)). `nginx-config` 잡은 `nginx/default.conf`와 include 파일(`nginx/snippets/`)로 `nginx -t`를 돌립니다.
 - `frontend` 잡의 웹 이미지 빌드도 앱 이미지와 같은 정책으로 CI 레이어 캐시를 씁니다(`scope=ci-web`, master만 쓰기, PR은 읽기만). `frontend/Dockerfile`이 `package.json`·`package-lock.json`만 먼저 복사해 `npm ci` 레이어를 만들므로, 두 파일과 베이스 이미지(`node:22-slim`)가 그대로면 CI Docker 빌드가 npm 레지스트리를 다시 부르지 않습니다. 이 레이어는 최종 이미지(nginx)가 아닌 builder 스테이지에 있어 `mode=max`로 내보냅니다.
 - `compose-config` 잡은 compose 파일을 해석해 보고, `docker-compose.yml`의 nginx 마운트 목록과 `scripts/deploy.sh` 배포 전 검증의 마운트 목록이 같은지, 배포 전 검증이 `nginx/` 설정을 배포 커밋에서 푼 임시 디렉터리에서 읽는지 확인합니다([`scripts/ci/check-nginx-mounts.sh`](../scripts/ci/check-nginx-mounts.sh)). `deploy-scripts` 잡은 `scripts/` 셸 스크립트에 `bash -n`과 shellcheck를 돌리고, CD 빌드 대상 판단([`scripts/ci/plan-images.sh`](../scripts/ci/plan-images.sh))을 임시 저장소로 테스트합니다([`plan-images.test.sh`](../scripts/ci/plan-images.test.sh)).
 
@@ -24,7 +24,7 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 CD는 CI 워크플로 전체의 성공을 조건으로 하므로, 같은 워크플로에 있는 `frontend` 잡(React SPA 린트·테스트·빌드, 웹 이미지 빌드·스모크 테스트) 실패도 CD 배포를 막습니다. 이미지는 입력이 바뀐 쪽(또는 기준 이미지가 14일보다 오래된 쪽)만 빌드하고, 나머지는 이전 이미지를 새 커밋 SHA 태그로 복사합니다([빌드 대상 결정](#빌드-대상-결정-경로-필터)). 배포(deploy)는 문서만 바뀐 머지에도 항상 실행합니다. compose·nginx 설정은 이미지가 아니라 서버 저장소의 배포 커밋에서 읽으므로, 이미지가 같아도 바뀌었을 수 있기 때문입니다.
 
 1. **build-push**: GitHub의 ARM64 러너(`ubuntu-24.04-arm`)에서 앱 이미지 `ghcr.io/potatocompletion/movierecord:<커밋 SHA>`(`backend/`)와 웹 이미지 `ghcr.io/potatocompletion/movierecord-web:<커밋 SHA>`(`frontend/`)를 준비합니다. 둘 다 `api/`를 named context `api`로 받습니다. 이미지마다 빌드해 올리거나, 입력이 그대로면 기준 커밋의 이미지를 이 커밋의 SHA 태그로 복사(retag)하거나, 이 커밋의 SHA 태그가 이미 있으면(CD 재실행) 그대로 둡니다(keep). 어느 쪽이든 이 단계가 끝나면 **두 이미지 모두 이 커밋의 SHA 태그가 GHCR에 있습니다**(배포가 SHA 태그로 받기 때문입니다). 두 이미지가 모두 준비된 뒤에만 레지스트리 안에서 `:latest`를 옮기므로, 한쪽이 실패하면 어느 `:latest`도 옮기지 않습니다. `:latest` 이동 자체는 이미지마다 최대 3번 시도하는데, 그래도 앱은 옮겨지고 웹은 실패하면 두 `:latest`가 서로 다른 커밋을 가리킬 수 있습니다(잡은 실패로 끝나고 배포하지 않습니다). 배포와 롤백은 SHA 태그만 쓰므로 이 경우에도 영향이 없고, 다음 배포가 둘을 다시 맞춥니다. 운영 서버와 같은 아키텍처에서 네이티브로 빌드하므로 에뮬레이션이 없고, 메모리 2GB인 운영 서버에서 Gradle·Node 빌드를 돌리지 않습니다.
-2. **deploy**: SSH로 서버에 접속해 [`scripts/deploy.sh`](../scripts/deploy.sh)를 실행합니다. 스크립트는 먼저 해당 SHA의 앱 이미지를 받고, 배포 커밋의 `docker-compose.yml`이 웹 이미지를 쓰면 웹 이미지도 받습니다. 어느 이미지든 없으면 서버를 건드리지 않고 멈춥니다(`git fetch`만 한 상태). 이어서 **checkout 전에** 배포 커밋의 `nginx/` 설정을 임시 디렉터리에 풀어, 그 커밋이 쓸 nginx 이미지(웹 이미지, 웹 이전 커밋이면 그 커밋 compose의 `nginx:stable`)로 `nginx -t`를 돌립니다. CI `nginx-config` 잡과 같은 방식(`--network none --add-host app:127.0.0.1`)이라 app 컨테이너가 없거나 멈춰 있어도(최초 배포, 장애 중 롤백) 검증할 수 있고, 실패하면 서버를 건드리지 않고 멈춥니다. 이 검증의 마운트 목록은 `docker-compose.yml`의 nginx `volumes`와 따로 적혀 있으므로, 한쪽을 바꾸면 다른 쪽도 바꿔야 합니다(CI `compose-config` 잡이 어긋나면 실패합니다). 그다음 저장소를 배포 커밋으로 checkout(detached)하고 `docker compose up -d --no-build`로 정의가 바뀐 서비스(보통 app과 nginx)를 다시 만듭니다. 같은 커밋에서 다른 서비스의 compose 정의를 바꿨다면 그 서비스(예: MySQL)도 재시작됩니다. nginx 컨테이너가 이번에 새로 만들어졌으면 새 app을 보고 떴으므로 reload 없이 기동을 확인합니다. 컨테이너 안의 pid 파일(`/run/nginx.pid`, 공식 nginx 이미지의 `nginx.conf` 설정)에 적힌 프로세스가 살아 있고(`kill -0`) `nginx -t`가 성공할 때까지(최대 약 30초) 기다립니다. nginx는 설정을 읽고 포트를 연 뒤에 pid 파일을 쓰므로, `nginx -t`만으로는 알 수 없는 "마스터 프로세스가 실제로 떠 있는지"를 pid 파일과 그 프로세스로 봅니다. 컨테이너가 그대로면 설정을 검증한 뒤 다시 읽힙니다(nginx는 app의 IP를 기동 시 고정해 둡니다). 이 확인까지 성공한 뒤에만 로컬 `:latest`를 배포한 이미지로 옮기고, 미사용 이미지 중 **빌드된 지** 7일이 넘은 것을 지웁니다(`docker image prune --filter until=168h`). 기준은 서버가 받은 시각이 아니라 이미지의 빌드 시각이라, retag로 재사용된 이미지는 받은 지 얼마 안 됐어도 지워질 수 있습니다. 지워진 이미지는 롤백할 때 GHCR에서 다시 받습니다.
+2. **deploy**: SSH로 서버에 접속해 [`scripts/deploy.sh`](../scripts/deploy.sh)를 실행합니다. 스크립트는 먼저 해당 SHA의 앱 이미지를 받고, 배포 커밋의 `docker-compose.yml`이 웹 이미지를 쓰면 웹 이미지도 받습니다. 어느 이미지든 없으면 서버를 건드리지 않고 멈춥니다(`git fetch`만 한 상태). 이어서 **checkout 전에** 배포 커밋의 `nginx/` 설정을 임시 디렉터리에 풀어, 그 커밋이 쓸 nginx 이미지(웹 이미지, 웹 이전 커밋이면 그 커밋 compose의 `nginx:stable`)로 `nginx -t`를 돌립니다. CI `nginx-config` 잡과 같은 방식(`--network none --add-host app:127.0.0.1`)이라 app 컨테이너가 없거나 멈춰 있어도(최초 배포, 장애 중 롤백) 검증할 수 있고, 실패하면 서버를 건드리지 않고 멈춥니다. 이 검증의 마운트 목록은 `docker-compose.yml`의 nginx `volumes`와 따로 적혀 있으므로, 한쪽을 바꾸면 다른 쪽도 바꿔야 합니다(CI `compose-config` 잡이 어긋나면 실패합니다). 그다음 저장소를 배포 커밋으로 checkout(detached)하고 `docker compose up -d --no-build`로 정의가 바뀐 서비스(보통 app과 nginx)를 다시 만듭니다. 같은 커밋에서 다른 서비스의 compose 정의를 바꿨다면 그 서비스(예: MySQL)도 재시작됩니다. nginx 컨테이너가 이번에 새로 만들어졌으면 새 app을 보고 떴으므로 reload 없이 기동을 확인합니다. 컨테이너 안의 pid 파일(비root 웹 이미지는 `/tmp/nginx.pid`, 그 이전 웹 이미지와 `nginx:stable`은 `/run/nginx.pid`. 롤백 대상에 따라 다르므로 있는 쪽을 봅니다)에 적힌 프로세스가 살아 있고(`kill -0`) `nginx -t`가 성공할 때까지(최대 약 30초) 기다립니다. nginx는 설정을 읽고 포트를 연 뒤에 pid 파일을 쓰므로, `nginx -t`만으로는 알 수 없는 "마스터 프로세스가 실제로 떠 있는지"를 pid 파일과 그 프로세스로 봅니다. 컨테이너가 그대로면 설정을 검증한 뒤 다시 읽힙니다(nginx는 app의 IP를 기동 시 고정해 둡니다). 이 확인까지 성공한 뒤에만 로컬 `:latest`를 배포한 이미지로 옮기고, 미사용 이미지 중 **빌드된 지** 7일이 넘은 것을 지웁니다(`docker image prune --filter until=168h`). 기준은 서버가 받은 시각이 아니라 이미지의 빌드 시각이라, retag로 재사용된 이미지는 받은 지 얼마 안 됐어도 지워질 수 있습니다. 지워진 이미지는 롤백할 때 GHCR에서 다시 받습니다.
 3. **smoke test**: `DEPLOY_HEALTHCHECK_URL`(nginx 를 거쳐 Spring 까지 가는 `/api/auth/csrf`, 아래 표)이 3분 안에 2xx를 돌려주는지 확인합니다. 실패하면 job이 실패로 끝나며, 자동 롤백은 하지 않습니다.
 
 배포는 `cd-production` 동시성 그룹으로 한 번에 하나씩만 돕니다. 진행 중인 배포는 취소하지 않고, 대기 중인 배포는 더 새 배포가 들어오면 GitHub가 취소합니다.
@@ -136,7 +136,7 @@ compose가 앱 이미지는 `backend/`, 웹 이미지는 `frontend/`를 빌드 �
 
 ## 웹 이미지 (nginx + SPA)
 
-운영 nginx 컨테이너는 `nginx:stable`에 React SPA 빌드 결과(`frontend/dist`)를 넣은 웹 이미지(`frontend/Dockerfile`)를 씁니다. nginx가 TLS 종료와 함께 다음처럼 나눠 받습니다([`nginx/default.conf`](../nginx/default.conf)).
+운영 nginx 컨테이너는 `nginx:stable`에 React SPA 빌드 결과(`frontend/dist`)를 넣은 웹 이미지(`frontend/Dockerfile`)를 씁니다. nginx는 마스터 프로세스까지 root가 아닌 사용자로 돌고, 컨테이너 안에서는 8080·8443으로 들어 호스트 80·443에서 매핑됩니다([아래](#웹-컨테이너-실행-사용자와-인증서-권한)). nginx가 TLS 종료와 함께 다음처럼 나눠 받습니다([`nginx/default.conf`](../nginx/default.conf)).
 
 | 경로 | 처리 |
 |------|------|
@@ -182,9 +182,57 @@ curl -sI https://<도메인>/css/style.css           # cache-control: no-cache, 
 curl -sI -H "If-Modified-Since: $(curl -sI https://<도메인>/css/style.css | sed -n 's/^[Ll]ast-[Mm]odified: //p' | tr -d '\r')" https://<도메인>/css/style.css   # 304
 curl -sI http://<도메인>/records                  # 301, location: https://<도메인>/records
 docker logs movierecord-nginx 2>&1 | grep -E 'emerg|alert|crit'   # 출력이 없어야 한다
+docker compose exec -T nginx id                    # uid=10002(movierecord-web) gid=10002(movierecord-web) (서버 저장소에서)
+docker compose exec -T nginx grep -E '^(Name|Uid|Gid):' /proc/1/status   # Name: nginx, Uid·Gid 네 값 모두 10002(마스터)
+docker compose ps nginx                            # 포트: 80->8080/tcp, 443->8443/tcp
 ```
 
 nginx 로그는 awslogs 드라이버로 CloudWatch(`/movierecord/nginx`)에 갑니다. 서버의 Docker가 `docker logs`로 읽지 못하면 CloudWatch 로그 그룹에서 확인합니다.
+
+### 웹 컨테이너 실행 사용자와 인증서 권한
+
+웹 컨테이너는 nginx 마스터 프로세스까지 root가 아닌 전용 사용자 `movierecord-web`(UID/GID **10002** 고정, `USER 10002:10002`)로 실행합니다. 요청을 처리하는 worker도 같은 사용자입니다. 앱 이미지(10001)와 다른 번호이고, 베이스 이미지의 `nginx` 사용자(101)는 쓰지 않습니다. 호스트의 인증서에 이 GID로 읽기 권한을 주므로, 호스트의 시스템 그룹과 겹치기 쉬운 낮은 번호를 피했습니다.
+
+| 항목 | 내용 |
+|------|------|
+| 컨테이너 안 포트 | 1024 미만 포트에 바인드할 수 없어 `8080`(http)·`8443`(https)으로 듣습니다(`nginx/default.conf`의 `listen`). 호스트 쪽은 compose 포트 매핑(`80:8080`, `443:8443`)으로 80·443 그대로라 외부 주소와 `DEPLOY_HEALTHCHECK_URL`은 바뀌지 않습니다. 이미지 단독 확인용 설정(`frontend/nginx.conf`)도 8080입니다 |
+| pid 파일 | root만 쓸 수 있는 `/run` 대신 `/tmp/nginx.pid`. 이미지가 `nginx.conf`의 `pid`를 바꾸고, root 마스터에서만 의미가 있는 `user` 지시어를 지웁니다. 배포 스크립트의 기동 확인은 롤백 대상 이미지에 따라 `/tmp/nginx.pid`와 `/run/nginx.pid` 중 있는 쪽을 봅니다 |
+| 쓰는 곳 | 요청 본문·프록시 임시 파일(`/var/cache/nginx/*_temp`, 이미지에서 이 사용자 소유)과 `/tmp`. 로그는 표준 출력·오류(awslogs)로만 나갑니다. 설정·정적 파일은 root 소유라 읽기만 합니다 |
+| 읽는 마운트 | `nginx/default.conf`, `nginx/snippets/`, certbot webroot(`docker/certbot/www`), 인증서(`docker/certbot/conf` → `/etc/letsencrypt`). 모두 UID 또는 GID 10002가 읽을 수 있어야 합니다 |
+
+컨테이너 안 포트를 바꾸는 대신 검토한 방법은 다음과 같습니다.
+
+- `net.ipv4.ip_unprivileged_port_start` sysctl(compose `sysctls`)로 컨테이너 안에서도 80·443에 바인드하게 하기: 이미지만으로는 동작이 정해지지 않고 실행 설정에 기댑니다. 웹 스모크, 배포 전 `nginx -t` 검증처럼 이미지를 띄우는 곳마다 같은 설정을 맞춰야 합니다.
+- nginx 실행 파일에 `cap_net_bind_service` 파일 capability 주기: 이미지에 `setcap`(libcap 도구)을 더 설치해야 하고, 특권 하나가 계속 남으며, `no-new-privileges` 실행 옵션과 함께 쓰면 capability가 붙지 않습니다.
+- 비root용 별도 베이스 이미지(`nginxinc/nginx-unprivileged` 등): 새 의존성이 생기므로 쓰지 않고, 공식 `nginx:stable`에 같은 조정(포트·pid·임시 경로·`USER`)을 직접 했습니다.
+
+**인증서 권한(운영 서버, 1회)**: certbot이 만드는 Let's Encrypt 디렉터리는 보통 root만 읽을 수 있습니다(`live/`·`archive/` 0700, 개인 키 0600). 소유자는 root로 두고 GID 10002에 읽기 권한만 줍니다. `live/<도메인>/*.pem`은 `archive/<도메인>/`의 파일을 가리키는 심볼릭 링크라 두 쪽 디렉터리 모두 들어갈 수 있어야 합니다. 서버 저장소 루트에서:
+
+```bash
+# 지금 값 확인(숫자 ID로)
+sudo ls -lnd docker/certbot/conf docker/certbot/conf/live docker/certbot/conf/archive \
+  docker/certbot/conf/live/mu-ra-bel.com docker/certbot/conf/archive/mu-ra-bel.com docker/certbot/www
+sudo ls -ln docker/certbot/conf/archive/mu-ra-bel.com
+getent group 10002                                 # 호스트에 같은 GID 그룹이 있으면 그 그룹 사용자도 키를 읽게 된다
+
+# GID 10002 에 읽기 권한. archive 디렉터리를 일반 사용자가 못 읽으면 * 가 펼쳐지지 않으므로 glob 은 sudo sh 안에서 쓴다.
+sudo chgrp 10002 docker/certbot/conf/live docker/certbot/conf/archive \
+  docker/certbot/conf/live/mu-ra-bel.com docker/certbot/conf/archive/mu-ra-bel.com
+sudo chmod 0750 docker/certbot/conf/live docker/certbot/conf/archive \
+  docker/certbot/conf/live/mu-ra-bel.com docker/certbot/conf/archive/mu-ra-bel.com
+sudo sh -c 'cd docker/certbot/conf/archive/mu-ra-bel.com && chgrp 10002 ./*.pem && chmod 0640 ./privkey*.pem'
+
+# UID/GID 10002 로 읽히는지(키 내용은 출력하지 않는다). 지금 서버에 있는 웹 이미지의 sh 를 빌려 쓴다.
+docker run --rm --network none --user 10002:10002 --entrypoint sh \
+  -v "$PWD/docker/certbot/conf:/etc/letsencrypt:ro" -v "$PWD/docker/certbot/www:/var/www/certbot:ro" \
+  ghcr.io/potatocompletion/movierecord-web:latest -c \
+  'test -r /etc/letsencrypt/live/mu-ra-bel.com/fullchain.pem && test -r /etc/letsencrypt/live/mu-ra-bel.com/privkey.pem && test -x /var/www/certbot && echo OK'
+```
+
+- `docker/certbot/conf` 자체와 `docker/certbot/www`는 다른 사용자도 들어갈 수 있어야 합니다(보통 0755). `nginx/default.conf`와 `nginx/snippets/`도 다른 사용자가 읽을 수 있어야 합니다(git checkout의 기본 0644·0755).
+- 권한을 맞추지 않은 채 배포되면 배포 스크립트의 checkout 전 `nginx -t`(새 웹 이미지, UID 10002)가 키를 읽지 못해 실패하고, 서버를 건드리지 않고 멈춥니다. 권한을 맞춘 뒤 같은 SHA로 다시 배포합니다.
+- **갱신**: certbot은 갱신으로 새 개인 키(`privkeyN.pem`)를 만들 때 이전 키의 그룹과 그룹 권한을 이어받으므로 한 번 맞추면 유지됩니다. 서버의 certbot 버전과 갱신 방식(cron·systemd timer·컨테이너)에 따라 다를 수 있으니 첫 갱신 뒤 `sudo ls -ln docker/certbot/conf/archive/mu-ra-bel.com`으로 최신 키가 GID 10002·0640인지 확인합니다. 갱신 훅이 키 권한을 다시 바꾸거나(`chmod 600` 등) 인증서를 다른 곳에 복사한다면 같이 고칩니다. 훅의 `docker exec movierecord-nginx nginx -s reload`·`docker compose restart nginx`는 그대로 동작합니다(exec는 이미지의 사용자 10002로 돌고, 마스터와 같은 사용자라 신호를 보낼 수 있습니다).
+- 컨테이너 안에서 root 권한이 필요하면(디버깅) `docker compose exec -u root nginx ...`를 씁니다.
 
 ## 스키마 마이그레이션 (Flyway)
 
@@ -228,7 +276,7 @@ JVM 옵션은 `JAVA_TOOL_OPTIONS` 환경 변수로 주입합니다. Dockerfile�
 
 - 컨테이너 안에서 root 권한이 필요한 작업(디버깅용 패키지 설치 등)은 `docker compose exec -u root app ...`로 합니다. 힙 덤프는 지금처럼 `docker cp movierecord-app:/tmp/<파일> .`로 꺼냅니다.
 - [monitoring.md](monitoring.md)의 헬스 체크(`docker exec movierecord-app curl ...`)는 사용자와 관계없이 그대로 동작합니다.
-- 웹 이미지(nginx)는 공식 `nginx:stable` 방식 그대로 둡니다. 마스터 프로세스만 root(80·443 바인딩, 설정과 인증서 읽기)이고 요청을 처리하는 worker는 `nginx` 사용자로 돕니다. 마스터까지 비root로 바꾸려면 1024 미만 포트를 쓸 수 없어 listen 포트(`nginx/default.conf`)와 compose 포트 매핑, pid 파일 경로(배포 스크립트의 기동 확인), 인증서 파일 읽기 권한(certbot 갱신 때마다 다시 맞춰야 함)을 함께 바꿔야 하므로 별도 작업으로 다룹니다.
+- 웹 이미지(nginx)는 마스터 프로세스까지 별도 사용자(UID/GID 10002)로 돕니다. 포트·pid 파일·인증서 권한은 [웹 컨테이너 실행 사용자와 인증서 권한](#웹-컨테이너-실행-사용자와-인증서-권한)을 봅니다.
 
 ## 컨테이너 시작 순서
 
