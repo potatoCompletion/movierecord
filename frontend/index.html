@@ -6,6 +6,18 @@
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#0c0b18" />
     <title>무라벨</title>
+    <!--
+      모든 SPA 화면이 같은 index.html 을 받으므로 공통 소개만 둔다. 문구는 README 의 서비스 소개에서 가져왔다.
+      og:url·og:image 처럼 절대 URL 이 필요한 항목은 운영 도메인을 넣지 않기 위해 두지 않는다.
+      화면별 제목·오류 화면의 robots noindex 는 각 화면이 React 로 따로 단다.
+    -->
+    <meta name="description" content="영화·TV 시리즈 감상 기록 웹 서비스입니다. 통합 검색으로 찾은 작품에 별점·감정·몰입감·스토리·취향 일치도를 기록합니다." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="무라벨" />
+    <meta property="og:title" content="무라벨" />
+    <meta property="og:description" content="영화·TV 시리즈 감상 기록 웹 서비스입니다. 통합 검색으로 찾은 작품에 별점·감정·몰입감·스토리·취향 일치도를 기록합니다." />
+    <meta property="og:locale" content="ko_KR" />
+    <meta name="twitter:card" content="summary" />
   </head>
   <body>
     <div id="root"></div>
