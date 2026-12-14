@@ -45,8 +45,29 @@ function searchParts() {
   return { form, input };
 }
 
+/**
+ * 링크를 누르고, React(루트에 위임된 핸들러)까지 거친 뒤 기본 동작이 막혔는지 돌려준다.
+ * true 면 라우터가 가로챈 것이고(전체 페이지 이동 없음), false 면 브라우저가 전체 페이지로 이동한다.
+ * 문서 단계 리스너는 React 루트보다 뒤에 불리므로 거기서 확인하고, jsdom 의 페이지 이동은 막아 둔다.
+ */
+function clickAndCheckPrevented(link: HTMLElement): boolean {
+  let prevented: boolean | undefined;
+  const listener = (event: MouseEvent) => {
+    prevented = event.defaultPrevented;
+    event.preventDefault();
+  };
+  document.addEventListener('click', listener);
+  try {
+    fireEvent.click(link);
+  } finally {
+    document.removeEventListener('click', listener);
+  }
+  if (prevented === undefined) throw new Error('클릭 이벤트가 문서까지 오지 않았습니다');
+  return prevented;
+}
+
 describe('SiteHeader 공통 구성', () => {
-  it('로고는 서버 헤더와 같은 이미지이고 홈(/)으로 전체 페이지 이동하는 링크다', () => {
+  it('로고는 서버 헤더와 같은 이미지이고 홈(/)으로 가는 링크다', () => {
     mockAuthApi();
     const { header } = renderHeader();
     const home = within(header).getByRole('link', { name: 'Murabel' });
@@ -67,6 +88,44 @@ describe('SiteHeader 공통 구성', () => {
       ['감상평', '/records'],
       ['마이페이지', '/my-page'],
     ]);
+  });
+
+  it.each(['Murabel', '홈'])('%s 링크는 라우터로 홈에 간다(기본 동작을 막아 페이지를 다시 받지 않는다)', async (name) => {
+    mockAuthApi();
+    const { header, router } = renderHeader('/person/1');
+    const link = within(header).getByRole('link', { name });
+    expect(link.getAttribute('href')).toBe('/');
+    expect(clickAndCheckPrevented(link)).toBe(true);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/');
+    });
+  });
+
+  it.each([
+    ['감상평', '/records'],
+    ['마이페이지', '/my-page'],
+  ])('아직 서버 렌더링인 %s(%s) 메뉴는 일반 링크로 둔다(라우터가 가로채지 않는다)', (name, href) => {
+    mockAuthApi();
+    const { header, router } = renderHeader('/person/1');
+    const nav = within(header).getByRole('navigation', { name: '사이트 탐색' });
+    const link = within(nav).getByRole('link', { name });
+    expect(link.getAttribute('href')).toBe(href);
+    expect(clickAndCheckPrevented(link)).toBe(false);
+    expect(router.state.location.pathname).toBe('/person/1');
+  });
+
+  it('실제 라우트에서 로고를 누르면 헤더를 다시 그리지 않고 홈 화면으로 바뀐다', async () => {
+    mockAuthApi();
+    const { router } = renderRoute('/no-such-page');
+    expect(screen.getByRole('heading', { name: '페이지를 찾을 수 없어요' })).toBeTruthy();
+    const header = screen.getByRole('banner');
+    expect(clickAndCheckPrevented(within(header).getByRole('link', { name: 'Murabel' }))).toBe(true);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/');
+    });
+    // 같은 헤더 DOM 이 남아 있다(전체 새로고침이면 문서가 새로 만들어진다).
+    expect(screen.getByRole('banner')).toBe(header);
+    expect(screen.queryByRole('heading', { name: '페이지를 찾을 수 없어요' })).toBeNull();
   });
 
   it('검색 폼은 스크립트 없이도 검색 화면(GET /search?q=)으로 제출되는 형태다', () => {
