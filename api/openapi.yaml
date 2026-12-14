@@ -30,6 +30,8 @@ tags:
     description: 영화·TV·인물 검색
   - name: content
     description: 영화·TV 상세와 예매 링크
+  - name: home
+    description: 홈 화면 섹션(스포트라이트, 박스오피스, 현재 상영작, 개봉 예정작, 이 주의 명화, 최근 감상평)
 paths:
   /auth/csrf:
     get:
@@ -429,6 +431,141 @@ paths:
           $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /home/spotlights:
+    get:
+      tags: [home]
+      operationId: getHomeSpotlights
+      summary: 오늘의 스포트라이트
+      description: |
+        오늘(Asia/Seoul) 고른 영화 최대 3편. 첫 편은 날짜별 이력으로 남는다. 인증 없이 호출할 수 있다.
+        `rtScore`는 스포트라이트를 고를 때 읽은 Rotten Tomatoes 점수(선정 시점 값, 최대 하루 지난 값일 수 있음)이고,
+        이 API 가 OMDb 를 새로 부르지는 않는다. 결과는 서버가 하루 캐시한다.
+
+        degraded: 200 + []. 홈 섹션은 서로 독립이라 외부 API·DB 오류 때도 오류 대신 빈 목록을 반환한다(골라 둔 영화가 없음과
+        구분하지 않는다). OMDb 서킷이 닫혀 있지 않으면 새로 고르지 않고 저장된 이력만 주므로 3편보다 적을 수 있다.
+      security: []
+      responses:
+        '200':
+          description: 스포트라이트. 없거나 실패하면 빈 목록
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 3
+                items:
+                  $ref: '#/components/schemas/HomeSpotlight'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /home/box-office:
+    get:
+      tags: [home]
+      operationId: getHomeBoxOffice
+      summary: 일별 박스오피스 TOP 10
+      description: |
+        KOBIS 전일(Asia/Seoul 기준 어제) 박스오피스. 순위 순서이고, TMDB 에서 같은 영화를 찾으면 포스터와 상세 링크용 ID 를 함께
+        준다. 인증 없이 호출할 수 있다. 결과는 서버가 하루 캐시한다.
+
+        degraded: 200 + `items: []`. KOBIS·TMDB 장애나 DB 오류 때도 오류 대신 빈 목록이다(`baseDate`는 그대로 준다).
+      security: []
+      responses:
+        '200':
+          description: 박스오피스. 없거나 실패하면 `items`가 빈 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomeBoxOffice'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /home/now-playing:
+    get:
+      tags: [home]
+      operationId: getHomeNowPlaying
+      summary: 현재 상영작
+      description: |
+        TMDB 한국 현재 상영작. 한국 개봉일이 아직 오지 않은(개봉 예정작 목록에서 D-1 이상인) 영화는 뺀다. 개봉 당일은 상영작이다.
+        인증 없이 호출할 수 있다. 결과는 서버가 하루 캐시한다(빈 목록은 캐시하지 않는다).
+
+        degraded: 200 + []. TMDB 장애 때도 오류 대신 빈 목록이다.
+      security: []
+      responses:
+        '200':
+          description: 현재 상영작. 없거나 실패하면 빈 목록
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HomeNowPlayingMovie'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /home/upcoming:
+    get:
+      tags: [home]
+      operationId: getHomeUpcoming
+      summary: 개봉 예정작
+      description: |
+        한국 개봉일이 오늘(Asia/Seoul)이거나 그 뒤인 영화를 개봉일 순서로 준다. `ddays`는 요청 시점에 계산한다.
+        인증 없이 호출할 수 있다. 목록은 서버가 하루 캐시한다.
+
+        degraded: 200 + []. TMDB 장애 때도 오류 대신 빈 목록이다.
+      security: []
+      responses:
+        '200':
+          description: 개봉 예정작. 없거나 실패하면 빈 목록
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HomeUpcomingMovie'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /home/top-ratings:
+    get:
+      tags: [home]
+      operationId: getHomeTopRatings
+      summary: 이 주의 무라벨 명화
+      description: |
+        최근 7일 동안 남긴 감상 기록의 평균 평점이 높은 작품 최대 3편(평균이 같으면 기록이 많은 순). 인증 없이 호출할 수 있다.
+        캐시하지 않는다.
+
+        degraded: 200 + []. DB 오류 때도 오류 대신 빈 목록이다.
+      security: []
+      responses:
+        '200':
+          description: 평점 순위. 기록이 없거나 실패하면 빈 목록
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 3
+                items:
+                  $ref: '#/components/schemas/HomeTopRating'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /home/recent-records:
+    get:
+      tags: [home]
+      operationId: getHomeRecentRecords
+      summary: 최근 감상평
+      description: |
+        가장 최근에 작성된 감상 기록 4건(작성 시각 내림차순). 인증 없이 호출할 수 있다. 캐시하지 않는다.
+        서버 렌더링 홈이 공개하던 필드만 준다(작성자는 닉네임만, 작성 시각은 날짜만).
+
+        degraded: 200 + []. DB 오류 때도 오류 대신 빈 목록이다.
+      security: []
+      responses:
+        '200':
+          description: 최근 감상평. 없거나 실패하면 빈 목록
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 4
+                items:
+                  $ref: '#/components/schemas/HomeRecentRecord'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     accessTokenCookie:
@@ -556,6 +693,213 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
+    HomeSpotlight:
+      type: object
+      required: [tmdbId, mediaType, title]
+      properties:
+        tmdbId:
+          type: integer
+          format: int64
+          description: TMDB 영화 ID(`/movie/{tmdbId}`)
+        mediaType:
+          $ref: '#/components/schemas/ContentMediaType'
+        title:
+          type: string
+        originalTitle:
+          type: string
+          nullable: true
+        posterUrl:
+          type: string
+          nullable: true
+          description: 포스터 완성 URL(w500). 이미지가 없으면 null
+        backdropUrl:
+          type: string
+          nullable: true
+          description: 배경 이미지 완성 URL(w1280). 이미지가 없으면 null
+        releaseYear:
+          type: string
+          nullable: true
+          pattern: '^\d{4}$'
+          example: '2005'
+        overview:
+          type: string
+          nullable: true
+        tmdbRating:
+          type: number
+          format: double
+          nullable: true
+          description: TMDB 평점(0~10, 반올림하지 않은 값). 스포트라이트 선정 시점 값
+          example: 7.7
+        rtScore:
+          type: string
+          nullable: true
+          description: |
+            Rotten Tomatoes 점수(OMDb 원본 표기). 스포트라이트 선정 시점 값(최대 하루 지난 값일 수 있음). 없으면 null
+          example: 85%
+    HomeBoxOffice:
+      type: object
+      required: [baseDate, items]
+      properties:
+        baseDate:
+          type: string
+          format: date
+          description: 집계 기준일(yyyy-MM-dd, Asia/Seoul 기준 어제)
+        items:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HomeBoxOfficeItem'
+    HomeBoxOfficeItem:
+      type: object
+      required: [rank, title, audienceAccumulated]
+      properties:
+        rank:
+          type: integer
+          format: int32
+          minimum: 1
+          description: 순위(1부터)
+        title:
+          type: string
+          description: KOBIS 영화 이름
+        audienceAccumulated:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 누적 관객 수
+        posterUrl:
+          type: string
+          nullable: true
+          description: TMDB 포스터 완성 URL(w342). TMDB 에서 영화를 찾지 못했거나 이미지가 없으면 null
+        tmdbId:
+          type: integer
+          format: int64
+          nullable: true
+          description: TMDB ID. TMDB 에서 영화를 찾지 못했으면 null(상세 링크 없음). 있으면 `mediaType`도 있다
+        mediaType:
+          type: string
+          enum: [movie, tv]
+          nullable: true
+          description: 작품 종류. `tmdbId`가 null 이면 null
+    HomeNowPlayingMovie:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: TMDB 영화 ID(`/movie/{id}`)
+        title:
+          type: string
+          nullable: true
+        originalTitle:
+          type: string
+          nullable: true
+        posterUrl:
+          type: string
+          nullable: true
+          description: 포스터 완성 URL(w500). 이미지가 없으면 null
+    HomeUpcomingMovie:
+      type: object
+      required: [id, releaseDate, ddays, reRelease]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: TMDB 영화 ID(`/movie/{id}`)
+        title:
+          type: string
+          nullable: true
+        originalTitle:
+          type: string
+          nullable: true
+        posterUrl:
+          type: string
+          nullable: true
+          description: 포스터 완성 URL(w500). 이미지가 없으면 null
+        releaseDate:
+          type: string
+          format: date
+          description: 한국 극장 개봉일(yyyy-MM-dd). 한국 개봉일을 모르면 TMDB 최초 개봉일
+        ddays:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 개봉까지 남은 날(Asia/Seoul 오늘 기준). 0 이면 개봉 당일
+        reRelease:
+          type: boolean
+          description: 최초 개봉보다 1년 이상 늦게 한국에서 개봉하면 true(재개봉)
+    HomeTopRating:
+      type: object
+      required: [rank, tmdbId, title, averageRating, reviewCount]
+      properties:
+        rank:
+          type: integer
+          format: int32
+          minimum: 1
+          description: 순위(1부터)
+        tmdbId:
+          type: integer
+          format: int64
+        mediaType:
+          type: string
+          enum: [movie, tv]
+          nullable: true
+          description: 저장된 작품 종류가 movie·tv 가 아니면 null(상세 링크 없음)
+        title:
+          type: string
+          description: 감상 기록에 적힌 작품 제목
+        posterUrl:
+          type: string
+          nullable: true
+          description: 포스터 완성 URL(w342). 이미지가 없으면 null
+        averageRating:
+          type: number
+          format: double
+          description: 최근 7일 감상 기록 평점 평균(0~5, 반올림하지 않은 값)
+          example: 4.25
+        reviewCount:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 최근 7일 감상 기록 수
+    HomeRecentRecord:
+      type: object
+      required: [id, title, nickname, createdDate]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: 감상 기록 ID(`/records/{id}`)
+        title:
+          type: string
+          description: 감상 기록에 적힌 작품 제목
+        posterUrl:
+          type: string
+          nullable: true
+          description: 포스터 완성 URL(w342). 연결된 작품이 없거나 이미지가 없으면 null
+        nickname:
+          type: string
+          description: 작성자 닉네임. 따로 정하지 않았으면 아이디
+        createdDate:
+          type: string
+          format: date
+          description: |
+            작성일(yyyy-MM-dd, Asia/Seoul). 화면이 날짜만 보이므로(서버 렌더링 홈도 "MM.dd") 시각은 주지 않는다
+          example: '2026-12-09'
+        rating:
+          type: number
+          format: double
+          nullable: true
+          description: 평점(0~5). 없으면 null
+          example: 4.5
+        oneLiner:
+          type: string
+          nullable: true
+          description: 한줄평. 없으면 null
+        goodPoints:
+          type: string
+          nullable: true
+          description: 좋았던 점. 없으면 null
     SearchResultItem:
       type: object
       required: [id, mediaType]

@@ -148,8 +148,9 @@ class CacheConfigTest {
 
     @Test
     void 다른_캐시는_타입_정보_없는_JSON으로_저장돼_Map으로_복원된다() {
-        SerializationPair<Object> values = cacheManager.getCacheConfigurations()
-                .get("dailyBoxOffice").getValueSerializationPair();
+        // 개별 설정이 없는 캐시는 기본 설정(범용 직렬화기)을 쓴다. dailyBoxOffice·todaySpotlight 는 홈 API 가 필드를 읽어 타입을 고정했다.
+        SerializationPair<Object> values = ((RedisCache) cacheManager.getCache("unregisteredCache"))
+                .getCacheConfiguration().getValueSerializationPair();
         List<UpcomingItem> original = List.of(
                 new UpcomingItem(1L, "제목", "Title", "/p.jpg", "https://img/p.jpg", "2026-10-01", true));
 
