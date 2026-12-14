@@ -2,7 +2,7 @@ import { useParams } from 'react-router';
 import { useGetPerson } from '../../api/generated/person/person';
 import type { PersonDetail } from '../../api/generated/model';
 import { isApiError } from '../../api/http';
-import { Button, ButtonLink } from '../../components/Button/Button';
+import { Button, ButtonRouterLink } from '../../components/Button/Button';
 import { DetailHero, type DetailHeroMeta } from '../../components/DetailHero/DetailHero';
 import { ErrorState } from '../../components/ErrorState/ErrorState';
 import { PosterCard } from '../../components/PosterCard/PosterCard';
@@ -134,7 +134,7 @@ function PersonNotFound() {
         status={404}
         title="인물을 찾을 수 없어요"
         description="주소가 바뀌었거나 TMDB에서 삭제된 인물일 수 있어요. 홈에서 다시 검색해 주세요."
-        actions={<ButtonLink href="/">홈으로 가기</ButtonLink>}
+        actions={<ButtonRouterLink to="/">홈으로 가기</ButtonRouterLink>}
       />
     </>
   );

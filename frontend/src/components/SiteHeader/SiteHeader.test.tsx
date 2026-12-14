@@ -13,6 +13,7 @@ import {
   problemResponse,
   userFixture,
 } from '../../test/mockApi';
+import { clickAndCheckPrevented } from '../../test/clickLink';
 import { renderRoute } from '../../test/renderRoute';
 import { LOGOUT_MESSAGES } from './HeaderAccount';
 import { SiteHeader } from './SiteHeader';
@@ -43,27 +44,6 @@ function searchParts() {
   const input = within(form).getByRole('searchbox', { name: '검색' });
   if (!(input instanceof HTMLInputElement)) throw new Error('검색 입력란이 input 이 아닙니다');
   return { form, input };
-}
-
-/**
- * 링크를 누르고, React(루트에 위임된 핸들러)까지 거친 뒤 기본 동작이 막혔는지 돌려준다.
- * true 면 라우터가 가로챈 것이고(전체 페이지 이동 없음), false 면 브라우저가 전체 페이지로 이동한다.
- * 문서 단계 리스너는 React 루트보다 뒤에 불리므로 거기서 확인하고, jsdom 의 페이지 이동은 막아 둔다.
- */
-function clickAndCheckPrevented(link: HTMLElement): boolean {
-  let prevented: boolean | undefined;
-  const listener = (event: MouseEvent) => {
-    prevented = event.defaultPrevented;
-    event.preventDefault();
-  };
-  document.addEventListener('click', listener);
-  try {
-    fireEvent.click(link);
-  } finally {
-    document.removeEventListener('click', listener);
-  }
-  if (prevented === undefined) throw new Error('클릭 이벤트가 문서까지 오지 않았습니다');
-  return prevented;
 }
 
 describe('SiteHeader 공통 구성', () => {
@@ -186,6 +166,29 @@ describe('SiteHeader 로그인 상태', () => {
     expect(within(header).queryByRole('button', { name: '로그아웃' })).toBeNull();
     // GET /api/me 401 → 재발급 1회(401) → 비로그인 확정. 더 부르지 않는다.
     expect(api.keys()).toEqual(['GET /api/me', 'GET /api/auth/csrf', 'POST /api/auth/refresh']);
+  });
+
+  it('로그인 링크는 next 를 유지한 채 라우터로 SPA 로그인 화면에 간다', async () => {
+    mockAuthApi();
+    const { header, router } = renderHeader('/movie/1?from=home');
+    const login = await within(header).findByRole('link', { name: '로그인' });
+    expect(clickAndCheckPrevented(login)).toBe(true);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/auth/login');
+    });
+    expect(new URLSearchParams(router.state.location.search).get('next')).toBe('/movie/1?from=home');
+  });
+
+  it('회원가입 화면의 로그인 링크는 next 없이 로그인 화면으로 간다', async () => {
+    mockAuthApi();
+    const { header, router } = renderHeader('/auth/signup');
+    const login = await within(header).findByRole('link', { name: '로그인' });
+    expect(login.getAttribute('href')).toBe('/auth/login');
+    expect(clickAndCheckPrevented(login)).toBe(true);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/auth/login');
+    });
+    expect(router.state.location.search).toBe('');
   });
 
   it('로그인 화면에서는 로그인 링크를 두지 않는다', async () => {

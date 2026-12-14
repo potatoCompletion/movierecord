@@ -1,5 +1,5 @@
 import { isApiError } from '../../api/http';
-import { Button, ButtonLink } from '../../components/Button/Button';
+import { Button, ButtonRouterLink } from '../../components/Button/Button';
 import { ErrorState } from '../../components/ErrorState/ErrorState';
 
 /** 화면 문구에 쓰는 작품 종류 이름. */
@@ -13,7 +13,7 @@ export function ContentNotFound({ noun }: { noun: ContentNoun }) {
         status={404}
         title={`${noun}를 찾을 수 없어요`}
         description="주소가 바뀌었거나 TMDB에서 삭제된 작품일 수 있어요. 검색해서 다시 찾아 주세요."
-        actions={<ButtonLink href="/search">검색하러 가기</ButtonLink>}
+        actions={<ButtonRouterLink to="/search">검색하러 가기</ButtonRouterLink>}
       />
     </>
   );
