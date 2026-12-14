@@ -8,6 +8,7 @@ import com.my.movierecord.auth.service.CustomOAuth2UserService;
 import com.my.movierecord.auth.service.TokenService;
 import com.my.movierecord.auth.service.UserService;
 import com.my.movierecord.config.SecurityConfig;
+import com.my.movierecord.config.TimeConfig;
 import com.my.movierecord.support.SecurityTestConfig;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -40,7 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * (목 저장소의 {@code findById}는 기본으로 {@code Optional.empty()}를 돌려준다).
  */
 @WebMvcTest(AdminController.class)
-@Import({SecurityConfig.class, SecurityTestConfig.class, UserService.class})
+@Import({SecurityConfig.class, SecurityTestConfig.class, UserService.class, TimeConfig.class})
 @ActiveProfiles("test")
 class AdminControllerMissingUserTest {
 
