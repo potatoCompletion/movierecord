@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # 웹 이미지(frontend/Dockerfile)를 운영 nginx 설정(nginx/default.conf + nginx/snippets/)으로 띄워 라우팅과 헤더를 확인한다.
+# 먼저 nginx 가 마스터 프로세스까지 root 가 아닌 고정 UID/GID 로 도는지, 배포 스크립트가 쓰는 pid 파일·nginx -t·reload 가
+# 그 사용자로 되는지 본다.
 # CI 의 frontend 잡이 실행한다. Docker 가 있으면 로컬에서도 저장소 루트에서 실행할 수 있다:
 #   bash scripts/ci/web-smoke.sh <웹 이미지>
 #
@@ -8,6 +10,10 @@
 # x-stub-* 응답 헤더로 되돌려준다(값이 비면 nginx 는 그 헤더를 붙이지 않는다). Host·X-Real-IP 도 같이 돌려준다.
 # 인증서는 일회용 자체 서명이고 커밋하지 않는다.
 set -euo pipefail
+
+# frontend/Dockerfile 의 USER 와 같아야 한다.
+expected_uid=10002
+expected_gid=10002
 
 image="${1:?usage: web-smoke.sh <web-image>}"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -38,6 +44,9 @@ cert_dir="$work/letsencrypt/live/mu-ra-bel.com"
 mkdir -p "$cert_dir"
 openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj "/CN=mu-ra-bel.com" \
     -keyout "$cert_dir/privkey.pem" -out "$cert_dir/fullchain.pem" 2> /dev/null
+# 웹 컨테이너는 root 가 아니라 인증서 파일을 그 UID/GID 로 읽어야 한다. openssl 은 키를 0600(이 스크립트 실행자 소유)으로
+# 만들므로 일회용 키에 한해 누구나 읽게 연다. 운영에서는 GID 10002 에만 읽기 권한을 준다(docs/deploy.md "실행 사용자").
+chmod -R a+rX "$work/letsencrypt"
 
 cat > "$work/app-stub.conf" <<'EOF'
 server {
@@ -61,7 +70,8 @@ EOF
 docker network create "$net" > /dev/null
 docker run -d --name "$app" --network "$net" --network-alias app \
     -v "$work/app-stub.conf:/etc/nginx/conf.d/default.conf:ro" nginx:stable > /dev/null
-docker run -d --name "$web" --network "$net" -p "127.0.0.1:$port:443" -p "127.0.0.1:$http_port:80" \
+# 웹 컨테이너는 비root 라 컨테이너 안에서 8443(https)·8080(http)으로 듣는다(docker-compose.yml 의 포트 매핑과 같다).
+docker run -d --name "$web" --network "$net" -p "127.0.0.1:$port:8443" -p "127.0.0.1:$http_port:8080" \
     -v "$repo_root/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
     -v "$repo_root/nginx/snippets:/etc/nginx/snippets:ro" \
     -v "$work/letsencrypt:/etc/letsencrypt:ro" \
@@ -76,6 +86,57 @@ for _ in $(seq 1 30); do
     sleep 1
 done
 [[ "$ready" == true ]] || fail "web container not ready after 30s ($base/person/1)"
+
+# 0) 비root 실행. 이미지 메타데이터의 USER, nginx 마스터(PID 1)와 컨테이너 안 모든 프로세스의 실효 UID/GID 를 본다.
+image_user="$(docker inspect -f '{{.Config.User}}' "$image")"
+echo "image user: $image_user"
+[[ "$image_user" == "$expected_uid:$expected_gid" ]] || fail "image USER is '$image_user', want $expected_uid:$expected_gid"
+
+# 컨테이너 안 프로세스 상태(/proc/<pid>/status)를 모아 호스트의 awk 로 본다(glob 은 컨테이너 안 sh 가 펼친다).
+# 그사이 끝난 프로세스의 cat 오류는 무시한다. 모으는 sh·cat 도 docker exec 의 기본 사용자(이미지의 USER)로 돈다.
+proc_status() { docker exec "$web" sh -c 'cat /proc/[0-9]*/status 2> /dev/null; true'; }
+# PID 1 은 공식 이미지의 entrypoint 가 exec 한 nginx 마스터다. $2·$3 은 awk 필드다(Uid/Gid 줄의 $3 이 실효 ID).
+# shellcheck disable=SC2016
+read -r pid1_name pid1_uid pid1_gid < <(docker exec "$web" cat /proc/1/status \
+    | awk '/^Name:/ { n = $2 } /^Uid:/ { u = $3 } /^Gid:/ { g = $3 } END { print n, u, g }')
+echo "PID 1 $pid1_name effective uid=$pid1_uid gid=$pid1_gid"
+[[ "$pid1_name" == nginx ]] || fail "PID 1 is '$pid1_name', expected the nginx master"
+[[ "$pid1_uid" == "$expected_uid" ]] || fail "nginx master runs as uid $pid1_uid, expected $expected_uid"
+[[ "$pid1_gid" == "$expected_gid" ]] || fail "nginx master runs as gid $pid1_gid, expected $expected_gid"
+# 실제·실효·저장 UID/GID 중 하나라도 기대값이 아닌 줄의 수와 nginx 프로세스 수(마스터 + worker)를 센다.
+check_processes() {
+    local counts bad nginx_procs
+    # shellcheck disable=SC2016
+    counts="$(proc_status | awk -v uid="$expected_uid" -v gid="$expected_gid" '
+        /^Name:/ { if ($2 == "nginx") n++ }
+        /^Uid:/ { if ($2 != uid || $3 != uid || $4 != uid) bad++ }
+        /^Gid:/ { if ($2 != gid || $3 != gid || $4 != gid) bad++ }
+        END { print bad + 0, n + 0 }')"
+    read -r bad nginx_procs <<< "$counts"
+    echo "$1: nginx processes=$nginx_procs, processes not running as $expected_uid:$expected_gid=$bad"
+    [[ "$bad" == 0 ]] || fail "$1: some processes in the web container do not run as $expected_uid:$expected_gid"
+    [[ "$nginx_procs" -ge 2 ]] || fail "$1: expected an nginx master and at least one worker, found $nginx_procs nginx processes"
+}
+check_processes "after start"
+docker exec "$web" id
+
+# scripts/deploy.sh 의 기동 확인은 pid 파일(/tmp/nginx.pid)의 프로세스가 살아 있는지 본다. 마스터(PID 1)가 쓴 것이어야 한다.
+pid_file_value="$(docker exec "$web" cat /tmp/nginx.pid)" || fail "/tmp/nginx.pid was not written"
+[[ "$pid_file_value" == 1 ]] || fail "/tmp/nginx.pid holds '$pid_file_value', expected 1 (the master)"
+# 배포 스크립트가 컨테이너를 그대로 둘 때처럼 nginx -t 뒤 reload 한다. docker exec 도 이미지의 USER 로 돈다.
+# 비root 마스터가 설정과 인증서를 다시 읽어 새 worker 를 띄우는지, 이후 단계의 요청이 그 worker 로 처리되는지 본다.
+docker exec "$web" nginx -t || fail "nginx -t failed as uid $expected_uid"
+docker exec "$web" nginx -s reload || fail "nginx -s reload failed as uid $expected_uid"
+ready=false
+for _ in $(seq 1 10); do
+    if curl -ksf -o /dev/null "$base/person/1"; then
+        ready=true
+        break
+    fi
+    sleep 1
+done
+[[ "$ready" == true ]] || fail "web container stopped serving after reload"
+check_processes "after reload"
 
 # 요청 사이 간격. general 존(10r/s, burst 20)을 쓰는 요청이 이 스크립트 전체에서 40개가 넘는다. 간격 없이 빠르게 보내면
 # 인증 존보다 general 존이 먼저 429 를 내서, 아래 레이트리밋 단언이 어느 존 때문인지 흐려지거나 프록시 단언이 깨질 수 있다.

@@ -74,7 +74,7 @@ services:
       retries: 10
 
   nginx:
-    # 웹 이미지 = nginx:stable + React SPA 정적 파일(frontend/Dockerfile). CD 가 앱 이미지와 같은 커밋 SHA 태그로 올린다.
+    # 웹 이미지 = nginx:stable + React SPA 정적 파일(frontend/Dockerfile, 비root UID/GID 10002). CD 가 앱 이미지와 같은 커밋 SHA 태그로 올린다.
     # 운영 설정(nginx/default.conf, nginx/snippets/)은 이미지에 굽지 않고 아래처럼 마운트한다(docs/deploy.md 참고).
     image: ghcr.io/potatocompletion/movierecord-web:${IMAGE_TAG:-latest}
     container_name: movierecord-nginx
@@ -91,9 +91,10 @@ services:
     # 배포 스크립트의 compose up 도 매번 앱 기동을 기다린다. 배포 뒤 앱 응답은 CD 스모크 테스트가 nginx 를 거쳐 확인한다.
     depends_on:
       - app
+    # 웹 컨테이너는 root 가 아니라 컨테이너 안에서 8080·8443 으로 듣는다(frontend/Dockerfile, nginx/default.conf 의 listen).
     ports:
-      - "80:80"
-      - "443:443"
+      - "80:8080"
+      - "443:8443"
     # 이 목록을 바꾸면 scripts/deploy.sh 의 배포 전 검증(precheck_nginx_config)의 -v 목록도 같이 바꾼다.
     # CI compose-config 잡이 scripts/ci/check-nginx-mounts.sh 로 둘이 같은지 확인한다.
     volumes:
