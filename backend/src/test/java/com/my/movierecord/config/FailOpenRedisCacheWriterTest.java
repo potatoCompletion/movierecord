@@ -1,5 +1,10 @@
 package com.my.movierecord.config;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import io.lettuce.core.RedisCommandTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -15,8 +20,12 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.cache.RedisCacheWriter;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -32,7 +41,7 @@ import static org.mockito.Mockito.verify;
 
 /**
  * Redis 오류 뒤 cooldown 동안 fail-open 캐시의 조회·저장을 건너뛰는지(요청당 타임아웃을 한 번만 기다리는지), 비동기 저장의
- * 실패도 받아 cooldown 을 시작하는지.
+ * 실패도 받아 cooldown 을 시작하는지, 목록에 없는 캐시의 비동기 저장 실패도 로그로 남기는지.
  */
 class FailOpenRedisCacheWriterTest {
 
@@ -218,18 +227,79 @@ class FailOpenRedisCacheWriterTest {
     }
 
     @Test
-    void 비동기를_쓸_수_있으면_fail_open_캐시의_저장은_store_로_보내고_기다리지_않는다() {
+    void 비동기를_쓸_수_있으면_모든_캐시의_저장을_store_로_보내고_기다리지_않는다() {
         given(delegate.supportsAsyncRetrieve()).willReturn(true);
-        CompletableFuture<Void> pending = new CompletableFuture<>();
-        given(delegate.store(FAIL_OPEN, KEY, VALUE, TTL)).willReturn(pending);
+        given(delegate.store(any(), any(), any(), any())).willReturn(new CompletableFuture<>());
 
         writer.put(FAIL_OPEN, KEY, VALUE, TTL);
         writer.put(OTHER, KEY, VALUE, TTL);
 
         verify(delegate).store(FAIL_OPEN, KEY, VALUE, TTL);
-        verify(delegate, never()).put(eq(FAIL_OPEN), any(), any(), any());
-        // 목록에 없는 캐시는 예전처럼 위임 writer 의 put 이 정한다.
-        verify(delegate).put(OTHER, KEY, VALUE, TTL);
+        verify(delegate).store(OTHER, KEY, VALUE, TTL);
+        verify(delegate, never()).put(any(), any(), any(), any());
+    }
+
+    @Test
+    void 목록에_없는_캐시의_비동기_저장이_실패하면_WARN_로그만_남기고_건너뛰지_않는다() {
+        given(delegate.supportsAsyncRetrieve()).willReturn(true);
+        CompletableFuture<Void> pending = new CompletableFuture<>();
+        given(delegate.store(OTHER, KEY, VALUE, TTL)).willReturn(pending);
+        ListAppender<ILoggingEvent> logs = captureWriterLogs();
+        try {
+            writer.put(OTHER, KEY, VALUE, TTL);
+            // 리액티브 경로처럼 감싼 예외. 로그에는 가장 안쪽 원인이 남아야 한다.
+            pending.completeExceptionally(new RedisSystemException("Error in execution",
+                    new RedisCommandTimeoutException("Command timed out after 1 second(s)")));
+
+            assertThat(logs.list).singleElement().satisfies(event -> {
+                assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                assertThat(event.getFormattedMessage())
+                        .contains(OTHER, "async store failed", "RedisCommandTimeoutException")
+                        .doesNotContain("bypassing");
+            });
+        } finally {
+            detach(logs);
+        }
+
+        // cooldown 은 fail-open 캐시에만 있다. 목록에 없는 캐시도, fail-open 캐시도 계속 Redis 를 쓴다.
+        writer.get(OTHER, KEY);
+        writer.get(FAIL_OPEN, KEY);
+        verify(delegate).get(OTHER, KEY);
+        verify(delegate).get(FAIL_OPEN, KEY);
+    }
+
+    @Test
+    void 기본_writer_의_put_은_비동기_저장_실패를_버리지만_래퍼를_거치면_로그가_남는다() {
+        // 실제 Spring Data Redis 기본 writer. 리액티브 연결을 얻지 못하면 비동기 저장(store)이 실패한다.
+        LettuceConnectionFactory connectionFactory = mock(LettuceConnectionFactory.class);
+        given(connectionFactory.getReactiveConnection())
+                .willThrow(new RedisConnectionFailureException("Unable to connect to Redis"));
+        RedisCacheWriter defaultWriter = RedisCacheWriter.nonLockingRedisCacheWriter(connectionFactory);
+        ListAppender<ILoggingEvent> logs = captureWriterLogs();
+        try {
+            // 위임 writer 만 쓰면 예외도 로그도 없이 사라진다(결과 Future 를 버리므로).
+            defaultWriter.put(OTHER, KEY, VALUE, TTL);
+            assertThat(defaultWriter.store(OTHER, KEY, VALUE, TTL)).isCompletedExceptionally();
+
+            new FailOpenRedisCacheWriter(defaultWriter, Set.of(FAIL_OPEN), COOLDOWN, now::get)
+                    .put(OTHER, KEY, VALUE, TTL);
+
+            assertThat(logs.list).singleElement().satisfies(event -> assertThat(event.getFormattedMessage())
+                    .contains(OTHER, "async store failed", "Unable to connect to Redis"));
+        } finally {
+            detach(logs);
+        }
+    }
+
+    private static ListAppender<ILoggingEvent> captureWriterLogs() {
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        ((Logger) LoggerFactory.getLogger(FailOpenRedisCacheWriter.class)).addAppender(logs);
+        return logs;
+    }
+
+    private static void detach(ListAppender<ILoggingEvent> logs) {
+        ((Logger) LoggerFactory.getLogger(FailOpenRedisCacheWriter.class)).detachAppender(logs);
     }
 
     @Test
