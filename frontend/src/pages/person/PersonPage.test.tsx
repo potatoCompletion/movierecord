@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {
   externalErrorProblem,
@@ -8,6 +8,7 @@ import {
   unavailableProblem,
 } from '../../test/fixtures';
 import { mockFetch } from '../../test/mockApi';
+import { clickAndCheckPrevented } from '../../test/clickLink';
 import { renderRoute } from '../../test/renderRoute';
 
 const PATH = `/person/${String(personFixture.id)}`;
@@ -48,6 +49,16 @@ describe('PersonPage', () => {
     expect(screen.getByRole('link', { name: '홈으로 가기' }).getAttribute('href')).toBe('/');
     expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('404 화면의 홈으로 가기는 라우터로 홈에 간다(페이지를 다시 받지 않는다)', async () => {
+    mockFetch({ status: 404, body: notFoundProblem });
+    const { router } = renderRoute(PATH);
+    const home = await screen.findByRole('link', { name: '홈으로 가기' });
+    expect(clickAndCheckPrevented(home)).toBe(true);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/');
+    });
   });
 
   it('Problem 본문 없는 404(프록시 라우팅 실수 등)는 일반 오류로 보여 준다', async () => {

@@ -5,13 +5,13 @@ import { logout } from '../../api/generated/auth/auth';
 import { logoutViaServerFallback } from '../../api/http';
 import { currentUserQueryKey, useCurrentUser } from '../../auth/session';
 import { browserNavigation } from '../../lib/navigation';
-import { Button, ButtonLink } from '../Button/Button';
+import { Button, ButtonRouterLink } from '../Button/Button';
 import styles from './SiteHeader.module.css';
 
 /**
  * 헤더의 계정 영역. 서버 헤더와 같은 항목을 둔다.
  *
- * - 비로그인: 로그인 링크(SPA 로그인 화면).
+ * - 비로그인: 로그인 링크(SPA 로그인 화면, 라우터 이동).
  * - 로그인: 닉네임, 마이페이지, 관리자 페이지(ADMIN 만), 로그아웃. 마이페이지·관리자는 서버 렌더링이라 일반 <a> 다.
  * - 확인 중: 자리만 잡아 둔다(로그인 사용자에게 "로그인" 링크가 잠깐 보이지 않게).
  * - /api/me 가 실패하면(429·5xx 등) 로그인 상태를 모르므로 아무것도 두지 않는다. 로그인한 사용자에게 "로그인" 링크를 보이면
@@ -54,7 +54,7 @@ function LoginLink() {
   if (location.pathname === '/auth/login') return null;
   const here = location.pathname + location.search;
   const href = location.pathname.startsWith('/auth/') ? '/auth/login' : `/auth/login?next=${encodeURIComponent(here)}`;
-  return <ButtonLink href={href}>로그인</ButtonLink>;
+  return <ButtonRouterLink to={href}>로그인</ButtonRouterLink>;
 }
 
 export const LOGOUT_MESSAGES = {

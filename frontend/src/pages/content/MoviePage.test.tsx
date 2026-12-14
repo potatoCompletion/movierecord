@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest';
 import { bookingLinksFixture, movieFixture, notFoundProblem, unavailableProblem } from '../../test/fixtures';
 import { jsonResponse, mockAuthApi, problemResponse, userFixture, type Route } from '../../test/mockApi';
+import { clickAndCheckPrevented } from '../../test/clickLink';
 import { renderRoute } from '../../test/renderRoute';
 
 const ID = movieFixture.movie.id;
@@ -288,6 +289,18 @@ describe('MoviePage', () => {
     expect(document.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex');
     expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull();
     expect(api.keys()).not.toContain(BOOKING);
+  });
+
+  it('404 화면의 검색하러 가기는 라우터로 검색 화면에 간다(페이지를 다시 받지 않는다)', async () => {
+    mockAuthApi({
+      routes: { [DETAIL]: () => problemResponse(404, 'CONTENT_NOT_FOUND', { detail: notFoundProblem.detail }) },
+    });
+    const { router } = renderRoute(PATH);
+    const search = await screen.findByRole('link', { name: '검색하러 가기' });
+    expect(clickAndCheckPrevented(search)).toBe(true);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/search');
+    });
   });
 
   it('503: Retry-After 를 안내하고 자동으로 다시 보내지 않는다', async () => {

@@ -1,4 +1,5 @@
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes } from 'react';
+import { Link, type LinkProps } from 'react-router';
 import styles from './Button.module.css';
 
 type Variant = 'primary' | 'secondary';
@@ -30,11 +31,24 @@ interface ButtonLinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
   href: string;
 }
 
-/** 버튼 모양의 링크. 아직 SPA 로 옮기지 않은 화면으로 가는 경우가 있어 일반 <a> 로 둔다. */
+/** 버튼 모양의 링크. 아직 SPA 로 옮기지 않은 화면(서버 렌더링)으로 갈 때 쓴다. 일반 <a> 라 전체 페이지로 이동한다. */
 export function ButtonLink({ variant = 'secondary', children, ...rest }: ButtonLinkProps) {
   return (
     <a {...rest} className={styles.button} data-variant={variant}>
       {children}
     </a>
+  );
+}
+
+interface ButtonRouterLinkProps extends LinkProps {
+  variant?: Variant;
+}
+
+/** 버튼 모양의 라우터 링크. SPA 라우트(router.tsx)로 갈 때 쓴다. 페이지를 다시 받지 않는다. */
+export function ButtonRouterLink({ variant = 'secondary', children, ...rest }: ButtonRouterLinkProps) {
+  return (
+    <Link {...rest} className={styles.button} data-variant={variant}>
+      {children}
+    </Link>
   );
 }

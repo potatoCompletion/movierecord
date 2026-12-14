@@ -13,6 +13,7 @@ import {
   problemResponse,
   userFixture,
 } from '../../test/mockApi';
+import { clickAndCheckPrevented } from '../../test/clickLink';
 import { renderRoute } from '../../test/renderRoute';
 import { LOGOUT_MESSAGES } from './HeaderAccount';
 import { SiteHeader } from './SiteHeader';
@@ -46,7 +47,7 @@ function searchParts() {
 }
 
 describe('SiteHeader 공통 구성', () => {
-  it('로고는 서버 헤더와 같은 이미지이고 홈(/)으로 전체 페이지 이동하는 링크다', () => {
+  it('로고는 서버 헤더와 같은 이미지이고 홈(/)으로 가는 링크다', () => {
     mockAuthApi();
     const { header } = renderHeader();
     const home = within(header).getByRole('link', { name: 'Murabel' });
@@ -67,6 +68,44 @@ describe('SiteHeader 공통 구성', () => {
       ['감상평', '/records'],
       ['마이페이지', '/my-page'],
     ]);
+  });
+
+  it.each(['Murabel', '홈'])('%s 링크는 라우터로 홈에 간다(기본 동작을 막아 페이지를 다시 받지 않는다)', async (name) => {
+    mockAuthApi();
+    const { header, router } = renderHeader('/person/1');
+    const link = within(header).getByRole('link', { name });
+    expect(link.getAttribute('href')).toBe('/');
+    expect(clickAndCheckPrevented(link)).toBe(true);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/');
+    });
+  });
+
+  it.each([
+    ['감상평', '/records'],
+    ['마이페이지', '/my-page'],
+  ])('아직 서버 렌더링인 %s(%s) 메뉴는 일반 링크로 둔다(라우터가 가로채지 않는다)', (name, href) => {
+    mockAuthApi();
+    const { header, router } = renderHeader('/person/1');
+    const nav = within(header).getByRole('navigation', { name: '사이트 탐색' });
+    const link = within(nav).getByRole('link', { name });
+    expect(link.getAttribute('href')).toBe(href);
+    expect(clickAndCheckPrevented(link)).toBe(false);
+    expect(router.state.location.pathname).toBe('/person/1');
+  });
+
+  it('실제 라우트에서 로고를 누르면 헤더를 다시 그리지 않고 홈 화면으로 바뀐다', async () => {
+    mockAuthApi();
+    const { router } = renderRoute('/no-such-page');
+    expect(screen.getByRole('heading', { name: '페이지를 찾을 수 없어요' })).toBeTruthy();
+    const header = screen.getByRole('banner');
+    expect(clickAndCheckPrevented(within(header).getByRole('link', { name: 'Murabel' }))).toBe(true);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/');
+    });
+    // 같은 헤더 DOM 이 남아 있다(전체 새로고침이면 문서가 새로 만들어진다).
+    expect(screen.getByRole('banner')).toBe(header);
+    expect(screen.queryByRole('heading', { name: '페이지를 찾을 수 없어요' })).toBeNull();
   });
 
   it('검색 폼은 스크립트 없이도 검색 화면(GET /search?q=)으로 제출되는 형태다', () => {
@@ -127,6 +166,29 @@ describe('SiteHeader 로그인 상태', () => {
     expect(within(header).queryByRole('button', { name: '로그아웃' })).toBeNull();
     // GET /api/me 401 → 재발급 1회(401) → 비로그인 확정. 더 부르지 않는다.
     expect(api.keys()).toEqual(['GET /api/me', 'GET /api/auth/csrf', 'POST /api/auth/refresh']);
+  });
+
+  it('로그인 링크는 next 를 유지한 채 라우터로 SPA 로그인 화면에 간다', async () => {
+    mockAuthApi();
+    const { header, router } = renderHeader('/movie/1?from=home');
+    const login = await within(header).findByRole('link', { name: '로그인' });
+    expect(clickAndCheckPrevented(login)).toBe(true);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/auth/login');
+    });
+    expect(new URLSearchParams(router.state.location.search).get('next')).toBe('/movie/1?from=home');
+  });
+
+  it('회원가입 화면의 로그인 링크는 next 없이 로그인 화면으로 간다', async () => {
+    mockAuthApi();
+    const { header, router } = renderHeader('/auth/signup');
+    const login = await within(header).findByRole('link', { name: '로그인' });
+    expect(login.getAttribute('href')).toBe('/auth/login');
+    expect(clickAndCheckPrevented(login)).toBe(true);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/auth/login');
+    });
+    expect(router.state.location.search).toBe('');
   });
 
   it('로그인 화면에서는 로그인 링크를 두지 않는다', async () => {
