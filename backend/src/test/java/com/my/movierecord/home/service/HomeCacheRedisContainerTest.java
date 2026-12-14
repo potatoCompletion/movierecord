@@ -4,7 +4,6 @@ import com.my.movierecord.config.CacheConfig;
 import com.my.movierecord.kobis.client.KobisClient;
 import com.my.movierecord.kobis.dto.BoxOfficeItemDto;
 import com.my.movierecord.kobis.service.KobisService;
-import com.my.movierecord.movie.service.ContentService;
 import com.my.movierecord.omdb.client.OmdbClient;
 import com.my.movierecord.spotlight.dto.SpotlightDto;
 import com.my.movierecord.spotlight.repository.SpotlightHistoryRepository;
@@ -115,9 +114,6 @@ class HomeCacheRedisContainerTest {
     OmdbClient omdbClient;
 
     @MockitoBean
-    ContentService contentService;
-
-    @MockitoBean
     SpotlightHistoryRepository spotlightHistoryRepository;
 
     @MockitoBean
@@ -153,7 +149,7 @@ class HomeCacheRedisContainerTest {
 
         assertThat(result).hasSize(2).allMatch(BoxOfficeItemDto.class::isInstance);
         assertThat(result).isEqualTo(BOX_OFFICE);
-        verifyNoInteractions(kobisClient, tmdbClient, contentService);
+        verifyNoInteractions(kobisClient, tmdbClient);
     }
 
     @Test

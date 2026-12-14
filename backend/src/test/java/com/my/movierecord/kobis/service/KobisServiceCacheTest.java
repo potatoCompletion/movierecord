@@ -2,7 +2,6 @@ package com.my.movierecord.kobis.service;
 
 import com.my.movierecord.kobis.client.KobisClient;
 import com.my.movierecord.kobis.dto.BoxOfficeItemDto;
-import com.my.movierecord.movie.service.ContentService;
 import com.my.movierecord.tmdb.client.TmdbClient;
 import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
 import java.time.LocalDate;
@@ -52,9 +51,9 @@ class KobisServiceCacheTest {
         }
 
         @Bean
-        KobisService kobisService(KobisClient kobisClient, TmdbClient tmdbClient, ContentService contentService,
-                                  ObjectMapper objectMapper, TmdbImageUrlProvider images) {
-            return new KobisService(kobisClient, tmdbClient, contentService, objectMapper, images);
+        KobisService kobisService(KobisClient kobisClient, TmdbClient tmdbClient, ObjectMapper objectMapper,
+                                  TmdbImageUrlProvider images) {
+            return new KobisService(kobisClient, tmdbClient, objectMapper, images);
         }
     }
 
@@ -63,9 +62,6 @@ class KobisServiceCacheTest {
 
     @MockitoBean
     TmdbClient tmdbClient;
-
-    @MockitoBean
-    ContentService contentService;
 
     @MockitoBean
     TmdbImageUrlProvider images;

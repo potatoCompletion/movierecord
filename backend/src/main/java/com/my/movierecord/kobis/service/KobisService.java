@@ -5,8 +5,6 @@ import org.springframework.cache.annotation.Cacheable;
 import tools.jackson.databind.ObjectMapper;
 import com.my.movierecord.common.cache.SingleFlight;
 import com.my.movierecord.kobis.client.KobisClient;
-import com.my.movierecord.movie.domain.Content;
-import com.my.movierecord.movie.service.ContentService;
 import com.my.movierecord.kobis.dto.BoxOfficeItemDto;
 import com.my.movierecord.kobis.dto.KobisBoxOfficeResponse;
 import com.my.movierecord.tmdb.client.TmdbClient;
@@ -28,7 +26,6 @@ public class KobisService {
 
     private final KobisClient kobisClient;
     private final TmdbClient tmdbClient;
-    private final ContentService contentService;
     private final ObjectMapper objectMapper;
     private final TmdbImageUrlProvider images;
 
@@ -42,6 +39,10 @@ public class KobisService {
      * KOBIS 가 곧 복구돼도 그날 내내 박스오피스가 빈다(nowPlaying 과 같은 기준). 성공 결과의 TTL(하루)은 그대로다.
      * 서버 렌더링 홈과 홈 API 가 동시에 미스를 내도 KOBIS·TMDB 조회는 {@link SingleFlight}로 한 번만 한다
      * ({@code @Cacheable(sync = true)}는 {@code unless}와 함께 쓸 수 없다).
+     *
+     * <p>DB 는 쓰지 않는다. 항목의 포스터·링크(tmdbId·mediaType)는 TMDB 검색 결과에서 바로 만든다. 예전에는 캐시 미스 때 공개 GET
+     * 요청(홈) 처리 중에 콘텐츠 행을 만들었지만, 이 응답에는 행의 값 중 TMDB 검색 결과와 다른 것이 없다. 행은 기록을 저장할 때
+     * ({@code WatchRecordService}) 만든다.
      */
     @Cacheable(value = "dailyBoxOffice", key = "#targetDt.toString()", unless = "#result.isEmpty()")
     public List<BoxOfficeItemDto> getDailyBoxOffice(LocalDate targetDt) {
@@ -68,8 +69,7 @@ public class KobisService {
                     .filter(item -> StringUtils.isNotBlank(item.openDt()))
                     .map(item -> {
                         String year = item.openDt().split("-")[0];
-                        Content content = findContent(item.movieNm(), year);
-                        return BoxOfficeItemDto.of(item, content, images);
+                        return BoxOfficeItemDto.of(item, findMovie(item.movieNm(), year), images);
                     })
                     .toList();
         } catch (Exception e) {
@@ -78,7 +78,8 @@ public class KobisService {
         }
     }
 
-    private Content findContent(String movieNm, String year) {
+    /** KOBIS 영화명·개봉 연도로 TMDB 영화를 찾는다. 제목이 가장 비슷한 결과를 고르고, 없거나 검색이 실패하면 null. */
+    private TmdbSearchItem findMovie(String movieNm, String year) {
         try {
             List<TmdbSearchItem> results = tmdbClient.searchMovie(movieNm, year);
             if (results.isEmpty() || results.getFirst().id() == null) {
@@ -86,7 +87,7 @@ public class KobisService {
             }
 
             List<TmdbSearchItem> validResults = results.stream()
-                    .filter(r -> r.title() != null)
+                    .filter(r -> r.title() != null && r.id() != null)
                     .toList();
             if (validResults.isEmpty()) {
                 return null;
@@ -108,8 +109,7 @@ public class KobisService {
                 }
             }
 
-            TmdbSearchItem foundItem = validResults.get(bestScoreIndex);
-            return contentService.findOrCreate(foundItem.id(), "movie", foundItem.posterPath());
+            return validResults.get(bestScoreIndex);
         } catch (Exception e) {
             log.warn("TMDB search failed for '{}': {}", movieNm, e.getMessage());
             return null;
