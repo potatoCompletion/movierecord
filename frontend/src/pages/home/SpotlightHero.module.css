@@ -1,0 +1,293 @@
+@layer components {
+  /* 포스터 톤으로 물드는 무대. 백드롭은 흐리게 깔고 잉크로 덮는다(DetailHero 와 같은 빛 처리). */
+  .hero {
+    position: relative;
+  }
+
+  .stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    padding: var(--space-12) var(--gutter) var(--space-10);
+    background:
+      linear-gradient(to bottom, transparent 55%, var(--color-bg)),
+      radial-gradient(120% 90% at 0% 100%, var(--color-bg-sunken) 0%, transparent 60%),
+      linear-gradient(to bottom, var(--ambient-1), var(--color-bg));
+  }
+
+  .backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 25%;
+    opacity: 0;
+    filter: saturate(0.85);
+    mask-image: linear-gradient(to bottom, black 35%, transparent);
+    transition: opacity var(--dur-scene) var(--ease-out);
+  }
+
+  .backdrop[data-active='true'] {
+    opacity: 0.32;
+  }
+
+  .inner {
+    display: grid;
+    grid-template-columns: clamp(140px, 24vw, 280px) minmax(0, 1fr);
+    align-items: end;
+    gap: clamp(var(--space-6), 4vw, var(--space-12));
+    max-width: var(--content-max);
+    margin-inline: auto;
+  }
+
+  /* 슬라이드 포스터를 겹쳐 두고 빛이 바뀌듯 교차한다(움직이지 않는다). */
+  .posterStack {
+    display: grid;
+    aspect-ratio: 2 / 3;
+  }
+
+  .poster {
+    grid-area: 1 / 1;
+    overflow: hidden;
+    border-radius: var(--radius-print);
+    background: var(--color-surface-raised);
+    box-shadow: var(--elev-2), var(--glow-ambient);
+    opacity: 0;
+    transition: opacity var(--dur-scene) var(--ease-out);
+  }
+
+  .poster[data-active='true'] {
+    opacity: 1;
+  }
+
+  .poster img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .posterFallback {
+    display: grid;
+    place-items: end start;
+    height: 100%;
+    padding: var(--space-4);
+    background: linear-gradient(to top, var(--ink-4), var(--ink-3));
+    font-family: var(--font-serif);
+    font-size: var(--text-h3);
+    font-weight: 600;
+    color: var(--color-text-secondary);
+  }
+
+  .posterSkeleton {
+    height: 100%;
+  }
+
+  .copy {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+    padding-bottom: var(--space-12);
+  }
+
+  /* 불러오는 동안 실제 글(제목·원제·줄거리 세 줄·평점·버튼)과 비슷한 높이를 잡아 둔다. */
+  .copySkeleton {
+    align-content: end;
+    min-height: 20rem;
+  }
+
+  /* 영문 대문자 eyebrow 대신 한국어 작은 제목(design-direction 1-2). */
+  .kicker {
+    font-size: var(--text-caption);
+    font-weight: 600;
+    line-height: var(--leading-caption);
+    color: var(--color-text-secondary);
+  }
+
+  /* 슬라이드를 한 칸에 겹친다. 칸 높이는 가장 긴 슬라이드 기준이라 넘겨도 높이가 바뀌지 않는다(CLS 없음). */
+  .slides {
+    display: grid;
+  }
+
+  .slide {
+    grid-area: 1 / 1;
+    display: grid;
+    align-content: end;
+    gap: var(--space-4);
+    visibility: hidden;
+  }
+
+  .slide[data-active='true'] {
+    visibility: visible;
+    animation: slide-in var(--dur-slow) var(--ease-out);
+  }
+
+  /* 작품명이 이 자리의 주인공이다. 줄거리보다 훨씬 크게, 명조로. */
+  .title {
+    font-family: var(--font-serif);
+    font-size: var(--text-display);
+    font-weight: 600;
+    line-height: var(--leading-display);
+  }
+
+  .original {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--color-text-tertiary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .overview {
+    display: -webkit-box;
+    max-width: var(--measure-sans);
+    overflow: hidden;
+    color: var(--color-text-secondary);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+
+  /* 남의 평점이라 금색을 쓰지 않는다(design-direction 2-1). */
+  .ratings {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6);
+  }
+
+  .ratings dt {
+    font-size: var(--text-micro);
+    font-weight: 600;
+    line-height: var(--leading-micro);
+    color: var(--color-text-tertiary);
+  }
+
+  .ratings dd {
+    margin: 0;
+    font-size: var(--text-h3);
+    font-weight: 600;
+    line-height: var(--leading-h3);
+    color: var(--color-rating-external);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cta {
+    justify-self: start;
+    text-decoration: none;
+  }
+
+  .controls {
+    position: absolute;
+    right: var(--gutter);
+    bottom: var(--space-6);
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .dots {
+    display: flex;
+    gap: var(--space-1);
+  }
+
+  /* 점은 작게 보이되 누를 수 있는 영역은 24px 이상(WCAG 2.5.8). */
+  .dot {
+    display: grid;
+    place-items: center;
+    width: var(--space-6);
+    height: var(--space-6);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .dot::before {
+    content: '';
+    width: var(--space-2);
+    height: var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--color-line-strong);
+    transition:
+      width var(--dur-base) var(--ease-out),
+      background var(--dur-fast) var(--ease-out);
+  }
+
+  .dot:hover::before {
+    background: var(--color-text-tertiary);
+  }
+
+  /* 지금 보고 있는 위치는 금색(내 위치 = 내 흔적). */
+  .dot[aria-current='true']::before {
+    width: var(--space-5);
+    background: var(--color-accent);
+  }
+
+  .playToggle {
+    display: grid;
+    place-items: center;
+    width: var(--space-8);
+    height: var(--space-8);
+    padding: 0;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--color-scrim);
+    color: var(--color-text);
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease-out);
+  }
+
+  .playToggle:hover {
+    background: var(--color-surface-overlay);
+  }
+
+  .playToggle:active {
+    transform: scale(0.94);
+  }
+
+  @keyframes slide-in {
+    from {
+      opacity: 0;
+      transform: translateY(var(--motion-distance));
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  /* 좁은 화면: 포스터를 작게 위로, 글은 아래로. 버튼은 무대 아래쪽 오른편에 둔다. */
+  @media (max-width: 599px) {
+    .stage {
+      padding-top: var(--space-8);
+    }
+
+    .inner {
+      grid-template-columns: 1fr;
+      align-items: start;
+    }
+
+    .posterStack {
+      width: 132px;
+    }
+
+    .copy {
+      padding-bottom: var(--space-12);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .slide[data-active='true'] {
+      animation: none;
+    }
+
+    .backdrop,
+    .poster {
+      transition-duration: var(--dur-instant);
+    }
+  }
+}
