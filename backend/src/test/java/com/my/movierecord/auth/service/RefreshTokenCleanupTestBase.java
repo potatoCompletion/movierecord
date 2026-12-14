@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -44,6 +45,9 @@ abstract class RefreshTokenCleanupTestBase {
     UserRepository userRepository;
     @Autowired
     TokenService tokenService;
+    /** 서비스 Clock(Asia/Seoul). TokenService 가 만료 판정에 쓰는 것과 같은 기준으로 테스트 행의 시각을 만든다. */
+    @Autowired
+    Clock clock;
 
     private final List<Long> userIds = new ArrayList<>(List.of(TOKEN_ONLY_USER_ID));
 
@@ -57,7 +61,7 @@ abstract class RefreshTokenCleanupTestBase {
     @Test
     @DisplayName("만료 뒤 보관 기간이 넘은 행만 지우고, 경계 시각에 만료된 행과 보관 중인 행·미만료 행은 남긴다")
     void purgeExpired_deletesOnlyRowsPastRetention() {
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
         LocalDateTime cutoff = now.minus(RETENTION);
 
         Long pastRetention = save(cutoff.minusSeconds(1), null);
@@ -81,7 +85,7 @@ abstract class RefreshTokenCleanupTestBase {
     @Test
     @DisplayName("묶음 크기보다 대상이 많으면 여러 번 나눠 모두 지운다")
     void purgeExpired_deletesInBatches() {
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
         LocalDateTime cutoff = now.minus(RETENTION);
         List<Long> targets = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
@@ -106,7 +110,7 @@ abstract class RefreshTokenCleanupTestBase {
         TokenPair initial = tokenService.issueTokenPair(user);
         TokenPair rotated = tokenService.refresh(initial.refreshToken());
 
-        cleanupService.purgeExpired(LocalDateTime.now());
+        cleanupService.purgeExpired(LocalDateTime.now(clock));
 
         assertThat(repository.findByTokenHash(sha256(initial.refreshToken())))
                 .hasValueSatisfying(t -> assertThat(t.isRevoked()).isTrue());
@@ -124,7 +128,7 @@ abstract class RefreshTokenCleanupTestBase {
     @DisplayName("지워진 토큰이 다시 오면 모르는 토큰으로 거부된다(401 REFRESH_INVALID 와 같은 예외)")
     void deletedToken_isRejectedAsUnknown() {
         String raw = "cleanup-" + UUID.randomUUID();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         save(sha256(raw), now.minus(RETENTION).minusDays(1), null);
 
         cleanupService.purgeExpired(now);

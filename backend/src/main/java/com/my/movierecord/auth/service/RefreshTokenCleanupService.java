@@ -28,7 +28,7 @@ public class RefreshTokenCleanupService {
     /**
      * {@code now - retention} 보다 이르게 만료된 행을 모두 지우고 지운 행 수를 돌려준다. 경계 시각에 만료된 행은 남긴다.
      *
-     * @param now 기준 시각. 토큰의 {@code expires_at} 과 같은 시간대(JVM 기본 시간대, {@code LocalDateTime.now()})여야 한다.
+     * @param now 기준 시각. 토큰의 {@code expires_at} 과 같은 기준(서비스 {@code Clock}, Asia/Seoul 로컬 시각)이어야 한다.
      */
     public int purgeExpired(LocalDateTime now) {
         LocalDateTime cutoff = now.minus(properties.retention());

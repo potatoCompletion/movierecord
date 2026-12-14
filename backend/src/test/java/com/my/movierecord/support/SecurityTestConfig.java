@@ -2,9 +2,13 @@ package com.my.movierecord.support;
 
 import com.my.movierecord.auth.security.CookieUtil;
 import com.my.movierecord.auth.security.JwtProvider;
+import com.my.movierecord.config.TimeConfig;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+
+import java.time.Clock;
+import java.time.ZoneId;
 
 /**
  * {@code @WebMvcTest} 슬라이스가 {@code @Import(SecurityConfig.class)} 할 때 필요한
@@ -22,7 +26,7 @@ public class SecurityTestConfig {
     JwtProvider jwtProvider(@Value("${app.jwt.secret}") String secret,
                             @Value("${app.jwt.access-token-ttl-seconds:900}") long accessTtl,
                             @Value("${app.jwt.refresh-token-ttl-seconds:1209600}") long refreshTtl) {
-        return new JwtProvider(secret, accessTtl, refreshTtl);
+        return new JwtProvider(secret, accessTtl, refreshTtl, Clock.system(ZoneId.of(TimeConfig.ZONE)));
     }
 
     @Bean

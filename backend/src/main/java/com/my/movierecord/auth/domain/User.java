@@ -82,7 +82,8 @@ public class User {
         this.nickname = nickname;
     }
 
-    public void updateLastLoginAt() {
-        this.lastLoginAt = LocalDateTime.now();
+    /** 로그인 성공 시각을 남긴다. 시각은 호출하는 서비스가 서비스 {@code Clock}(Asia/Seoul)으로 만들어 넘긴다. */
+    public void recordLogin(LocalDateTime loggedInAt) {
+        this.lastLoginAt = loggedInAt;
     }
 }

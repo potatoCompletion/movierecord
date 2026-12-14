@@ -16,6 +16,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -33,6 +35,7 @@ public class UserService implements UserDetailsService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final Clock clock;
 
     @Override
     @Transactional(readOnly = true)
@@ -182,6 +185,6 @@ public class UserService implements UserDetailsService {
 
     @Transactional
     public void recordLogin(String username) {
-        userRepository.findByUsername(username).ifPresent(User::updateLastLoginAt);
+        userRepository.findByUsername(username).ifPresent(user -> user.recordLogin(LocalDateTime.now(clock)));
     }
 }

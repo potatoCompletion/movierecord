@@ -1,11 +1,13 @@
 package com.my.movierecord.auth.scheduler;
 
 import com.my.movierecord.auth.service.RefreshTokenCleanupService;
+import com.my.movierecord.config.TimeConfig;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 
 /**
@@ -19,15 +21,14 @@ import java.time.LocalDateTime;
 @Slf4j
 public class RefreshTokenCleanupScheduler {
 
-    static final String ZONE = "Asia/Seoul";
-
     private final RefreshTokenCleanupService cleanupService;
+    private final Clock clock;
 
-    @Scheduled(cron = "${app.auth.refresh-token-cleanup.cron:0 0 4 * * *}", zone = ZONE)
+    @Scheduled(cron = "${app.auth.refresh-token-cleanup.cron:0 0 4 * * *}", zone = TimeConfig.ZONE)
     public void purgeExpiredTokens() {
         try {
-            // expires_at 은 TokenService 가 LocalDateTime.now()(JVM 기본 시간대)로 쓰므로 같은 방식으로 기준 시각을 잡는다.
-            int deleted = cleanupService.purgeExpired(LocalDateTime.now());
+            // expires_at 은 TokenService 가 서비스 Clock(Asia/Seoul)으로 쓰므로 같은 Clock 으로 기준 시각을 잡는다.
+            int deleted = cleanupService.purgeExpired(LocalDateTime.now(clock));
             log.info("[RefreshTokenCleanup] 만료된 리프레시 토큰 {}행 삭제", deleted);
         } catch (Exception e) {
             log.error("[RefreshTokenCleanup] 만료된 리프레시 토큰 삭제 실패: {}", e.getMessage(), e);
