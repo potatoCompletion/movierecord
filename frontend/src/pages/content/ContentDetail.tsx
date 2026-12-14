@@ -15,6 +15,22 @@ import { loginHrefReturningTo, recordFormHref } from '../../lib/contentLinks';
 import { formatCount, formatDotDate, formatRating } from '../../lib/format';
 import styles from './ContentPage.module.css';
 
+/**
+ * 상세 본문과 따로 불러오는 OMDb 평점(IMDb, 로튼 토마토, 메타크리틱). 불러오는 중이면 `'loading'`, 받았으면 목록이다.
+ * 요청이 실패해도 빈 목록으로 본다(부가 정보라 안내 없이 자리만 접는다).
+ */
+export type LazyRatings = 'loading' | readonly ExternalRating[];
+
+/** 외부 평점 쿼리 상태를 {@link LazyRatings}로 바꾼다. */
+export function toLazyRatings(query: {
+  isPending: boolean;
+  isError: boolean;
+  data?: readonly ExternalRating[];
+}): LazyRatings {
+  if (query.isPending) return 'loading';
+  return query.isError ? [] : (query.data ?? []);
+}
+
 /** 영화·TV 상세 화면이 그리는 값. 두 API 응답(movie, tv)을 이 모양으로 맞춘다. */
 export interface ContentDetailModel {
   mediaType: ContentMediaType;
@@ -27,6 +43,7 @@ export interface ContentDetailModel {
   posterUrl: string | null | undefined;
   backdropUrl: string | null | undefined;
   meta: readonly DetailHeroMeta[];
+  /** 상세 본문의 TMDB 평점. OMDb 평점은 {@link ContentDetailProps.lazyRatings}로 따로 받는다. */
   ratings: readonly ExternalRating[];
   murabel: MurabelSummary;
   records: readonly ContentRecordItem[];
@@ -34,11 +51,13 @@ export interface ContentDetailModel {
 
 interface ContentDetailProps {
   content: ContentDetailModel;
+  /** 따로 불러오는 OMDb 평점. TMDB 평점 뒤에 붙인다. */
+  lazyRatings: LazyRatings;
   /** 히어로 행동 줄의 마지막 자리(영화의 예매하기). */
   extraAction?: ReactNode;
 }
 
-export function ContentDetail({ content, extraAction }: ContentDetailProps) {
+export function ContentDetail({ content, lazyRatings, extraAction }: ContentDetailProps) {
   const subtitle = content.originalTitle && content.originalTitle !== content.title ? content.originalTitle : null;
 
   return (
@@ -56,7 +75,7 @@ export function ContentDetail({ content, extraAction }: ContentDetailProps) {
         meta={content.meta}
         footer={
           <>
-            <Ratings murabel={content.murabel} ratings={content.ratings} />
+            <Ratings murabel={content.murabel} ratings={content.ratings} lazyRatings={lazyRatings} />
             <div className={styles.actions}>
               <RecordLink content={content} variant="primary" />
               {extraAction}
@@ -83,11 +102,26 @@ const SOURCE_LABELS: Readonly<Record<string, string>> = {
   Metacritic: '메타크리틱',
 };
 
-/** 무라벨 평점만 금색 별, 외부 평점은 중립색 배지 한 줄(design-direction 4-1). */
-function Ratings({ murabel, ratings }: { murabel: MurabelSummary; ratings: readonly ExternalRating[] }) {
+/** 불러오는 중에 잡아 두는 OMDb 배지 자리. 보통 오는 세 배지(IMDb, 로튼 토마토, 메타크리틱)의 대략적인 너비다. */
+const PLACEHOLDER_WIDTHS = ['6.5rem', '7.5rem', '8rem'] as const;
+
+interface RatingsProps {
+  murabel: MurabelSummary;
+  ratings: readonly ExternalRating[];
+  lazyRatings: LazyRatings;
+}
+
+/**
+ * 무라벨 평점만 금색 별, 외부 평점은 중립색 배지 한 줄(design-direction 4-1).
+ * TMDB 평점(본문)을 먼저 그리고, OMDb 평점은 오는 동안 같은 줄에 배지 모양 자리를 잡아 둔다(줄 높이가 바뀌지 않게).
+ * 빈 목록이나 실패면 자리만 접는다.
+ */
+function Ratings({ murabel, ratings, lazyRatings }: RatingsProps) {
   const average = murabel.averageRating;
   const hasAverage = average !== null && average !== undefined;
   const count = `${formatCount(murabel.recordCount)}명`;
+  const loading = lazyRatings === 'loading';
+  const external = loading ? ratings : [...ratings, ...lazyRatings];
 
   return (
     <div className={styles.ratings}>
@@ -111,9 +145,9 @@ function Ratings({ murabel, ratings }: { murabel: MurabelSummary; ratings: reado
           <span className={styles.scoreCount}>({count})</span>
         </span>
       </p>
-      {ratings.length > 0 && (
-        <ul className={styles.external} aria-label="외부 평점">
-          {ratings.map((rating) => (
+      {(external.length > 0 || loading) && (
+        <ul className={styles.external} aria-label="외부 평점" aria-busy={loading || undefined}>
+          {external.map((rating) => (
             <li key={rating.source} className={styles.badge}>
               <span className={styles.badgeSource}>{SOURCE_LABELS[rating.source] ?? rating.source}</span>
               <span className={styles.badgeValue}>
@@ -125,6 +159,14 @@ function Ratings({ murabel, ratings }: { murabel: MurabelSummary; ratings: reado
               )}
             </li>
           ))}
+          {loading && (
+            <li className={styles.badgePlaceholder}>
+              <span className="visually-hidden">외부 평점을 불러오는 중이에요</span>
+              {PLACEHOLDER_WIDTHS.map((width) => (
+                <Skeleton key={width} className={styles.badgeSkeleton} style={{ width }} />
+              ))}
+            </li>
+          )}
         </ul>
       )}
     </div>

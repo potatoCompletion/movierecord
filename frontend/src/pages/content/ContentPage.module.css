@@ -88,6 +88,19 @@
     color: var(--color-text-tertiary);
   }
 
+  /* OMDb 배지가 오기 전 자리. 배지와 같은 높이(글줄 + 위아래 여백 + 테두리)의 알약 모양이라 도착해도 줄 높이가 바뀌지 않는다. */
+  .badgePlaceholder {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    font-size: var(--text-caption);
+  }
+
+  .badgeSkeleton {
+    height: calc(1em * var(--leading-caption) + 2 * var(--space-1) + 2px);
+    border-radius: var(--radius-pill);
+  }
+
   .actions {
     display: flex;
     flex-wrap: wrap;

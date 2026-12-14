@@ -1,6 +1,7 @@
 import type {
   BadGatewayResponse,
   BookingLink,
+  ExternalRating,
   HomeBoxOffice,
   HomeNowPlayingMovie,
   HomeRecentRecord,
@@ -89,11 +90,7 @@ export const movieFixture: MovieDetailResponse = {
     runtime: 118,
     genres: ['드라마', '가족'],
   },
-  ratings: [
-    { source: 'TMDB', value: '7.8', maxScore: '/10', voteCount: 1234 },
-    { source: 'IMDb', value: '7.5/10', maxScore: null, voteCount: null },
-    { source: 'Rotten Tomatoes', value: '91%', maxScore: null, voteCount: null },
-  ],
+  ratings: [{ source: 'TMDB', value: '7.8', maxScore: '/10', voteCount: 1234 }],
   murabel: { averageRating: 4.25, recordCount: 2 },
   records: [
     { id: 9_400_001, nickname: '영사기사', watchedDate: '2025-12-01', rating: 4.5, oneLiner: '필름 냄새가 나는 영화' },
@@ -119,6 +116,14 @@ export const tvFixture: TvDetailResponse = {
   murabel: { averageRating: null, recordCount: 0 },
   records: [],
 };
+
+/** 상세 본문과 따로 받는 OMDb 평점(GET /api/movies/{id}/ratings). */
+export const movieRatingsFixture: ExternalRating[] = [
+  { source: 'IMDb', value: '7.5/10', maxScore: null, voteCount: null },
+  { source: 'Rotten Tomatoes', value: '91%', maxScore: null, voteCount: null },
+];
+
+export const tvRatingsFixture: ExternalRating[] = [{ source: 'IMDb', value: '8.4/10', maxScore: null, voteCount: null }];
 
 export const bookingLinksFixture: BookingLink[] = [
   { cinema: 'CGV', url: 'https://cgv.co.kr/cnm/movieBook/movie', kind: 'MAIN' },
