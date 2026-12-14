@@ -18,7 +18,7 @@ Spring Cache 추상화 위에 Redis를 백엔드로 사용합니다. `@Cacheable
 | `upcomingMovies` | TMDB 개봉 예정 | 고정 키 | 1일 (빈 목록은 캐시하지 않음, 동시 미스는 한 번만 계산) |
 | `lotteBookableMovies`, `megaboxBookableMovies` | 영화관 체인별 예매 가능 영화 목록 | 고정 키 | 6시간 (빈 목록은 캐시하지 않음) |
 | `personDetail.v1` | 인물 상세 API 응답(`GET /api/people/{id}`) | 인물 ID | 6시간(`app.cache.person-detail.ttl`, 성공 응답만) |
-| `movieDetail.v1` | TMDB 영화 상세(`GET /api/movies/{id}`와 예매 링크 API 가 같이 읽음) | 영화 ID | 1시간(`MovieDetailService.TTL`, 성공 응답만. TMDB 평점 포함, OMDb 평점은 캐시하지 않음) |
+| `movieDetail.v1` | TMDB 영화 상세(`GET /api/movies/{id}`, 외부 평점 API, 예매 링크 API 가 같이 읽음) | 영화 ID | 1시간(`MovieDetailService.TTL`, 성공 응답만. TMDB 평점 포함, OMDb 평점은 캐시하지 않음) |
 | 기본 | 개별 TTL을 지정하지 않은 캐시 | 메서드별 | 1시간 |
 
 빈 목록은 대개 외부 호출 실패 fallback의 결과라서 캐시하지 않습니다(`unless = "#result.isEmpty()"`). `nowPlaying`의 빈 목록을 하루 동안 캐시하면 홈 캐러셀이 비고 영화 상세의 예매 버튼 판단도 하루 내내 틀어집니다. 영화관 목록은 빈 목록을 캐시하지 않는 대신, 장애 중 매 요청마다 외부 호출이 반복되지 않도록 체인별 서킷브레이커가 몇 번의 실패 뒤 10분 동안 호출을 막습니다([resilience.md](resilience.md#예외-분류로-재시도차단-대상-제어)).
@@ -34,7 +34,7 @@ Redis가 멈추면 요청마다 조회 타임아웃을 기다리게 되므로, `
 
 나머지 캐시의 저장도 같은 이유로 비동기라, 저장 실패는 요청을 실패시키지 않고 로그도 남지 않습니다. 조회 실패는 예외로 전파됩니다.
 
-영화 상세 캐시(`movieDetail.v1`)는 상세 화면이 영화 상세 API 와 예매 링크 API(영화관 목록과 맞출 제목이 필요)를 거의 동시에 부를 때 TMDB 를 두 번 부르지 않으려고 둡니다(api-inventory 2.3 방안 (a)). 같은 영화의 동시 미스는 앱 안에서 한 번으로 묶습니다(`SingleFlight`, 인물 상세와 같은 방식). 평점은 출처에 따라 다르게 다룹니다. TMDB 평점(vote_average)은 상세 정보의 일부로 이 캐시에 함께 들어가므로 최대 1시간 늦게 반영될 수 있고, 그래서 TTL 을 1시간으로 짧게 두었습니다. OMDb 평점(IMDb·로튼 토마토·메타크리틱)은 캐시하지 않고 요청마다 새로 읽습니다. 감상 기록도 요청마다 새로 읽습니다. TV 상세와 서버 렌더링 영화 화면은 이 캐시를 쓰지 않습니다. 실제 Redis 에서의 키·TTL·직렬화는 `MovieDetailRedisContainerTest`(Testcontainers, CI 에서 실행)가 확인합니다.
+영화 상세 캐시(`movieDetail.v1`)는 상세 화면이 영화 상세 API, 외부 평점 API(OMDb 에 넘길 IMDb ID 가 필요), 예매 링크 API(영화관 목록과 맞출 제목이 필요)를 거의 동시에 부를 때 TMDB 를 여러 번 부르지 않으려고 둡니다(api-inventory 2.3 방안 (a)). 같은 영화의 동시 미스는 앱 안에서 한 번으로 묶습니다(`SingleFlight`, 인물 상세와 같은 방식). 평점은 출처에 따라 다르게 다룹니다. TMDB 평점(vote_average)은 상세 정보의 일부로 이 캐시에 함께 들어가므로 최대 1시간 늦게 반영될 수 있고, 그래서 TTL 을 1시간으로 짧게 두었습니다. OMDb 평점(IMDb·로튼 토마토·메타크리틱)은 캐시하지 않고 외부 평점 API 요청마다 새로 읽습니다(응답도 `Cache-Control: no-store`). 감상 기록도 요청마다 새로 읽습니다. TV 상세와 서버 렌더링 영화 화면은 이 캐시를 쓰지 않습니다. 실제 Redis 에서의 키·TTL·직렬화는 `MovieDetailRedisContainerTest`(Testcontainers, CI 에서 실행)가 확인합니다.
 
 예매 링크 API 응답은 브라우저에만 5분(`Cache-Control: max-age=300, private`) 남깁니다. 빈 목록이거나 영화관 목록 일부가 시간 초과·오류여서 링크가 덜 정확할 수 있으면 `no-store`입니다.
 

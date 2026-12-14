@@ -4,7 +4,7 @@ Thymeleaf 서버 렌더링 화면을 React SPA로 옮기기 위한 설계 문서
 
 현재 상태(전환 순서는 [api-inventory.md 4장](api-inventory.md#4-권장-전환-순서)):
 
-- 끝남: 기반(spec-first `api/openapi.yaml`과 코드 생성, RFC 9457 `Problem` 오류, CSRF·silent refresh 래퍼), 인증 화면(`/auth/login`, `/auth/signup`), 1단계 읽기 전용 공개 화면 — 인물 상세(`/person/{id}`), 검색(`/search`), 영화·TV 상세(`/movie/{id}`, `/tv/{id}`, 예매 링크는 `GET /api/movies/{id}/booking-links`로 따로 불러옴). nginx 가 이 경로들을 SPA 로 서빙하고, 같은 화면의 서버 렌더링 컨트롤러는 정리 단계까지 남겨 둡니다
+- 끝남: 기반(spec-first `api/openapi.yaml`과 코드 생성, RFC 9457 `Problem` 오류, CSRF·silent refresh 래퍼), 인증 화면(`/auth/login`, `/auth/signup`), 1단계 읽기 전용 공개 화면 — 인물 상세(`/person/{id}`), 검색(`/search`), 영화·TV 상세(`/movie/{id}`, `/tv/{id}`, 예매 링크는 `GET /api/movies/{id}/booking-links`, OMDb 평점은 `GET /api/movies/{id}/ratings`·`GET /api/tv/{id}/ratings`로 따로 불러옴). nginx 가 이 경로들을 SPA 로 서빙하고, 같은 화면의 서버 렌더링 컨트롤러는 정리 단계까지 남겨 둡니다
 - 끝남: 2단계 홈(`/`). 섹션마다 API(`GET /api/home/spotlights`, `box-office`, `now-playing`, `upcoming`, `top-ratings`, `recent-records`)를 따로 불러 섹션별로 불러오는 중·빈 상태를 둡니다. nginx 는 정확히 `/`만 SPA 로 서빙하고, 서버 렌더링 `HomeController`는 정리 단계까지 남겨 둡니다
 - 남음: 기록 → 마이페이지 → 관리자 → 정리(Thymeleaf·`/api/tmdb/*` 제거)
 
@@ -52,6 +52,7 @@ api/        openapi.yaml
 | 날짜·일시 직렬화 | 날짜 `yyyy-MM-dd`, 일시 ISO 8601 오프셋 포함(예 `2026-12-09T21:30:00+09:00`), 연월 `yyyy-MM` (2026-12-09) | 결정. 일시·연월은 해당 화면 단계에서 적용 |
 | 헤더 자동완성 장애 처리 | TMDB 장애 시 200 빈 목록(부가 영역). 검색 결과 화면(`GET /api/search`, SSR `/search`)은 503 유지 (2026-12-09) | 결정. SSR 자동완성(`/api/tmdb/search/unified`)에 적용 |
 | 예매 링크 제목 | `GET /api/movies/{id}/booking-links`는 TMDB ID 만 받는다. 서버가 영화 상세(캐시 `movieDetail.v1`, 1시간)에서 제목을 다시 읽고, 제목 조회 실패도 `[]` (api-inventory 2.3 방안 (a), 2026-12-09) | 결정, 구현 |
+| 상세의 OMDb 평점 | SPA 상세 본문 API 는 OMDb 를 부르지 않는다. OMDb 평점은 `GET /api/movies/{id}/ratings`·`GET /api/tv/{id}/ratings`(항상 200, 실패하면 `[]`, 캐시 없음)로 따로 받고, 화면은 본문을 먼저 그린 뒤 평점 배지 자리만 채운다. 서버 렌더링 상세는 그대로 (2026-12-14) | 결정, 구현 |
 | 기록 폼 제목 검색 공개 여부 | `GET /api/search/titles`는 지금(`/api/tmdb/search`)처럼 로그인 필요. 쓰는 화면이 로그인 전용 기록 작성뿐이고, 비로그인 검색은 공개 `GET /api/search`가 맡는다. 나중에 여는 것은 호환되지만 닫는 것은 호환되지 않는다 | 결정, 구현 |
 | SPA 화면의 없는 작품·오류 응답 | SPA 로 옮긴 상세 화면(`/person/{id}`, `/movie/{id}`, `/tv/{id}`)은 없는 작품도 nginx 가 index.html 을 HTTP 200 으로 주고 SPA 가 404 화면을 그린다(soft 404). 서버 렌더링 HTML(제목·본문)은 첫 응답에 없다. `/person` 전환 때와 같이 받아들인다. 보완으로 SPA 의 404·오류 화면에만 `<meta name="robots" content="noindex">`를 단다(정상 상세 화면에는 달지 않음) (2026-12-11) | 결정, 구현 |
 | 홈 API | 섹션 6개를 각각 엔드포인트로 두고 각각 장애 시 빈 목록으로 degrade (2026-12-09). 외부 API 뿐 아니라 캐시·DB 오류도 그 섹션만 200 빈 목록. 날짜는 `Clock`(Asia/Seoul) 기준 | 결정, 구현됨 |

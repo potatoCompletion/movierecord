@@ -40,7 +40,7 @@ private static String computeCssClass(String source, String value) {
 }
 ```
 
-작품 상세 페이지에서는 TMDB 평점을 첫 번째 항목으로 합성한 뒤 OMDb 결과를 이어 붙입니다. 어느 API가 실패해도 나머지 배지는 정상 표시됩니다. 같은 OMDb 평점을 [스포트라이트](features.md#스포트라이트)의 품질 필터에도 사용합니다.
+작품 상세 페이지에서는 TMDB 평점을 첫 번째 항목으로 합성한 뒤 OMDb 결과를 이어 붙입니다. 어느 API가 실패해도 나머지 배지는 정상 표시됩니다. SPA 상세는 TMDB 평점을 상세 본문(`GET /api/movies/{id}`, `GET /api/tv/{id}`)으로, OMDb 평점을 외부 평점 API(`GET /api/movies/{id}/ratings`, `GET /api/tv/{id}/ratings`)로 따로 받아, OMDb 가 느려도 본문이 먼저 보이고 배지 자리만 늦게 채워집니다. 상세 진입 한 번에 OMDb 호출은 외부 평점 API 한 번입니다. 같은 OMDb 평점을 [스포트라이트](features.md#스포트라이트)의 품질 필터에도 사용합니다.
 
 ## 2. KOBIS 박스오피스 + TMDB 포스터 합성
 
