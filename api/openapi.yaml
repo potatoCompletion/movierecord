@@ -29,7 +29,7 @@ tags:
   - name: search
     description: 영화·TV·인물 검색
   - name: content
-    description: 영화·TV 상세와 예매 링크
+    description: 영화·TV 상세, 외부 평점, 예매 링크
   - name: home
     description: 홈 화면 섹션(스포트라이트, 박스오피스, 현재 상영작, 개봉 예정작, 이 주의 명화, 최근 감상평)
 paths:
@@ -331,14 +331,15 @@ paths:
       operationId: getMovie
       summary: 영화 상세
       description: |
-        TMDB 영화 정보, 외부 평점, 무라벨 평점 요약, 이 영화의 감상 기록을 반환한다. 인증 없이 호출할 수 있다.
-        예매 링크는 느릴 수 있어 따로 받는다(`GET /api/movies/{movieId}/booking-links`).
+        TMDB 영화 정보, TMDB 평점, 무라벨 평점 요약, 이 영화의 감상 기록을 반환한다. 인증 없이 호출할 수 있다.
+        OMDb 평점(IMDb, Rotten Tomatoes, Metacritic)과 예매 링크는 느릴 수 있어 따로 받는다
+        (`GET /api/movies/{movieId}/ratings`, `GET /api/movies/{movieId}/booking-links`). 이 응답은 OMDb 를 부르지 않는다.
 
         영화 정보는 핵심 콘텐츠라 TMDB 오류 시 오류를 반환한다(TMDB 가 없다고 하면 404, 다시 시도해도 같은 오류나 깨진
-        응답이면 502, 일시 장애면 503). 외부 평점(OMDb)은 부가 정보라 실패하면 `ratings`에서 빠질 뿐이다.
+        응답이면 502, 일시 장애면 503).
 
         TMDB 영화 정보(TMDB 평점 포함)는 서버가 잠시 캐시하므로 TMDB 변경이 늦게 반영될 수 있다. 오류는 캐시하지 않는다.
-        OMDb 평점과 감상 기록은 캐시하지 않는다.
+        감상 기록은 캐시하지 않는다.
       security: []
       parameters:
         - $ref: '#/components/parameters/MovieId'
@@ -359,6 +360,42 @@ paths:
           $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /movies/{movieId}/ratings:
+    get:
+      tags: [content]
+      operationId: getMovieRatings
+      summary: 영화 외부 평점(OMDb)
+      description: |
+        OMDb 가 준 외부 평점(IMDb, Rotten Tomatoes, Metacritic). 영화 상세 본문과 따로 받아 본문 표시를 붙잡지 않는다.
+        인증 없이 호출할 수 있다. TMDB 평점은 상세 본문(`ratings`)에 있다.
+
+        degraded: 200 + []. 부가 정보라 OMDb 장애·시간 초과·서킷 열림·호출 한도 초과, 영화 정보 조회 실패(없는 영화 포함),
+        IMDb ID 가 없는 영화는 오류 대신 빈 목록을 반환한다(평점이 없는 영화와 구분하지 않는다).
+        IMDb ID 는 서버가 영화 정보(상세 본문과 같은 서버 캐시)에서 읽으므로 클라이언트가 넘기지 않는다.
+
+        평점은 바뀌므로 서버가 캐시하지 않고 요청마다 OMDb 를 한 번 부른다(5xx·429 면 한 번 더). 응답도 `no-store`다.
+        OMDb 를 기다리는 시간은 연결 1초 + 응답 2초 안팎이다(타임아웃은 다시 시도하지 않는다).
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/MovieId'
+      responses:
+        '200':
+          description: OMDb 외부 평점. 없거나 받지 못하면 빈 목록
+          headers:
+            Cache-Control:
+              description: 항상 `no-store`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ExternalRating'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /movies/{movieId}/booking-links:
     get:
       tags: [content]
@@ -401,19 +438,12 @@ paths:
       operationId: getTv
       summary: TV 시리즈 상세
       description: |
-        TMDB TV 시리즈 정보, 외부 평점, 무라벨 평점 요약, 이 작품의 감상 기록을 반환한다. 인증 없이 호출할 수 있다.
+        TMDB TV 시리즈 정보, TMDB 평점, 무라벨 평점 요약, 이 작품의 감상 기록을 반환한다. 인증 없이 호출할 수 있다.
+        OMDb 평점은 따로 받는다(`GET /api/tv/{tvId}/ratings`). 이 응답은 OMDb 를 부르지 않는다.
         오류 규칙은 영화 상세와 같다. TV 는 예매 링크가 없고, TMDB 정보도 서버가 캐시하지 않는다.
       security: []
       parameters:
-        - name: tvId
-          in: path
-          required: true
-          description: TMDB TV ID. TMDB 가 int32 로 정의하므로 그 범위를 넘으면 TMDB 를 부르지 않고 400
-          schema:
-            type: integer
-            format: int64
-            minimum: 1
-            maximum: 2147483647
+        - $ref: '#/components/parameters/TvId'
       responses:
         '200':
           description: TV 시리즈 상세
@@ -431,6 +461,35 @@ paths:
           $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /tv/{tvId}/ratings:
+    get:
+      tags: [content]
+      operationId: getTvRatings
+      summary: TV 시리즈 외부 평점(OMDb)
+      description: |
+        OMDb 가 준 외부 평점. 규칙은 영화 외부 평점(`GET /api/movies/{movieId}/ratings`)과 같다.
+        IMDb ID 는 서버가 TMDB 외부 ID 에서 읽는다(캐시 없음). 그 조회가 실패하거나 IMDb ID 가 없으면 OMDb 를 부르지 않고 빈 목록이다.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TvId'
+      responses:
+        '200':
+          description: OMDb 외부 평점. 없거나 받지 못하면 빈 목록
+          headers:
+            Cache-Control:
+              description: 항상 `no-store`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ExternalRating'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /home/spotlights:
     get:
       tags: [home]
@@ -587,6 +646,16 @@ components:
       in: path
       required: true
       description: TMDB 영화 ID. TMDB 가 int32 로 정의하므로 그 범위를 넘으면 TMDB 를 부르지 않고 400
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+        maximum: 2147483647
+    TvId:
+      name: tvId
+      in: path
+      required: true
+      description: TMDB TV ID. TMDB 가 int32 로 정의하므로 그 범위를 넘으면 TMDB 를 부르지 않고 400
       schema:
         type: integer
         format: int64
@@ -962,7 +1031,9 @@ components:
           $ref: '#/components/schemas/MovieDetail'
         ratings:
           type: array
-          description: 외부 평점. TMDB 가 먼저이고 OMDb 가 준 것(IMDb, Rotten Tomatoes, Metacritic)이 뒤따른다. 없으면 빈 목록
+          description: |
+            TMDB 평점(TMDB 에 평점이 있을 때 한 개). 없으면 빈 목록. OMDb 평점은 `GET /api/movies/{movieId}/ratings`로 따로 받아
+            이 뒤에 붙여 보여 준다
           items:
             $ref: '#/components/schemas/ExternalRating'
         murabel:
@@ -980,7 +1051,7 @@ components:
           $ref: '#/components/schemas/TvDetail'
         ratings:
           type: array
-          description: 외부 평점. 영화 상세와 같다
+          description: TMDB 평점. 영화 상세와 같다(OMDb 평점은 `GET /api/tv/{tvId}/ratings`)
           items:
             $ref: '#/components/schemas/ExternalRating'
         murabel:
@@ -1091,7 +1162,8 @@ components:
         source:
           type: string
           description: |
-            평점 출처. `TMDB`, `IMDb`, `Rotten Tomatoes`, `Metacritic`. OMDb 가 다른 출처를 주면 그 이름 그대로다
+            평점 출처. 상세 본문은 `TMDB`, 외부 평점 API 는 `IMDb`, `Rotten Tomatoes`, `Metacritic`.
+            OMDb 가 다른 출처를 주면 그 이름 그대로다
           example: IMDb
         value:
           type: string
