@@ -129,6 +129,7 @@ else
 fi
 
 shopt -s nullglob
+# shellcheck disable=SC2206  # FILE_GLOB 은 펼쳐야 하는 글롭이다(공백 없는 고정 패턴). 이름순 = 시간순.
 backups=("$backup_dir"/$FILE_GLOB)
 shopt -u nullglob
 excess=$(( ${#backups[@]} - keep ))
