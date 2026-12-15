@@ -2,6 +2,7 @@ package com.my.movierecord.content.api;
 
 import com.my.movierecord.api.generated.api.ContentApi;
 import com.my.movierecord.api.generated.model.BookingLink;
+import com.my.movierecord.api.generated.model.ExternalRating;
 import com.my.movierecord.api.generated.model.MovieDetailResponse;
 import com.my.movierecord.api.generated.model.TvDetailResponse;
 import com.my.movierecord.common.api.ApiController;
@@ -13,9 +14,10 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 
 /**
- * {@code GET /api/movies/{movieId}}, {@code GET /api/movies/{movieId}/booking-links}, {@code GET /api/tv/{tvId}}.
- * 계약은 {@code api/openapi.yaml}이다. 상세의 TMDB 오류는 {@code ApiExceptionHandler}가 상태 코드로 바꾸고(404·502·503),
- * 예매 링크는 항상 200 이다(실패하면 빈 목록).
+ * {@code GET /api/movies/{movieId}}, {@code GET /api/movies/{movieId}/ratings},
+ * {@code GET /api/movies/{movieId}/booking-links}, {@code GET /api/tv/{tvId}}, {@code GET /api/tv/{tvId}/ratings}.
+ * 계약은 {@code api/openapi.yaml}이다.
+ * 상세의 TMDB 오류는 {@code ApiExceptionHandler}가 상태 코드로 바꾸고(404·502·503), 외부 평점과 예매 링크는 항상 200 이다(실패하면 빈 목록).
  */
 @RequiredArgsConstructor
 @ApiController
@@ -29,6 +31,13 @@ public class ContentApiController implements ContentApi {
     @Override
     public ResponseEntity<MovieDetailResponse> getMovie(Long movieId) {
         return ResponseEntity.ok(contentDetailApiService.getMovie(movieId));
+    }
+
+    /** OMDb 평점은 바뀌므로 브라우저에도 남기지 않는다(서버도 캐시하지 않는다). */
+    @Override
+    public ResponseEntity<List<ExternalRating>> getMovieRatings(Long movieId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(contentDetailApiService.movieRatings(movieId));
     }
 
     /**
@@ -47,5 +56,10 @@ public class ContentApiController implements ContentApi {
     @Override
     public ResponseEntity<TvDetailResponse> getTv(Long tvId) {
         return ResponseEntity.ok(contentDetailApiService.getTv(tvId));
+    }
+
+    @Override
+    public ResponseEntity<List<ExternalRating>> getTvRatings(Long tvId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(contentDetailApiService.tvRatings(tvId));
     }
 }

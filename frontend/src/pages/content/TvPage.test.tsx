@@ -1,16 +1,20 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { externalErrorProblem, tvFixture, unavailableProblem } from '../../test/fixtures';
+import { externalErrorProblem, tvFixture, tvRatingsFixture, unavailableProblem } from '../../test/fixtures';
 import { jsonResponse, mockAuthApi, problemResponse, userFixture } from '../../test/mockApi';
 import { renderRoute } from '../../test/renderRoute';
 
 const ID = tvFixture.tv.id;
 const PATH = `/tv/${String(ID)}`;
 const DETAIL = `GET /api/tv/${String(ID)}`;
+const RATINGS = `GET /api/tv/${String(ID)}/ratings`;
 
 describe('TvPage', () => {
   it('200: TV 정보를 보여 주고 예매 링크는 요청하지 않는다', async () => {
-    const api = mockAuthApi({ user: userFixture, routes: { [DETAIL]: () => jsonResponse(tvFixture) } });
+    const api = mockAuthApi({
+      user: userFixture,
+      routes: { [DETAIL]: () => jsonResponse(tvFixture), [RATINGS]: () => jsonResponse(tvRatingsFixture) },
+    });
     renderRoute(PATH);
 
     expect(await screen.findByRole('heading', { level: 1, name: '등대지기들' })).toBeTruthy();
@@ -23,6 +27,15 @@ describe('TvPage', () => {
     // 포스터가 없으면 첫 글자 대체 이미지
     expect(screen.getByRole('img', { name: '등대지기들 포스터 없음' })).toBeTruthy();
     expect(screen.getByRole('region', { name: '감상평 (0)' })).toBeTruthy();
+    // TMDB 평점(본문) 뒤에 따로 받은 OMDb 평점
+    await waitFor(() => {
+      const external = screen.getByRole('list', { name: '외부 평점' });
+      expect(within(external).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+        'TMDB8.1/10(87)',
+        'IMDb8.4/10',
+      ]);
+    });
+    expect(api.keys().filter((key) => key === RATINGS)).toHaveLength(1);
 
     await screen.findByRole('button', { name: '로그아웃' });
     const href = new URL(screen.getByRole('link', { name: '감상평 남기기' }).getAttribute('href') ?? '', 'http://x');
@@ -31,6 +44,20 @@ describe('TvPage', () => {
 
     expect(screen.queryByRole('button', { name: /예매하기/ })).toBeNull();
     expect(api.keys().some((key) => key.includes('booking-links'))).toBe(false);
+  });
+
+  it('OMDb 평점 요청이 실패해도 상세는 그대로이고 TMDB 평점만 남는다', async () => {
+    const api = mockAuthApi({
+      routes: { [DETAIL]: () => jsonResponse(tvFixture), [RATINGS]: () => problemResponse(500, 'INTERNAL_ERROR') },
+    });
+    renderRoute(PATH);
+
+    expect(await screen.findByRole('heading', { level: 1, name: '등대지기들' })).toBeTruthy();
+    await waitFor(() => {
+      const external = screen.getByRole('list', { name: '외부 평점' });
+      expect(within(external).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['TMDB8.1/10(87)']);
+    });
+    expect(api.keys().filter((key) => key === RATINGS)).toHaveLength(1);
   });
 
   it('404: TV 시리즈를 찾을 수 없다고 안내한다', async () => {

@@ -35,7 +35,7 @@ public List<TmdbSearchItem> searchMulti(String query) { ... }
 
 검색은 같은 TMDB 통합 검색이라도 쓰는 곳에 따라 나눕니다. 검색 결과 화면(`/search`, `GET /api/search`)은 핵심이라 `searchMultiUnified`(fallback 없음, 503)를, 헤더 자동완성(`GET /api/tmdb/search/unified`)은 부가 영역이라 같은 요청에 fallback 만 붙인 `searchMultiSuggest`(장애 시 200 빈 목록)를 씁니다. 기록 폼 제목 검색(`/api/tmdb/search`, `GET /api/search/titles`)도 부가 영역(`searchMulti`)입니다.
 
-SPA API 의 상태 코드도 같은 분류를 따릅니다. 핵심 콘텐츠 API(`/api/search`, `/api/movies/{id}`, `/api/tv/{id}`, `/api/people/{id}`)는 TMDB 404 를 404, 그 밖의 4xx·깨진 응답을 502, 일시 장애를 503 으로 돌려주고, 부가 API(`/api/search/titles`, `/api/movies/{id}/booking-links`)는 실패해도 200 빈 목록입니다. 영화·TV 상세의 OMDb 평점은 실패하면 `ratings`에서 빠질 뿐입니다.
+SPA API 의 상태 코드도 같은 분류를 따릅니다. 핵심 콘텐츠 API(`/api/search`, `/api/movies/{id}`, `/api/tv/{id}`, `/api/people/{id}`)는 TMDB 404 를 404, 그 밖의 4xx·깨진 응답을 502, 일시 장애를 503 으로 돌려주고, 부가 API(`/api/search/titles`, `/api/movies/{id}/booking-links`, `/api/movies/{id}/ratings`, `/api/tv/{id}/ratings`)는 실패해도 200 빈 목록입니다. SPA 상세 본문(`/api/movies/{id}`, `/api/tv/{id}`)은 OMDb 를 부르지 않고, OMDb 평점은 외부 평점 API 로 따로 받습니다. 서버 렌더링 상세의 OMDb 평점은 실패하면 배지에서 빠질 뿐입니다.
 
 홈 API(`GET /api/home/spotlights`, `box-office`, `now-playing`, `upcoming`, `top-ratings`, `recent-records`)는 섹션마다 따로 부르고, 섹션 하나가 외부 API·캐시(Redis)·DB 오류로 실패해도 그 섹션만 200 빈 목록입니다(`HomeApiService`, 박스오피스는 `baseDate`와 빈 `items`). 서버 렌더링 홈은 외부 API 장애만 빈 목록으로 숨기고 DB 오류에는 화면 전체가 오류였지만, SPA 홈은 섹션별로 따로 불러 한 섹션의 실패가 다른 섹션이나 화면 전체를 막지 않습니다. 실패 로그에는 예외 종류만 남깁니다(외부 API 주소가 메시지에 들어갈 수 있어서). 스포트라이트의 Rotten Tomatoes 점수는 고를 때 읽은 값(이력·하루 캐시)이라 홈 API 가 OMDb 를 새로 부르지 않으며, 캐시 미스 때의 OMDb 호출은 위 스포트라이트 규칙(서킷이 닫혀 있지 않으면 바로 폴백, 1s/2s 타임아웃)을 그대로 따릅니다.
 
@@ -63,7 +63,7 @@ SPA API 의 상태 코드도 같은 분류를 따릅니다. 핵심 콘텐츠 API
 
 ## OMDb 평점 — 짧은 타임아웃, 타임아웃은 재시도하지 않음
 
-영화·TV 상세 화면과 스포트라이트 품질 필터는 OMDb 평점을 동기로 기다립니다. 기본 설정(연결 3s·읽기 5s, 타임아웃 포함 최대 3회 재시도)으로는 OMDb가 응답하지 않을 때 상세 화면이 약 3×5s + 0.3s + 0.6s ≈ 16초 동안 멈췄습니다(2026-12-09 운영에서 발생). 평점 배지는 부가 정보라 빨리 포기하고 배지 없이 렌더하는 편이 낫습니다. 평점은 바뀔 수 있어 캐시하지 않습니다.
+서버 렌더링 영화·TV 상세 화면과 스포트라이트 품질 필터는 OMDb 평점을 동기로 기다립니다(SPA 상세는 본문과 따로 `GET /api/movies/{id}/ratings`·`GET /api/tv/{id}/ratings`로 받아 본문을 붙잡지 않지만, 평점 배지 자리는 같은 시간만큼 기다립니다). 기본 설정(연결 3s·읽기 5s, 타임아웃 포함 최대 3회 재시도)으로는 OMDb가 응답하지 않을 때 상세 화면이 약 3×5s + 0.3s + 0.6s ≈ 16초 동안 멈췄습니다(2026-12-09 운영에서 발생). 평점 배지는 부가 정보라 빨리 포기하고 배지 없이 렌더하는 편이 낫습니다. 평점은 바뀔 수 있어 캐시하지 않습니다.
 
 | 설정 | 값 | 이유 |
 |------|-----|------|

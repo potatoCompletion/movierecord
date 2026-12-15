@@ -1,9 +1,9 @@
 import { useParams } from 'react-router';
-import { useGetTv } from '../../api/generated/content/content';
+import { useGetTv, useGetTvRatings } from '../../api/generated/content/content';
 import type { TvDetailResponse } from '../../api/generated/model';
 import type { DetailHeroMeta } from '../../components/DetailHero/DetailHero';
 import { parseTmdbId, yearOf } from '../../lib/format';
-import { ContentDetail, ContentSkeleton, type ContentDetailModel } from './ContentDetail';
+import { ContentDetail, ContentSkeleton, toLazyRatings, type ContentDetailModel } from './ContentDetail';
 import { ContentError, ContentNotFound } from './ContentError';
 
 export function TvPage() {
@@ -14,6 +14,8 @@ export function TvPage() {
 
 function TvView({ tvId }: { tvId: number }) {
   const query = useGetTv(tvId);
+  // OMDb 평점은 본문과 동시에 따로 요청한다(영화와 같음, 다시 보내지 않는다).
+  const ratingsQuery = useGetTvRatings(tvId, { query: { retry: false } });
 
   if (query.isError) {
     return (
@@ -29,7 +31,7 @@ function TvView({ tvId }: { tvId: number }) {
   }
   if (query.isPending) return <ContentSkeleton label="TV 시리즈 정보를 불러오는 중이에요" />;
   // TV 는 예매 링크가 없다(서버 렌더링 화면과 같음).
-  return <ContentDetail content={toModel(query.data)} />;
+  return <ContentDetail content={toModel(query.data)} lazyRatings={toLazyRatings(ratingsQuery)} />;
 }
 
 function toModel({ tv, ratings, murabel, records }: TvDetailResponse): ContentDetailModel {

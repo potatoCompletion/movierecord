@@ -2,7 +2,7 @@
 
 > [← README](../README.md)
 
-테스트 클래스 107개, 테스트 911개(2026-12-11, Docker 가 있는 CI 기준. 세는 방법: `./gradlew test`가 만드는 결과 파일 `build/test-results/test/TEST-*.xml` 하나를 한 클래스로(중첩 테스트 클래스 1개 포함), 그 안의 테스트 케이스를 하나로 센다. 매개변수 테스트는 경우마다 센다. Docker 가 없는 로컬에서는 Testcontainers 테스트가 건너뛰어지고, 건너뛴 매개변수 테스트는 경우마다 세지지 않아 907개 중 22개 건너뜀으로 보인다). `backend/`에서 `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 예외로 `RefreshTokenMySqlRevokeTest` 등 MySQL 테스트는 Testcontainers 로 운영과 같은 MySQL(`mysql:8.4`)을, `MovieDetailRedisContainerTest`·`HomeCacheRedisContainerTest`는 운영 compose 와 같은 Redis(`redis:8.6.3-alpine`)를 띄워 돌고, Docker 가 없으면 건너뜁니다. CI 에서는 `DockerAvailableInCiTest`가 Docker 를 쓸 수 있는지 확인해 이 테스트가 조용히 건너뛰어지지 않게 합니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다.
+테스트 클래스 108개, 테스트 922개(2026-12-14, Docker 가 있는 CI 기준. 세는 방법: `./gradlew test`가 만드는 결과 파일 `build/test-results/test/TEST-*.xml` 하나를 한 클래스로(중첩 테스트 클래스 1개 포함), 그 안의 테스트 케이스를 하나로 센다. 매개변수 테스트는 경우마다 센다. Docker 가 없는 로컬에서는 Testcontainers 테스트가 건너뛰어지고, 건너뛴 매개변수 테스트는 경우마다 세지지 않아 918개 중 22개 건너뜀으로 보인다). `backend/`에서 `./gradlew test`로 전부 실행되며 외부 API·Redis·MySQL 없이 H2와 목만으로 돌아갑니다. 예외로 `RefreshTokenMySqlRevokeTest` 등 MySQL 테스트는 Testcontainers 로 운영과 같은 MySQL(`mysql:8.4`)을, `MovieDetailRedisContainerTest`·`HomeCacheRedisContainerTest`는 운영 compose 와 같은 Redis(`redis:8.6.3-alpine`)를 띄워 돌고, Docker 가 없으면 건너뜁니다. CI 에서는 `DockerAvailableInCiTest`가 Docker 를 쓸 수 있는지 확인해 이 테스트가 조용히 건너뛰어지지 않게 합니다. 스키마는 테스트에서도 Flyway 마이그레이션으로 만들어 마이그레이션 파일과 엔티티의 불일치를 바로 잡아냅니다.
 
 ## 계층별 구성
 
@@ -20,7 +20,7 @@
 동작만이 아니라 문서에 적은 설계 결정이 실제로 지켜지는지를 테스트로 검증합니다.
 
 - **중요도별 장애 대응** — `ExternalClientResilienceTest`: RestClient 빈을 항상 전송 오류를 내는 스텁으로 바꿔 놓고, 부가 호출(홈 캐러셀, OMDb 평점, 작품별 한국 개봉일)은 빈 결과·null을 반환하고(TMDB 부가 호출은 재시도 소진 후, OMDb는 전송 오류를 재시도하지 않고 바로) 핵심 호출(영화 상세)은 예외를 전파하는지 각각 검증합니다.
-- **OMDb 지연이 상세 화면을 오래 붙잡지 않는지** — `OmdbClientResilienceTest`: 읽기 타임아웃은 재시도 없이 한 번만 호출하고 빈 목록으로 degrade하는지, 5xx는 최대 2회 호출하는지, 서킷이 열려 있으면 OMDb를 부르지 않는지, 다른 API의 재시도 설정은 그대로인지 검증합니다. `OmdbConfigTimeoutTest`는 실제 클라이언트를 응답하지 않는 로컬 소켓에 붙여 4초 안에(읽기 타임아웃 2s) 끊기는지 봅니다.
+- **OMDb 지연이 상세 화면을 오래 붙잡지 않는지** — `OmdbClientResilienceTest`: 읽기 타임아웃은 재시도 없이 한 번만 호출하고 빈 목록으로 degrade하는지, 5xx는 최대 2회 호출하는지, 서킷이 열려 있으면 OMDb를 부르지 않는지, 다른 API의 재시도 설정은 그대로인지 검증합니다. `OmdbConfigTimeoutTest`는 실제 클라이언트를 응답하지 않는 로컬 소켓에 붙여 4초 안에(읽기 타임아웃 2s) 끊기는지 봅니다. `ContentRatingsOmdbTimeoutTest`는 같은 소켓을 전체 컨텍스트의 OMDb 주소로 두고, 외부 평점 API 가 읽기 타임아웃에서 끊겨 200 빈 목록을 주는지(OMDb 연결 한 번), 서킷이 열려 있으면 연결 없이 바로 빈 목록인지, SPA 상세 본문이 OMDb 를 기다리지 않는지 봅니다.
 - **OMDb 서킷이 닫혀 있지 않을 때 스포트라이트** — `SpotlightServiceOmdbCircuitTest`: 홈 요청은 서킷이 `OPEN`·`FORCED_OPEN`·`HALF_OPEN`이면, 23:00 워밍은 `OPEN`·`FORCED_OPEN`이면 TMDB·OMDb를 부르지 않고 폴백하는지, 워밍은 `HALF_OPEN`에서 시험 호출 허용 수만큼만 OMDb를 불러 서킷이 닫히면 3편을 채우고 다시 열리거나 허가가 거절되면 멈추는지(`SpotlightSchedulerTest`는 스케줄러가 워밍 경로를 부르는지), 탐색 중 열리면 멈추는지, 그때의 덜 채워진 결과를 하루짜리 캐시에 넣지 않는지, 같은 날짜 이력을 동시에 저장하려 해도 한 번만 저장하는지 검증합니다.
 - **스포트라이트 날짜** — `SpotlightHistoryRepositoryTest`: 그 날짜 이력만 찾고(23:00 워밍이 저장한 내일 이력 무시), 폴백은 그 날짜보다 앞선 가장 최근 이력에서 고르는지 검증합니다.
 - **Resilience4j 애너테이션이 실제로 동작하는지** — `KobisClientResilienceTest`: 벤더 SDK를 목으로 대체해 재시도 횟수와 최종 fallback을 확인합니다. 프록시 설정이 빠지면 바로 실패합니다.

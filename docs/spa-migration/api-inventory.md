@@ -13,13 +13,13 @@
 |---|---|---|
 | auth | 6 (+ 브라우저 리다이렉트 2개는 /api 밖에 둠) | me, csrf, login, signup, refresh, logout (인증 1단계에서 구현, 경로는 `/api/me`, `/api/auth/*`) |
 | home | 6 | 섹션별로 나눔 (spotlights, box-office, now-playing, upcoming, top-ratings, recent-records) |
-| content | 3 | movie, tv, movie booking-links (PR #14) |
+| content | 5 | movie, tv, movie booking-links (PR #14), movie·tv ratings(OMDb 평점 분리) |
 | person | 1 | |
 | search | 2 (+ 기존 `/api/tmdb/*` 2개는 deprecated alias로 둠) | 통합 검색, 기록 폼용 제목 검색 |
 | records | 6 | list, get, create, update, delete, options |
 | my-page | 3 | stats, nickname 변경, nickname 중복 확인 |
 | admin | 4 | users list, approve, withdraw, restore |
-| **합계** | **31** | |
+| **합계** | **33** | |
 
 ---
 
@@ -238,13 +238,15 @@ CurrentUser:
 - 섹션을 나누는 이유: 섹션마다 캐시와 fallback이 이미 독립적이다. React가 섹션별 skeleton과 병렬 로딩을 할 수 있다. 하나가 느려도 나머지는 그려진다.
 - 대안: `GET /api/home` 단일 집계(`HomeResponse{spotlights, boxOffice, nowPlaying, upcoming, topRatings, recentRecords}`). 요청 수는 1개로 줄지만 가장 느린 섹션(캐시 미스 시 KOBIS + TMDB 보강)이 전체 응답을 막는다.
 
-### 2.3 tag: content (3)
+### 2.3 tag: content (5)
 
 | # | 메서드 경로 | 응답 | 상태 코드 |
 |---|---|---|---|
-| C1 | GET `/api/movies/{tmdbId}` | `MovieDetailResponse` | 200; 400 `INVALID_PARAMETER`(id가 숫자가 아님); 404 `CONTENT_NOT_FOUND`(TMDB 4xx 또는 null 응답. 현행 `redirect:/search` 대체); 503 `EXTERNAL_UNAVAILABLE`(TMDB 장애. OMDb 장애는 ratings에서 빠질 뿐) |
-| C2 | GET `/api/tv/{tmdbId}` | `TvDetailResponse` | C1과 같음 |
+| C1 | GET `/api/movies/{tmdbId}` | `MovieDetailResponse` | 200; 400 `INVALID_PARAMETER`(id가 숫자가 아님); 404 `CONTENT_NOT_FOUND`(TMDB 4xx 또는 null 응답. 현행 `redirect:/search` 대체); 503 `EXTERNAL_UNAVAILABLE`(TMDB 장애). OMDb 를 부르지 않는다(`ratings`는 TMDB 평점만, OMDb 평점은 C4) |
+| C2 | GET `/api/tv/{tmdbId}` | `TvDetailResponse` | C1과 같음(OMDb 평점은 C5) |
 | C3 | GET `/api/movies/{tmdbId}/booking-links` (PR #14) | `BookingLink[]` | **항상 200**: 예매 불가, 영화관 목록 장애, 서킷 오픈, 6초 초과, 풀 포화, Redis 장애 모두 `[]`. 404/503을 쓰지 않음(현행 "버튼만 숨김" 정책과 같음). 400(id 형식) |
+| C4 | GET `/api/movies/{tmdbId}/ratings` | `ExternalRating[]` | **항상 200**: OMDb 장애·시간 초과·서킷 오픈·호출 한도 초과, 영화 정보 조회 실패(없는 영화 포함), IMDb ID 없음 모두 `[]`. 400(id 형식). `Cache-Control: no-store`(평점은 캐시하지 않음) |
+| C5 | GET `/api/tv/{tmdbId}/ratings` | `ExternalRating[]` | C4와 같음. IMDb ID 는 TMDB 외부 ID 조회(부가, 실패하면 `[]`) |
 
 ```yaml
 MovieDetailResponse:
@@ -288,6 +290,10 @@ BookingLink:                 # 재사용(booking.dto.BookingLink), 직렬화 형
   - **권장은 (a) + 영화 상세 캐시 추가.** → (a)로 결정·구현(2026-12-09, [README](README.md) 결정 표). 캐시는 `movieDetail.v1`(1시간, 성공 응답만), 제목 조회 실패도 `[]`.
 - C3에 `Cache-Control: private, max-age=300` 정도를 권장한다. 빈 목록은 짧게 하거나 no-store로 둔다(서버도 빈 목록을 캐시하지 않는 정책과 맞춤).
 - TV에는 예매 링크가 없다(현행 유지).
+- **C4·C5(OMDb 평점)를 분리한 이유**: OMDb 는 상세 본문(C1·C2)이 동기로 기다리던 유일한 부가 호출이라, OMDb 가 느리면(최악 약 3초) 상세 화면 전체가 로딩에 머물렀다. 화면은 본문·평점(·예매 링크)을 동시에 요청하고, 본문을 먼저 그린 뒤 평점 배지 자리만 따로 채운다.
+  - C4 는 IMDb ID 를 클라이언트에게 받지 않고 영화 상세 캐시(`movieDetail.v1`)에서 읽는다. C1·C3 와 거의 동시에 오므로 TMDB 는 보통 한 번만 부른다. C5 는 TMDB 외부 ID 를 부르는데, C2 가 더는 부르지 않으므로 TMDB 호출 수는 그대로다.
+  - 상세 진입 한 번에 OMDb 호출은 C4(또는 C5) 한 번이다(5xx·429 면 한 번 더). C1·C2 는 OMDb 를 부르지 않는다. IMDb ID 가 없으면 OMDb 를 부르지 않아 레이트리미터의 일일 허가를 쓰지 않는다.
+  - 서버 렌더링 상세(`/movie/{id}`, `/tv/{id}`)는 그대로 OMDb 를 동기로 부른다(정리 단계까지 유지).
 - `records`는 현재 전체를 돌려준다(페이지네이션 없음). 기록이 늘어날 것에 대비해 `GET /api/contents/{mediaType}/{tmdbId}/records?page` 분리를 추후 과제로 둔다(이번 집계에는 포함하지 않음).
 
 ### 2.4 tag: person (1)

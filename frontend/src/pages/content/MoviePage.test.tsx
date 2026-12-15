@@ -1,6 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { bookingLinksFixture, movieFixture, notFoundProblem, unavailableProblem } from '../../test/fixtures';
+import {
+  bookingLinksFixture,
+  movieFixture,
+  movieRatingsFixture,
+  notFoundProblem,
+  unavailableProblem,
+} from '../../test/fixtures';
 import { jsonResponse, mockAuthApi, problemResponse, userFixture, type Route } from '../../test/mockApi';
 import { clickAndCheckPrevented } from '../../test/clickLink';
 import { renderRoute } from '../../test/renderRoute';
@@ -9,6 +15,14 @@ const ID = movieFixture.movie.id;
 const PATH = `/movie/${String(ID)}`;
 const DETAIL = `GET /api/movies/${String(ID)}`;
 const BOOKING = `GET /api/movies/${String(ID)}/booking-links`;
+const RATINGS = `GET /api/movies/${String(ID)}/ratings`;
+
+function externalBadges(): (string | null)[] {
+  const external = screen.getByRole('list', { name: '외부 평점' });
+  return within(external)
+    .getAllByRole('listitem')
+    .map((item) => item.textContent);
+}
 
 /** 테스트가 정할 때까지 응답하지 않는 경로. 예매 링크가 상세보다 늦게 오는 상황을 만든다. */
 function deferred() {
@@ -24,7 +38,11 @@ describe('MoviePage', () => {
   it('200: 영화 정보, 평점, 감상평을 보여 주고 예매 버튼은 따로 늦게 나타난다', async () => {
     const booking = deferred();
     const api = mockAuthApi({
-      routes: { [DETAIL]: () => jsonResponse(movieFixture), [BOOKING]: booking.route },
+      routes: {
+        [DETAIL]: () => jsonResponse(movieFixture),
+        [RATINGS]: () => jsonResponse(movieRatingsFixture),
+        [BOOKING]: booking.route,
+      },
     });
     renderRoute(PATH);
 
@@ -51,15 +69,12 @@ describe('MoviePage', () => {
     expect(screen.getByText('드라마, 가족')).toBeTruthy();
     expect(screen.getByText(/관객은 단 한 명이다/)).toBeTruthy();
 
-    // 평점: 무라벨(소수 한 자리) + 외부 평점(TMDB 참여 수는 천 단위 구분)
+    // 평점: 무라벨(소수 한 자리) + 외부 평점(TMDB 참여 수는 천 단위 구분, 그 뒤에 따로 받은 OMDb 평점)
     expect(screen.getByText('4.3')).toBeTruthy();
     expect(screen.getByText('(2명)')).toBeTruthy();
-    const external = screen.getByRole('list', { name: '외부 평점' });
-    expect(within(external).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'TMDB7.8/10(1,234)',
-      'IMDb7.5/10',
-      '로튼 토마토91%',
-    ]);
+    await waitFor(() => {
+      expect(externalBadges()).toEqual(['TMDB7.8/10(1,234)', 'IMDb7.5/10', '로튼 토마토91%']);
+    });
 
     // 감상평: 서버 렌더링 기록 상세로 가는 일반 링크
     const records = screen.getByRole('region', { name: '감상평 (2)' });
@@ -77,6 +92,88 @@ describe('MoviePage', () => {
     const trigger = await screen.findByRole('button', { name: /예매하기/ });
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
+  it('OMDb 평점이 늦어도 본문을 먼저 그리고, 평점 자리만 불러오는 중으로 잡아 둔다', async () => {
+    const ratings = deferred();
+    const api = mockAuthApi({
+      routes: {
+        [DETAIL]: () => jsonResponse(movieFixture),
+        [RATINGS]: ratings.route,
+        [BOOKING]: () => jsonResponse([]),
+      },
+    });
+    renderRoute(PATH);
+
+    expect(await screen.findByRole('heading', { level: 1, name: '겨울의 영사기사' })).toBeTruthy();
+    expect(screen.getByText(/관객은 단 한 명이다/)).toBeTruthy();
+    expect(screen.getByRole('region', { name: '감상평 (2)' })).toBeTruthy();
+    // 본문과 평점은 같이 요청한다(평점이 본문을 기다리지 않는다).
+    expect(api.keys()).toContain(RATINGS);
+
+    // TMDB 평점(본문)은 바로, OMDb 자리는 불러오는 중.
+    const external = screen.getByRole('list', { name: '외부 평점' });
+    expect(external.getAttribute('aria-busy')).toBe('true');
+    expect(externalBadges()).toEqual(['TMDB7.8/10(1,234)', '외부 평점을 불러오는 중이에요']);
+
+    ratings.resolve(jsonResponse(movieRatingsFixture));
+    await waitFor(() => {
+      expect(externalBadges()).toEqual(['TMDB7.8/10(1,234)', 'IMDb7.5/10', '로튼 토마토91%']);
+    });
+    expect(screen.getByRole('list', { name: '외부 평점' }).getAttribute('aria-busy')).toBeNull();
+    expect(api.keys().filter((key) => key === RATINGS)).toHaveLength(1);
+  });
+
+  it('OMDb 평점이 빈 목록(OMDb 장애·시간 초과 포함)이면 TMDB 평점만 남기고 자리를 접는다', async () => {
+    mockAuthApi({
+      routes: {
+        [DETAIL]: () => jsonResponse(movieFixture),
+        [RATINGS]: () => jsonResponse([]),
+        [BOOKING]: () => jsonResponse([]),
+      },
+    });
+    renderRoute(PATH);
+
+    await screen.findByRole('heading', { level: 1, name: '겨울의 영사기사' });
+    await waitFor(() => {
+      expect(externalBadges()).toEqual(['TMDB7.8/10(1,234)']);
+    });
+    expect(screen.getByRole('list', { name: '외부 평점' }).getAttribute('aria-busy')).toBeNull();
+  });
+
+  it('OMDb 평점 요청이 실패해도 상세는 그대로이고 평점 자리만 접는다(다시 보내지 않는다)', async () => {
+    const api = mockAuthApi({
+      routes: {
+        [DETAIL]: () => jsonResponse(movieFixture),
+        [RATINGS]: () => problemResponse(500, 'INTERNAL_ERROR'),
+        [BOOKING]: () => jsonResponse([]),
+      },
+    });
+    renderRoute(PATH);
+
+    await screen.findByRole('heading', { level: 1, name: '겨울의 영사기사' });
+    await waitFor(() => {
+      expect(externalBadges()).toEqual(['TMDB7.8/10(1,234)']);
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('외부 평점을 불러오는 중이에요')).toBeNull();
+    expect(api.keys().filter((key) => key === RATINGS)).toHaveLength(1);
+  });
+
+  it('TMDB 평점도 OMDb 평점도 없으면 외부 평점 줄을 그리지 않는다', async () => {
+    mockAuthApi({
+      routes: {
+        [DETAIL]: () => jsonResponse({ ...movieFixture, ratings: [] }),
+        [RATINGS]: () => jsonResponse([]),
+        [BOOKING]: () => jsonResponse([]),
+      },
+    });
+    renderRoute(PATH);
+
+    await screen.findByRole('heading', { level: 1, name: '겨울의 영사기사' });
+    await waitFor(() => {
+      expect(screen.queryByRole('list', { name: '외부 평점' })).toBeNull();
+    });
   });
 
   it('예매 메뉴: 열면 새 탭 링크 4줄, Esc 로 닫고 버튼으로 포커스를 돌린다', async () => {
@@ -262,6 +359,7 @@ describe('MoviePage', () => {
       routes: {
         [DETAIL]: () =>
           jsonResponse({ ...movieFixture, murabel: { averageRating: null, recordCount: 0 }, records: [], ratings: [] }),
+        [RATINGS]: () => jsonResponse([]),
         [BOOKING]: () => jsonResponse([]),
       },
     });
@@ -271,7 +369,9 @@ describe('MoviePage', () => {
     expect(screen.getByText('아직 평점이 없어요')).toBeTruthy();
     expect(screen.getByText('(0명)')).toBeTruthy();
     expect(screen.getByText(/첫 번째 감상평을 남겨 보세요/)).toBeTruthy();
-    expect(screen.queryByRole('list', { name: '외부 평점' })).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByRole('list', { name: '외부 평점' })).toBeNull();
+    });
   });
 
   it('404: CONTENT_NOT_FOUND 면 찾을 수 없다고 안내하고 예매 링크는 남지 않는다', async () => {
