@@ -115,7 +115,7 @@ int revokeIfActive(@Param("hash") String hash, @Param("now") LocalDateTime now);
 
 **만료된 리프레시 토큰 정리**
 
-재발급할 때마다 새 행이 생기므로 지우지 않으면 `refresh_tokens`가 계속 늘어납니다. `RefreshTokenCleanupScheduler`가 매일 04:00(Asia/Seoul)에 만료 시각(`expires_at`)이 지난 지 보관 기간(기본 7일)이 넘은 행을 지웁니다. 폐기 여부는 보지 않습니다.
+재발급할 때마다 새 행이 생기므로 지우지 않으면 `refresh_tokens`가 계속 늘어납니다. `RefreshTokenCleanupScheduler`가 매일 04:00(Asia/Seoul)에 만료 시각(`expires_at`)이 지난 지 보관 기간(기본 7일)이 넘은 행을 지웁니다. 폐기 여부는 보지 않습니다. 발급·만료·폐기 시각과 정리 기준 시각은 모두 서비스 `Clock`(`TimeConfig`, Asia/Seoul) 기준 로컬 시각이라, JVM 기본 시간대와 상관없이 같은 기준으로 비교합니다.
 
 - **폐기됐지만 아직 만료되지 않은 행은 남깁니다.** 재사용 탐지는 폐기된 행이 남아 있어야 동작합니다. `refresh()`는 해시로 행을 찾지 못하면 "모르는 토큰"으로 401 만 내고 family 를 폐기하지 않으므로, 이 행을 지우면 탈취된 토큰이 다시 와도 탐지하지 못합니다.
 - **만료 뒤 보관 기간이 지난 행은 탐지에 필요 없습니다.** 만료된 토큰은 행이 있어도 재발급에 쓰이지 않습니다. 리프레시 쿠키의 `Max-Age`가 토큰 TTL(`app.jwt.refresh-token-ttl-seconds`)과 같아, 정상 브라우저는 만료된 토큰을 보내지 않습니다. 한 family 안에서는 뒤에 발급된 토큰일수록 늦게 만료되므로, 지워지는 것은 늘 체인의 앞쪽 토큰이고 살아 있는 로그인의 마지막 토큰은 남습니다. 지워진 토큰이 다시 오면 다른 무효 토큰과 같은 401 `REFRESH_INVALID`입니다. 보관 기간은 시계 오차에 대한 여유이자 만료 직후 조사용 기록(`user_agent`, `ip_address`)을 남겨 두는 기간입니다.

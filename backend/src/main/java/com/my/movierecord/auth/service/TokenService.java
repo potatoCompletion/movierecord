@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Base64;
@@ -28,6 +29,9 @@ import java.util.UUID;
  *
  * <p>리프레시 토큰은 원문이 아니라 SHA-256 해시로 DB에 저장하고 DB 만으로 판정한다. 재발급할 때 이전 토큰을 폐기(rotation)하고, 이미 폐기된 토큰이
  * 다시 제출되면 같은 family 전체를 폐기한다(재사용 탐지). 재발급할 때마다 사용자 상태를 DB에서 재확인한다.
+ *
+ * <p>발급·만료·폐기 시각({@code issued_at}·{@code expires_at}·{@code revoked_at})은 서비스 {@link Clock}(Asia/Seoul) 기준
+ * 로컬 시각이다. 만료 판정과 정리 작업({@code RefreshTokenCleanupScheduler})도 같은 Clock 을 쓴다.
  */
 @Service
 @Slf4j
@@ -40,15 +44,18 @@ public class TokenService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtProvider jwtProvider;
     private final Duration refreshTtl;
+    private final Clock clock;
 
     public TokenService(UserRepository userRepository,
                         RefreshTokenRepository refreshTokenRepository,
                         JwtProvider jwtProvider,
-                        @Value("${app.jwt.refresh-token-ttl-seconds:1209600}") long refreshTtlSeconds) {
+                        @Value("${app.jwt.refresh-token-ttl-seconds:1209600}") long refreshTtlSeconds,
+                        Clock clock) {
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.jwtProvider = jwtProvider;
         this.refreshTtl = Duration.ofSeconds(refreshTtlSeconds);
+        this.clock = clock;
     }
 
     @Transactional
@@ -68,7 +75,7 @@ public class TokenService {
         RefreshToken token = refreshTokenRepository.findByTokenHash(hash)
                 .orElseThrow(() -> new InvalidRefreshTokenException("Unknown refresh token"));
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
 
         if (token.isRevoked()) {
             // 이미 폐기된 토큰의 재제출 → 재사용 탐지: family 전체 폐기.
@@ -103,7 +110,7 @@ public class TokenService {
     /** 회원 탈퇴/강제 로그아웃 시 해당 사용자의 모든 리프레시 토큰을 폐기한다(재갱신 차단). 조건부 UPDATE 한 번이다. */
     @Transactional
     public void revokeAllForUser(Long userId) {
-        refreshTokenRepository.revokeAllOfUserIfActive(userId, LocalDateTime.now());
+        refreshTokenRepository.revokeAllOfUserIfActive(userId, LocalDateTime.now(clock));
     }
 
     /**
@@ -117,7 +124,7 @@ public class TokenService {
         String hash = sha256(rawRefreshToken);
         refreshTokenRepository.findByTokenHash(hash).ifPresent(token -> {
             // family id 는 바뀌지 않으므로 이 조회로 충분하다. 폐기는 조건부 UPDATE(토큰 자체 포함)로 한다.
-            revokeFamily(token.getFamilyId(), LocalDateTime.now());
+            revokeFamily(token.getFamilyId(), LocalDateTime.now(clock));
         });
     }
 
@@ -130,7 +137,7 @@ public class TokenService {
         if (familyId == null || familyId.isBlank() || userId == null) {
             return;
         }
-        int revoked = refreshTokenRepository.revokeFamilyOfUserIfActive(familyId, userId, LocalDateTime.now());
+        int revoked = refreshTokenRepository.revokeFamilyOfUserIfActive(familyId, userId, LocalDateTime.now(clock));
         log.debug("로그아웃: 로그인 id 로 리프레시 토큰 {}개 폐기", revoked);
     }
 
@@ -140,7 +147,7 @@ public class TokenService {
 
         String rawRefreshToken = generateRawRefreshToken();
         String hash = sha256(rawRefreshToken);
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
 
         RefreshToken entity = RefreshToken.builder()
                 .userId(user.getId())

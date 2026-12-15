@@ -4,11 +4,13 @@ import com.my.movierecord.auth.service.RefreshTokenCleanupService;
 import org.junit.jupiter.api.Test;
 import org.springframework.scheduling.annotation.Scheduled;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -16,15 +18,15 @@ import static org.mockito.Mockito.verify;
 class RefreshTokenCleanupSchedulerTest {
 
     private final RefreshTokenCleanupService cleanupService = mock(RefreshTokenCleanupService.class);
-    private final RefreshTokenCleanupScheduler scheduler = new RefreshTokenCleanupScheduler(cleanupService);
+    /** KST 2026-12-11 04:00. UTC 로는 12-10 19:00 이라, 기준 시각이 JVM 시간대가 아니라 Clock(Asia/Seoul)을 따르는지 드러난다. */
+    private final Clock clock = Clock.fixed(Instant.parse("2026-12-10T19:00:00Z"), ZoneId.of("Asia/Seoul"));
+    private final RefreshTokenCleanupScheduler scheduler = new RefreshTokenCleanupScheduler(cleanupService, clock);
 
     @Test
-    void 지금_시각을_기준으로_정리를_부른다() {
-        LocalDateTime before = LocalDateTime.now();
-
+    void 서비스_Clock_의_지금_시각을_기준으로_정리를_부른다() {
         scheduler.purgeExpiredTokens();
 
-        verify(cleanupService).purgeExpired(argThat(now -> !now.isBefore(before) && !now.isAfter(LocalDateTime.now())));
+        verify(cleanupService).purgeExpired(LocalDateTime.of(2026, 12, 11, 4, 0));
     }
 
     @Test

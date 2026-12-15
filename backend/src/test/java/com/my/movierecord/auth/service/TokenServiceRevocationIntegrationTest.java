@@ -19,6 +19,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.List;
@@ -40,6 +41,9 @@ class TokenServiceRevocationIntegrationTest {
     UserRepository userRepository;
     @Autowired
     RefreshTokenRepository refreshTokenRepository;
+    /** 서비스 Clock(Asia/Seoul). TokenService 가 만료 판정에 쓰는 것과 같은 기준으로 테스트 행의 시각을 만든다. */
+    @Autowired
+    Clock clock;
 
 
     private User user;
@@ -97,8 +101,8 @@ class TokenServiceRevocationIntegrationTest {
                 .userId(user.getId())
                 .tokenHash(sha256(raw))
                 .familyId("fam-expired")
-                .issuedAt(LocalDateTime.now().minusDays(15))
-                .expiresAt(LocalDateTime.now().minusDays(1))
+                .issuedAt(LocalDateTime.now(clock).minusDays(15))
+                .expiresAt(LocalDateTime.now(clock).minusDays(1))
                 .build());
 
         assertThatThrownBy(() -> tokenService.refresh(raw)).isInstanceOf(ExpiredRefreshTokenException.class);

@@ -29,9 +29,12 @@ import org.springframework.data.redis.cache.RedisCacheWriter;
  *
  * <p>저장({@link #put})은 Lettuce 처럼 비동기 명령을 쓸 수 있는 연결이면 요청 스레드가 기다리지 않는다. Spring Data Redis 4 의
  * 기본 writer({@code DefaultRedisCacheWriter#put})도 이때 비동기 저장({@code store})을 시작하고 결과를 버리므로, 저장 실패가
- * 이 래퍼에도 {@link FailOpenCacheErrorHandler}에도 오지 않아 로그도 cooldown 도 없었다. 그래서 fail-open 캐시의 저장은
- * 여기서 직접 {@link RedisCacheWriter#store}를 부르고 그 결과를 받아, 실패하면 로그를 남기고 cooldown 을 시작한다.
+ * 이 래퍼에도 {@link FailOpenCacheErrorHandler}에도 오지 않아 로그도 cooldown 도 없었다. 그래서 비동기를 쓸 수 있으면 모든
+ * 캐시의 저장을 여기서 직접 {@link RedisCacheWriter#store}로 보내고 그 결과를 받는다. 실패하면 fail-open 캐시는 로그를 남기고
+ * cooldown 을 시작하고, 목록에 없는 캐시는 WARN 로그만 남긴다(건너뛰지 않는다). 어느 쪽도 요청은 저장을 기다리지 않는다.
  * 위임 writer 의 즉시 쓰기 설정({@code immediateWrites})은 보지 않는다. 지금 구성({@link CacheConfig})은 기본값(비동기)이다.
+ * Redis 가 멈춰도(연결은 살아 있고 응답이 없음) 비동기 저장은 Lettuce 명령 타임아웃({@code spring.data.redis.timeout})에
+ * 실패로 끝난다. Spring Boot 가 Lettuce 의 명령 타임아웃({@code TimeoutOptions})을 켜 두기 때문이다.
  *
  * <p>오류 자체는 그대로 던진다. {@link FailOpenCacheErrorHandler}가 로그를 남기고 캐시 미스로 바꾼다. 캐시를 채우는 원래
  * 메서드({@code valueLoader})의 예외는 Redis 오류가 아니므로 {@code cooldown} 을 시작하지 않는다.
@@ -149,9 +152,13 @@ public class FailOpenRedisCacheWriter implements RedisCacheWriter {
         if (admission == Admission.BYPASS) {
             return;
         }
-        if (failOpenCaches.contains(name) && delegate.supportsAsyncRetrieve()) {
-            // 기본 writer 처럼 기다리지 않되, 결과를 받아 실패를 기록하고 cooldown 을 시작한다(클래스 설명 참고).
-            callAsync(name, admission, () -> delegate.store(name, key, value, ttl));
+        if (delegate.supportsAsyncRetrieve()) {
+            // 기본 writer 처럼 기다리지 않되, 결과를 받아 실패를 기록한다(클래스 설명 참고).
+            callAsync(name, admission, () -> delegate.store(name, key, value, ttl)).whenComplete((ignored, error) -> {
+                if (error != null && !failOpenCaches.contains(name)) {
+                    logAsyncStoreFailure(name, error);
+                }
+            });
             return;
         }
         call(name, admission, () -> {
@@ -273,6 +280,15 @@ public class FailOpenRedisCacheWriter implements RedisCacheWriter {
             log.warn("Redis cache {} failed; bypassing fail-open caches for {} ms: {}", name,
                     cooldownNanos / 1_000_000, NestedExceptionUtils.getMostSpecificCause(error).toString());
         }
+    }
+
+    /**
+     * 목록에 없는 캐시의 비동기 저장 실패. 요청은 이미 끝났으므로 오류 처리기로 보낼 곳이 없어 여기서 로그만 남긴다. 키는 남기지 않는다
+     * (캐시 키에 검색어 등 사용자 입력이 들어갈 수 있다). 원인은 {@link #tripIfFailOpen}과 같은 이유로 가장 안쪽 것을 적는다.
+     */
+    private static void logAsyncStoreFailure(String name, Throwable error) {
+        log.warn("Redis cache {} async store failed; value not cached: {}", name,
+                NestedExceptionUtils.getMostSpecificCause(error).toString());
     }
 
     private void recover(String name) {

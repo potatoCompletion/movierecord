@@ -3,6 +3,7 @@ package com.my.movierecord.auth.security;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import lombok.extern.slf4j.Slf4j;
@@ -12,8 +13,8 @@ import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Date;
 import java.util.Optional;
 
@@ -37,10 +38,13 @@ public class JwtProvider {
     private final long accessTokenTtlSeconds;
     /** 로그아웃용으로 만료된 토큰을 받는 한도. 리프레시 토큰 수명보다 오래 지난 토큰의 로그인은 이미 끝났다. */
     private final Duration expiredLogoutWindow;
+    /** 발급 시각·만료 검사 기준. JWT 의 iat·exp 는 시간대가 없는 절대 시각이라 Clock 의 시간대와 무관하다. */
+    private final Clock clock;
 
     public JwtProvider(@Value("${app.jwt.secret}") String secret,
                        @Value("${app.jwt.access-token-ttl-seconds:900}") long accessTokenTtlSeconds,
-                       @Value("${app.jwt.refresh-token-ttl-seconds:1209600}") long refreshTokenTtlSeconds) {
+                       @Value("${app.jwt.refresh-token-ttl-seconds:1209600}") long refreshTokenTtlSeconds,
+                       Clock clock) {
         byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
         if (keyBytes.length < 32) {
             throw new IllegalStateException(
@@ -49,6 +53,7 @@ public class JwtProvider {
         this.key = Keys.hmacShaKeyFor(keyBytes);
         this.accessTokenTtlSeconds = accessTokenTtlSeconds;
         this.expiredLogoutWindow = Duration.ofSeconds(refreshTokenTtlSeconds);
+        this.clock = clock;
     }
 
     public Duration accessTokenTtl() {
@@ -58,7 +63,7 @@ public class JwtProvider {
     /** @param sessionId 리프레시 토큰 family id(로그인 id). null 이면 클레임을 넣지 않는다(테스트에서 예전 토큰을 만들 때). */
     public String createAccessToken(String username, Long userId, String role, String nickname,
                                     @Nullable String sessionId) {
-        Date now = new Date();
+        Date now = Date.from(clock.instant());
         Date expiry = new Date(now.getTime() + accessTokenTtlSeconds * 1000);
         return Jwts.builder()
                 .subject(username)
@@ -75,9 +80,7 @@ public class JwtProvider {
     /** 서명·만료가 유효하면 클레임을 반환하고, 그 외(만료/변조/형식오류)에는 빈 값을 반환한다. */
     public Optional<AccessTokenClaims> parseAccessToken(String token) {
         try {
-            Claims claims = Jwts.parser()
-                    .verifyWith(key)
-                    .build()
+            Claims claims = parser()
                     .parseSignedClaims(token)
                     .getPayload();
             Long userId = claims.get(CLAIM_USER_ID, Number.class) instanceof Number n ? n.longValue() : null;
@@ -103,7 +106,7 @@ public class JwtProvider {
         try {
             Claims claims;
             try {
-                claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+                claims = parser().parseSignedClaims(token).getPayload();
             } catch (ExpiredJwtException e) {
                 claims = e.getClaims();
                 if (expiredTooLongAgo(claims.getExpiration())) {
@@ -123,8 +126,12 @@ public class JwtProvider {
         }
     }
 
+    private JwtParser parser() {
+        return Jwts.parser().verifyWith(key).clock(() -> Date.from(clock.instant())).build();
+    }
+
     private boolean expiredTooLongAgo(@Nullable Date expiration) {
-        return expiration == null || expiration.toInstant().plus(expiredLogoutWindow).isBefore(Instant.now());
+        return expiration == null || expiration.toInstant().plus(expiredLogoutWindow).isBefore(clock.instant());
     }
 
     /** 로그아웃할 로그인. {@code sessionId}는 리프레시 토큰 family id 다. */

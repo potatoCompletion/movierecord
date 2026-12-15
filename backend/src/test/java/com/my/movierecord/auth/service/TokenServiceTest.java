@@ -18,7 +18,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,11 +43,47 @@ class TokenServiceTest {
     @Mock
     private JwtProvider jwtProvider;
 
+    /** KST 2026-12-11 00:30. UTC 로는 아직 12-10 15:30 이라, 시각이 JVM 시간대가 아니라 Clock(Asia/Seoul)을 따르는지 드러난다. */
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-10T15:30:00Z"), ZoneId.of("Asia/Seoul"));
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 11, 0, 30);
+
     private TokenService tokenService;
 
     @BeforeEach
     void setUp() {
-        tokenService = new TokenService(userRepository, refreshTokenRepository, jwtProvider, 1209600);
+        tokenService = new TokenService(userRepository, refreshTokenRepository, jwtProvider, 1209600, CLOCK);
+    }
+
+    @Test
+    @DisplayName("발급 시각·만료 시각은 서비스 Clock(Asia/Seoul) 기준 로컬 시각이다(만료 = 발급 + 14일)")
+    void issue_usesServiceClock() {
+        given(jwtProvider.createAccessToken(anyString(), any(), anyString(), any(), any())).willReturn("access-jwt");
+
+        tokenService.issueTokenPair(activeUser(1L, "alice"));
+
+        ArgumentCaptor<RefreshToken> saved = ArgumentCaptor.forClass(RefreshToken.class);
+        verify(refreshTokenRepository).save(saved.capture());
+        assertThat(saved.getValue().getIssuedAt()).isEqualTo(NOW);
+        assertThat(saved.getValue().getExpiresAt()).isEqualTo(NOW.plusDays(14));
+    }
+
+    @Test
+    @DisplayName("refresh: 만료 판정과 폐기 시각은 서비스 Clock 기준이다(만료 1초 전은 재발급, 1초 지나면 만료)")
+    void refresh_expiryBoundary_usesServiceClock() {
+        RefreshToken almost = token(1L, "fam-a", NOW.plusSeconds(1));
+        given(refreshTokenRepository.findByTokenHash(anyString())).willReturn(Optional.of(almost));
+        given(refreshTokenRepository.revokeIfActive(anyString(), any())).willReturn(1);
+        given(userRepository.findById(1L)).willReturn(Optional.of(activeUser(1L, "alice")));
+        given(jwtProvider.createAccessToken(anyString(), any(), anyString(), any(), any())).willReturn("new-access");
+
+        tokenService.refresh("raw-a");
+        verify(refreshTokenRepository).revokeIfActive(anyString(), eq(NOW));
+
+        RefreshToken expired = token(1L, "fam-b", NOW.minusSeconds(1));
+        given(refreshTokenRepository.findByTokenHash(anyString())).willReturn(Optional.of(expired));
+
+        assertThatThrownBy(() -> tokenService.refresh("raw-b")).isInstanceOf(ExpiredRefreshTokenException.class);
+        assertThat(expired.getRevokedAt()).isEqualTo(NOW);
     }
 
     @Test
@@ -100,7 +139,7 @@ class TokenServiceTest {
     @DisplayName("refresh: 이미 폐기된 토큰 재사용 시 family 전체 폐기 후 401")
     void refresh_reuseDetected_revokesFamily() {
         RefreshToken revoked = validToken(1L, "fam-1");
-        revoked.revoke(LocalDateTime.now().minusMinutes(1));
+        revoked.revoke(NOW.minusMinutes(1));
         given(refreshTokenRepository.findByTokenHash(anyString())).willReturn(Optional.of(revoked));
 
         assertThatThrownBy(() -> tokenService.refresh("raw-refresh"))
@@ -115,8 +154,8 @@ class TokenServiceTest {
     void refresh_expiredToken_throws() {
         RefreshToken expired = RefreshToken.builder()
                 .userId(1L).tokenHash("h").familyId("fam-1")
-                .issuedAt(LocalDateTime.now().minusDays(20))
-                .expiresAt(LocalDateTime.now().minusDays(1))
+                .issuedAt(NOW.minusDays(20))
+                .expiresAt(NOW.minusDays(1))
                 .build();
         given(refreshTokenRepository.findByTokenHash(anyString())).willReturn(Optional.of(expired));
 
@@ -167,7 +206,7 @@ class TokenServiceTest {
     void revokeSession_revokesFamilyOfUser() {
         tokenService.revokeSession("fam-9", 1L);
 
-        verify(refreshTokenRepository).revokeFamilyOfUserIfActive(eq("fam-9"), eq(1L), any());
+        verify(refreshTokenRepository).revokeFamilyOfUserIfActive(eq("fam-9"), eq(1L), eq(NOW));
     }
 
     @Test
@@ -183,7 +222,7 @@ class TokenServiceTest {
     void revokeAllForUser_conditionalUpdate() {
         tokenService.revokeAllForUser(7L);
 
-        verify(refreshTokenRepository).revokeAllOfUserIfActive(eq(7L), any());
+        verify(refreshTokenRepository).revokeAllOfUserIfActive(eq(7L), eq(NOW));
     }
 
     @Test
@@ -219,12 +258,16 @@ class TokenServiceTest {
     }
 
     private RefreshToken validToken(Long userId, String familyId) {
+        return token(userId, familyId, NOW.plusDays(14));
+    }
+
+    private RefreshToken token(Long userId, String familyId, LocalDateTime expiresAt) {
         return RefreshToken.builder()
                 .userId(userId)
                 .tokenHash("hash-" + familyId)
                 .familyId(familyId)
-                .issuedAt(LocalDateTime.now().minusMinutes(1))
-                .expiresAt(LocalDateTime.now().plusDays(14))
+                .issuedAt(expiresAt.minusDays(14))
+                .expiresAt(expiresAt)
                 .build();
     }
 }

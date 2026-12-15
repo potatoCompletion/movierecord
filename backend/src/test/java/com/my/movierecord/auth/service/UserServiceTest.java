@@ -5,15 +5,19 @@ import com.my.movierecord.auth.dto.SignupForm;
 import com.my.movierecord.auth.enums.UserStatus;
 import com.my.movierecord.auth.exception.UserAlreadyExistsException;
 import com.my.movierecord.auth.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,8 +36,31 @@ class UserServiceTest {
     @Mock
     PasswordEncoder passwordEncoder;
 
-    @InjectMocks
+    /** KST 2026-12-11 00:30. UTC 로는 아직 12-10 이다. */
+    static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-10T15:30:00Z"), ZoneId.of("Asia/Seoul"));
+
     UserService userService;
+
+    @BeforeEach
+    void setUp() {
+        userService = new UserService(userRepository, passwordEncoder, CLOCK);
+    }
+
+    @Test
+    void recordLogin_마지막_로그인_시각을_서비스_Clock_기준으로_남긴다() {
+        User user = User.builder()
+                .username("alice")
+                .password("{noop}pw")
+                .name("앨리스")
+                .status(UserStatus.ACTIVE)
+                .role("ROLE_USER")
+                .build();
+        given(userRepository.findByUsername("alice")).willReturn(Optional.of(user));
+
+        userService.recordLogin("alice");
+
+        assertThat(user.getLastLoginAt()).isEqualTo(LocalDateTime.of(2026, 12, 11, 0, 30));
+    }
 
     @Test
     void signup_새사용자_인코딩된_비밀번호로_저장() {
