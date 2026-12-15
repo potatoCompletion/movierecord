@@ -3,7 +3,7 @@
 - 대상: `movierecord` (Spring Boot 4.0.5 / Spring Security 7.0.4, `backend/build.gradle:3`, Boot BOM의 `spring-security.version=7.0.4`)
 - 목표 구조: nginx가 TLS 종료 + React(Vite) 정적 파일 서빙, 같은 origin에서 `/api/**`·OAuth2 브라우저 리다이렉트 경로만 Spring으로 프록시
 - 이 문서는 설계만 다룬다. 저장소 파일은 수정하지 않았다.
-- 표기: `파일:줄`은 현재(master `ea4a261`) 기준. "확인 필요"는 직접 검증하지 못한 항목.
+- 표기: 코드 위치는 줄 번호 대신 클래스·메서드·설정 키 이름으로 가리킨다(2026-12-15 master `51fc242`와 대조). 본문의 "현재"·"현"은 설계 당시(master `ea4a261`)를 뜻한다. 그 뒤 삭제되거나 옮겨진 코드는 "→ 현재 …"로 지금 대응하는 곳을 덧붙였다. 설계 이후 구현된 현재 동작은 [docs/auth.md](../auth.md)와 [결정 사항](README.md#결정-사항)에 있다. "확인 필요"는 직접 검증하지 못한 항목.
 
 ---
 
@@ -11,25 +11,25 @@
 
 | 영역 | 현재 동작 | 근거 |
 |---|---|---|
-| 필터 체인 | 단일 체인, STATELESS, 폼 로그인 + OAuth2 로그인 | `config/SecurityConfig.java:90-153` |
-| 폼 로그인 | `loginProcessingUrl("/login")`, 성공/실패 핸들러가 302 리다이렉트 | `SecurityConfig.java:128-134`, `LoginSuccessHandler.java:36-42`(→`/records`), `LoginFailureHandler.java:20-28`(→`/auth/login?withdrawn|disabled|error`) |
-| 계정 상태 | PENDING·WITHDRAWN·OAuth 전용 계정을 각각 다른 인증 예외로 구분 | `auth/service/UserService.java:30-44` |
-| OAuth2 상태 | `CustomOAuth2UserService`가 `account_pending`/`account_withdrawn` 에러코드로 예외 | `CustomOAuth2UserService.java:48-53` |
-| OAuth2 핸들러 | 성공→토큰 쿠키 + `/records`, 실패→에러코드 switch로 `/auth/login?…` | `OAuth2LoginSuccessHandler.java:35-41`, `OAuth2LoginFailureHandler.java:19-27` |
-| 토큰 쿠키 | `ACCESS_TOKEN`(Path=/), `REFRESH_TOKEN`(Path=**/auth**), 둘 다 HttpOnly·SameSite=Lax·prod Secure | `auth/security/CookieUtil.java:27-29, 43-46, 61-70`, `docs/auth.md:76-78` |
-| JWT 필터 | 매 요청 `ACCESS_TOKEN` 쿠키 파싱 → SecurityContext 구성. 실패는 조용히 무시 | `JwtAuthenticationFilter.java:33-37` |
-| 리프레시 | `POST /auth/token/refresh` → 204 + 새 쿠키, 로그아웃 `POST /auth/logout` → `redirect:/` | `AuthController.java:82-90, 96-101`, permitAll: `SecurityConfig.java:107` |
-| 재발급/재사용 탐지 | 폐기된 토큰 재제출 또는 CAS 0행이면 **family 전체 폐기** | `TokenService.java:77-81, 92-96`, `docs/auth.md:100-102`, [docs/troubleshooting.md](../troubleshooting.md#리프레시-토큰-동시-재발급-레이스) |
-| CSRF | `CookieCsrfTokenRepository.withHttpOnlyFalse()` + `NullAuthenticatedSessionStrategy`(XSRF 쿠키 삭제 회귀 방지) | `SecurityConfig.java:117-125`, `docs/troubleshooting.md:13-17`, `docs/auth.md:125` |
-| 미인증 처리 | `/api/` 또는 JSON Accept면 401 JSON, 아니면 `/auth/login` 302 | `RestAuthenticationEntryPoint.java:29-46` |
-| 접근 거부 | 필터 단계: 별도 핸들러 없음(기본 403). MVC 단계: `GlobalExceptionHandler`가 뷰 또는 JSON | `SecurityConfig.java:137`, `GlobalExceptionHandler.java:86-92, 123-128` |
-| 에러 바디 | `ApiErrorResponse(status, error, message, path)` — 기계가 읽을 `code` 없음 | `common/exception/ApiErrorResponse.java:8` |
-| 관리자 | `/admin/**` hasRole ADMIN, 강제 탈퇴 시 `revokeAllForUser` | `SecurityConfig.java:110`, `AdminController.java:33-46` |
-| OAuth2 인가요청 저장 | 서명 쿠키 `OAUTH2_AUTH_REQUEST`, SameSite=Lax, 10분 | `CookieOAuth2AuthorizationRequestRepository.java:33-37` |
-| 프록시 | prod `server.forward-headers-strategy=framework`, redirect-uri `{baseUrl}/login/oauth2/code/{registrationId}` | `application-prod.properties:1`, `application.properties:20` |
-| nginx 레이트리밋 | `auth` zone 5r/m, `location ~ ^/(login|auth/(login|signup))` | `nginx/default.conf:2, 29-31` |
+| 필터 체인 | 단일 체인, STATELESS, 폼 로그인 + OAuth2 로그인 | `config/SecurityConfig#securityFilterChain` |
+| 폼 로그인 | `loginProcessingUrl("/login")`, 성공/실패 핸들러가 302 리다이렉트 | `SecurityConfig#securityFilterChain`의 `formLogin(...)`, `LoginSuccessHandler`(→`/records`), `LoginFailureHandler`(→`/auth/login?withdrawn|disabled|error`). 셋 다 PR #29에서 삭제 → 현재 `auth/api/AuthApiController#login` |
+| 계정 상태 | PENDING·WITHDRAWN·OAuth 전용 계정을 각각 다른 인증 예외로 구분 | `auth/service/UserService#loadUserByUsername` → 현재는 상태를 플래그로만 넘기고 `config/FormLoginAuthenticationConfig`가 판정 |
+| OAuth2 상태 | `CustomOAuth2UserService`가 `account_pending`/`account_withdrawn` 에러코드로 예외 | `CustomOAuth2UserService#loadUser` |
+| OAuth2 핸들러 | 성공→토큰 쿠키 + `/records`, 실패→에러코드 switch로 `/auth/login?…` | `OAuth2LoginSuccessHandler#onAuthenticationSuccess`, `OAuth2LoginFailureHandler#onAuthenticationFailure` → 현재 리다이렉트 대상은 설정 `app.auth.oauth2-redirect.*` |
+| 토큰 쿠키 | `ACCESS_TOKEN`(Path=/), `REFRESH_TOKEN`(Path=**/auth**), 둘 다 HttpOnly·SameSite=Lax·prod Secure | `auth/security/CookieUtil`(쿠키 이름·Path 상수, `cookie()`) → 현재 리프레시 Path는 `REFRESH_PATH`(`/api/auth`), [docs/auth.md 2장](../auth.md#2-토큰-기반-stateless-인증--jwt-액세스-토큰--서버-보관-리프레시-토큰) |
+| JWT 필터 | 매 요청 `ACCESS_TOKEN` 쿠키 파싱 → SecurityContext 구성. 실패는 조용히 무시 | `JwtAuthenticationFilter#doFilterInternal` |
+| 리프레시 | `POST /auth/token/refresh` → 204 + 새 쿠키, 로그아웃 `POST /auth/logout` → `redirect:/` | `AuthController#refresh`(PR #26에서 삭제 → 현재 `AuthApiController#refreshTokens`), `AuthController#logout`, permitAll: `SecurityConfig#securityFilterChain` |
+| 재발급/재사용 탐지 | 폐기된 토큰 재제출 또는 CAS 0행이면 **family 전체 폐기** | `TokenService#refresh`(재사용 탐지, 조건부 UPDATE CAS), [docs/auth.md 2장](../auth.md#2-토큰-기반-stateless-인증--jwt-액세스-토큰--서버-보관-리프레시-토큰), [docs/troubleshooting.md](../troubleshooting.md#리프레시-토큰-동시-재발급-레이스) |
+| CSRF | `CookieCsrfTokenRepository.withHttpOnlyFalse()` + `NullAuthenticatedSessionStrategy`(XSRF 쿠키 삭제 회귀 방지) | `SecurityConfig#securityFilterChain`의 `csrf(...)`, [docs/troubleshooting.md](../troubleshooting.md#json-응답-뒤-폼-post가-403), [docs/auth.md 2장](../auth.md#2-토큰-기반-stateless-인증--jwt-액세스-토큰--서버-보관-리프레시-토큰) |
+| 미인증 처리 | `/api/` 또는 JSON Accept면 401 JSON, 아니면 `/auth/login` 302 | `RestAuthenticationEntryPoint#commence` |
+| 접근 거부 | 필터 단계: 별도 핸들러 없음(기본 403). MVC 단계: `GlobalExceptionHandler`가 뷰 또는 JSON | `SecurityConfig#securityFilterChain`의 `exceptionHandling(...)` → 현재 `ApiAccessDeniedHandler`도 등록, `GlobalExceptionHandler#handleForbidden`·`isRestRequest` |
+| 에러 바디 | `ApiErrorResponse(status, error, message, path)` — 기계가 읽을 `code` 없음 | `common/exception/ApiErrorResponse` |
+| 관리자 | `/admin/**` hasRole ADMIN, 강제 탈퇴 시 `revokeAllForUser` | `SecurityConfig#securityFilterChain`, `AdminController#withdrawUser` |
+| OAuth2 인가요청 저장 | 서명 쿠키 `OAUTH2_AUTH_REQUEST`, SameSite=Lax, 10분 | `CookieOAuth2AuthorizationRequestRepository`(`COOKIE_NAME`, `SAME_SITE`, `MAX_AGE`) |
+| 프록시 | prod `server.forward-headers-strategy=framework`, redirect-uri `{baseUrl}/login/oauth2/code/{registrationId}` | `application-prod.properties`의 `server.forward-headers-strategy`, `application.properties`의 `spring.security.oauth2.client.registration.naver.redirect-uri` |
+| nginx 레이트리밋 | `auth` zone 5r/m, `location ~ ^/(login|auth/(login|signup))` | `nginx/default.conf`의 `auth` zone과 해당 `location` → 현재 `auth_post` zone과 `location ~ ^/api/auth/(login|signup)$` |
 
-> 참고(현재 동작의 부수 효과): `nginx/default.conf:30`의 정규식은 끝 앵커가 없어 `/login/oauth2/code/*`(OAuth2 콜백)와 `GET /auth/login`(페이지 조회)까지 5r/m `auth` zone에 걸린다. 이번 전환에서 의도적으로 다시 정리한다(7장).
+> 참고(현재 동작의 부수 효과): `nginx/default.conf`의 `location ~ ^/(login|auth/(login|signup))` 정규식은 끝 앵커가 없어 `/login/oauth2/code/*`(OAuth2 콜백)와 `GET /auth/login`(페이지 조회)까지 5r/m `auth` zone에 걸린다. 이번 전환에서 의도적으로 다시 정리한다(7장).
 
 ---
 
@@ -47,13 +47,13 @@
 
 근거 요약:
 - 같은 origin(nginx가 SPA와 API를 같이 서빙)이라 쿠키의 단점(CORS·서드파티 쿠키)이 없다.
-- 기존 설계(`docs/auth.md:76-78`)와 재발급/재사용 탐지 원장을 그대로 쓸 수 있다.
+- 기존 설계([docs/auth.md 2장](../auth.md#2-토큰-기반-stateless-인증--jwt-액세스-토큰--서버-보관-리프레시-토큰))와 재발급/재사용 탐지 원장을 그대로 쓸 수 있다.
 - CSRF는 이미 쿠키 저장소 기반으로 운영 중이며 Spring Security 7에 SPA 전용 설정이 있다(2장).
 - `mu-ra-bel.com`과 `www.mu-ra-bel.com`은 **같은 site**이므로 SameSite=Lax만으로는 CSRF 방어가 완전하지 않다 → CSRF 토큰 유지가 필요하다.
 
 유지/변경할 쿠키 속성:
 - `ACCESS_TOKEN`: HttpOnly, Secure(prod), SameSite=Lax, Path=`/` 유지. (Path를 `/api`로 좁히는 것도 가능하지만 OAuth2 성공 직후 `/auth/callback` 정적 페이지는 쿠키가 필요 없으므로 `/api`로 좁혀도 무방. 선택 사항, 열린 질문 Q5)
-- `REFRESH_TOKEN`: Path를 **`/auth` → `/api/auth`** 로 변경(`CookieUtil.java:28`). 이유는 4장·3장 참조. SameSite=Lax 유지(OAuth2 IdP 리다이렉트 직후 발급되므로 Strict는 이점이 작고 검증 비용이 큼, 확인 필요).
+- `REFRESH_TOKEN`: Path를 **`/auth` → `/api/auth`** 로 변경(`CookieUtil`의 리프레시 Path 상수, 현재 `REFRESH_PATH`). 이유는 4장·3장 참조. SameSite=Lax 유지(OAuth2 IdP 리다이렉트 직후 발급되므로 Strict는 이점이 작고 검증 비용이 큼, 확인 필요).
 - `OAUTH2_AUTH_REQUEST`: 변경 없음. 콜백은 IdP→우리 도메인 최상위 GET이라 Lax 필수.
 
 XSS 방어는 쿠키 방식에서도 여전히 중요하다(요청 대행은 가능하므로):
@@ -84,14 +84,14 @@ XSS 방어는 쿠키 방식에서도 여전히 중요하다(요청 대행은 가
         // 사라지지만, 대신 매 요청 토큰이 재발급되어 동시 요청 간 쿠키 churn이 생긴다. 세션이 없으므로 no-op 유지.
         .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy()))
 ```
-- 현재 `SecurityConfig.java:118`의 `csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())`를 `spa()`로 교체. 현재는 기본 `XorCsrfTokenRequestAttributeHandler`라서 JS가 쿠키 원문을 헤더로 보내면 **XOR 디코딩 실패로 403**이 된다 — SPA 전환 시 반드시 바꿔야 하는 부분.
-- `NullAuthenticatedSessionStrategy` 유지 이유: 위 주석 + `docs/troubleshooting.md:13-17`. `spa()` 이후에도 회귀 테스트(`SecurityConfigCsrfCookieTest`)는 "쿠키가 이미 있으면 Set-Cookie가 없어야 한다"로 유효하다.
-- 로그아웃은 커스텀 엔드포인트라 `CsrfLogoutHandler`가 동작하지 않는다(`SecurityConfig.java:136`) → 로그아웃 후에도 XSRF 쿠키 유지, SPA 재요청 시 문제없음.
+- 현재 `SecurityConfig#securityFilterChain`의 `csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())`를 `spa()`로 교체. 현재는 기본 `XorCsrfTokenRequestAttributeHandler`라서 JS가 쿠키 원문을 헤더로 보내면 **XOR 디코딩 실패로 403**이 된다 — SPA 전환 시 반드시 바꿔야 하는 부분.
+- `NullAuthenticatedSessionStrategy` 유지 이유: 위 주석 + [docs/troubleshooting.md](../troubleshooting.md#json-응답-뒤-폼-post가-403). `spa()` 이후에도 회귀 테스트(`SecurityConfigCsrfCookieTest`)는 "쿠키가 이미 있으면 Set-Cookie가 없어야 한다"로 유효하다.
+- 로그아웃은 커스텀 엔드포인트라 `CsrfLogoutHandler`가 동작하지 않는다(`SecurityConfig#securityFilterChain`의 `logout(logout -> logout.disable())`) → 로그아웃 후에도 XSRF 쿠키 유지, SPA 재요청 시 문제없음.
 - CSRF 적용 범위: `/api/**`의 모든 상태 변경 메서드(로그인·회원가입·리프레시·로그아웃 포함). **로그인 CSRF**(공격자 계정으로 로그인시키기) 방지를 위해 `/api/auth/login`도 예외로 두지 않는다. OAuth2 콜백은 GET + state 검증이라 CSRF 대상 아님.
 
 ### 프론트엔드 전송 방법 (외부 라이브러리 없이 `fetch` 래퍼)
 ```ts
-// frontend/src/lib/csrf.ts
+// 설계 스케치. 구현은 frontend/src/api/http.ts
 const XSRF_COOKIE = 'XSRF-TOKEN';
 const XSRF_HEADER = 'X-XSRF-TOKEN';
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
@@ -128,7 +128,7 @@ export function withCsrf(init: RequestInit = {}): RequestInit {
 | **C. `POST /api/auth/login` 컨트롤러가 `AuthenticationManager.authenticate()` 호출 (권장)** | 일반 MVC라 `@Valid`·MockMvc 테스트 쉬움, 예외→JSON 매핑을 한 곳에서 | `formLogin`이 만들던 `AuthenticationManager`를 직접 빈으로 등록해야 함 |
 
 구성:
-- `formLogin` 제거(`SecurityConfig.java:128-134`). `AuthenticationManager` 빈 등록:
+- `formLogin` 제거(`SecurityConfig#securityFilterChain`). `AuthenticationManager` 빈 등록(→ 현재 `config/FormLoginAuthenticationConfig#apiAuthenticationManager`):
   ```java
   @Bean
   AuthenticationManager authenticationManager(UserService userService, PasswordEncoder encoder) {
@@ -137,8 +137,8 @@ export function withCsrf(init: RequestInit = {}): RequestInit {
       return new ProviderManager(provider);
   }
   ```
-- `LoginSuccessHandler`/`OAuth2LoginSuccessHandler`의 공통 로직(`recordLogin` → `findByUsername` → `issueTokenPair` → `writeTokens`, 두 핸들러 `:35-41` 중복)을 `AuthSessionService.establish(String username, HttpServletResponse)`로 추출해 로그인 컨트롤러와 OAuth2 성공 핸들러가 공유.
-- `LoginSuccessHandler`, `LoginFailureHandler` 삭제(테스트 지원 `SecurityTestConfig.java:25-33`도 정리).
+- `LoginSuccessHandler`/`OAuth2LoginSuccessHandler`의 공통 로직(`recordLogin` → `findByUsername` → `issueTokenPair` → `writeTokens`, 두 핸들러의 `onAuthenticationSuccess` 중복)을 `AuthSessionService.establish(String username, HttpServletResponse)`로 추출해 로그인 컨트롤러와 OAuth2 성공 핸들러가 공유.
+- `LoginSuccessHandler`, `LoginFailureHandler` 삭제(테스트 지원 `SecurityTestConfig`의 두 핸들러 목 빈도 정리).
 
 요청/응답 계약:
 ```
@@ -152,8 +152,8 @@ Content-Type: application/json
 403 { "code": "account_pending" }          // DisabledException  (현 ?disabled)
 403 { "code": "account_withdrawn" }        // LockedException    (현 ?withdrawn)
 ```
-- 예외 매핑 기준은 현재 `LoginFailureHandler.java:21-27`과 동일하게 Locked → withdrawn, Disabled → pending 순서를 유지.
-- OAuth 전용 계정은 `UsernameNotFoundException`(`UserService.java:33-36`) → `DaoAuthenticationProvider`가 BadCredentials로 숨김 → `invalid_credentials`. "소셜 로그인 계정입니다" 안내를 원하면 별도 코드가 필요하지만 계정 존재 여부 노출이므로 비권장.
+- 예외 매핑 기준은 현재 `LoginFailureHandler#onAuthenticationFailure`(PR #29에서 삭제 → 현재 `common/api/ApiExceptionHandler#handleAuthentication`)와 동일하게 Locked → withdrawn, Disabled → pending 순서를 유지.
+- OAuth 전용 계정은 `UsernameNotFoundException`(`UserService#loadUserByUsername`) → `DaoAuthenticationProvider`가 BadCredentials로 숨김 → `invalid_credentials`. "소셜 로그인 계정입니다" 안내를 원하면 별도 코드가 필요하지만 계정 존재 여부 노출이므로 비권장.
 - 로그인 요청에 기존 `REFRESH_TOKEN` 쿠키가 실려 오면(같은 Path) 새 쌍 발급 전 기존 토큰을 `revoke`해 고아 family를 줄인다(선택).
 - 로그인 실패 응답 정책은 별도 수정 예정.
 
@@ -161,8 +161,8 @@ Content-Type: application/json
 ```
 POST /api/auth/signup   { name, username, password, passwordConfirm }
 201 { "status": "PENDING" }          // 관리자 승인 대기
-400 validation_failed (+ fieldErrors; passwordConfirm 불일치 포함, 현 AuthController.java:61-65 로직 이전)
-409 { "code": "username_taken" }     // UserAlreadyExistsException (현 :71-73)
+400 validation_failed (+ fieldErrors; passwordConfirm 불일치 포함, 현 AuthController#signup 로직 이전 → 현재 AuthApiController#signup)
+409 { "code": "username_taken" }     // UserAlreadyExistsException (현 AuthController#signup)
 ```
 - 자동 로그인 없음(PENDING이므로). SPA가 `/auth/login?signup=success` 화면으로 이동.
 
@@ -171,8 +171,8 @@ POST /api/auth/signup   { name, username, password, passwordConfirm }
 POST /api/auth/logout   (permitAll, CSRF 필요)
 204 + ACCESS_TOKEN/REFRESH_TOKEN Max-Age=0
 ```
-- 현재 로직(`AuthController.java:96-101`) 그대로, 반환만 `redirect:/` → 204.
-- 액세스 토큰이 만료돼 있어도 동작해야 하므로 permitAll 유지(현 `SecurityConfig.java:107`).
+- 현재 로직(`AuthController#logout`) 그대로, 반환만 `redirect:/` → 204.
+- 액세스 토큰이 만료돼 있어도 동작해야 하므로 permitAll 유지(현 `SecurityConfig#securityFilterChain`).
 - 리프레시 쿠키 Path 변경에 따른 **구 쿠키 정리**: 전환 후 일정 기간 `clearTokens`가 `Path=/auth`의 구 `REFRESH_TOKEN`도 Max-Age=0으로 내려 고아 쿠키를 제거(구 쿠키는 `/api/auth/*`로 전송되지 않으므로 서버 측 revoke는 불가 → 14일 TTL로 자연 만료).
 
 ### 3.4 리프레시
@@ -182,7 +182,7 @@ POST /api/auth/refresh  (permitAll, CSRF 필요)
 401 { "code": "refresh_invalid" }   // 없음/폐기/재사용/사용자 비활성 (InvalidRefreshTokenException)
 401 { "code": "refresh_expired" }   // ExpiredRefreshTokenException
 ```
-- 서비스 로직(`TokenService.refresh`) 변경 없음. 컨트롤러는 경로만 이동(`AuthController.java:82-90`).
+- 서비스 로직(`TokenService.refresh`) 변경 없음. 컨트롤러는 경로만 이동(`AuthController#refresh` → 현재 `AuthApiController#refreshTokens`).
 - 왜 경로/쿠키 Path를 `/api/auth`로 옮기나: SPA 전환 후 `/auth/*`는 **SPA 라우트**(`/auth/login`, `/auth/callback`)가 되어 nginx가 정적 파일로 처리한다. `/auth/token/refresh`만 Spring으로 보내는 예외 규칙은 혼란스럽고, 리프레시 쿠키가 SPA 페이지 요청(`GET /auth/login`)에도 실리게 된다.
 - 마이그레이션 영향: 배포 시점에 로그인해 있던 사용자는 구 Path 쿠키가 새 엔드포인트로 안 가므로, 액세스 토큰 만료(최대 15분) 후 **1회 재로그인**이 필요하다. 이를 피하려면 전환 기간에 구 경로 `POST /auth/token/refresh`를 nginx에서 Spring으로 남겨 새 Path 쿠키를 발급하는 브리지를 둘 수 있다 → Q2
 
@@ -192,7 +192,7 @@ GET /api/me  (authenticated)
 200 { "id", "username", "nickname", "role", "provider" }
 401 { "code": "unauthenticated" }
 ```
-- **DB에서 조회**해 반환 권장. JWT의 닉네임 클레임은 닉네임 변경 시 재발급되지 않아(`MyPageController.java:101-128`에 토큰 재발급 없음) 최대 15분 stale. `/api/me`가 DB 값을 주면 SPA 헤더 표시가 즉시 맞는다. 비용은 사용자당 앱 부팅/포커스 시 1쿼리 수준.
+- **DB에서 조회**해 반환 권장. JWT의 닉네임 클레임은 닉네임 변경 시 재발급되지 않아(`MyPageController#updateProfile`에 토큰 재발급 없음) 최대 15분 stale. `/api/me`가 DB 값을 주면 SPA 헤더 표시가 즉시 맞는다. 비용은 사용자당 앱 부팅/포커스 시 1쿼리 수준.
 - 대안: 닉네임 변경 API가 성공 시 새 액세스 토큰을 재발급(`issueTokenPair`가 아닌 액세스만 재발급하는 메서드 필요). → Q4
 - SPA는 부팅 시 `/api/me` → 401이면 1회 silent refresh(6장) → 다시 401이면 비로그인 상태로 확정.
 
@@ -202,7 +202,7 @@ GET /api/me  (authenticated)
 
 ### 유지
 - 시작: `GET /oauth2/authorization/{google|naver}` — SPA는 `<a href>`로 **최상위 내비게이션**(fetch 금지).
-- 콜백: `GET /login/oauth2/code/{registrationId}` (`application.properties:20`), 인가요청 서명 쿠키 저장소 유지.
+- 콜백: `GET /login/oauth2/code/{registrationId}` (`application.properties`의 `spring.security.oauth2.client.registration.naver.redirect-uri`), 인가요청 서명 쿠키 저장소 유지.
 - `oauth2Login().loginPage("/auth/login")` 는 유지: 미설정 시 Spring이 기본 로그인 페이지 생성 필터를 등록한다. 값은 SPA 라우트 경로로 남겨두되 Spring이 그 경로를 서빙하지는 않는다(nginx가 SPA로 처리).
 
 ### 변경: 성공/실패 리다이렉트 대상을 **고정된 SPA 라우트**로
@@ -211,7 +211,7 @@ GET /api/me  (authenticated)
 실패: 302 /auth/callback?error=<code>
   code ∈ { account_pending, account_withdrawn, oauth_cancelled, oauth_failed }
 ```
-- `OAuth2LoginFailureHandler.java:21-25`의 switch를 위 화이트리스트로 교체. `access_denied`(사용자가 IdP에서 취소) → `oauth_cancelled`, 나머지 전부 `oauth_failed`. **예외 메시지·description은 절대 URL에 반영하지 않는다**(반사형 XSS/피싱 문구 주입 방지).
+- `OAuth2LoginFailureHandler#onAuthenticationFailure`의 switch를 위 화이트리스트로 교체. `access_denied`(사용자가 IdP에서 취소) → `oauth_cancelled`, 나머지 전부 `oauth_failed`. **예외 메시지·description은 절대 URL에 반영하지 않는다**(반사형 XSS/피싱 문구 주입 방지).
 - 성공 핸들러는 `AuthSessionService.establish` 후 `/auth/callback`으로 고정 리다이렉트. SPA의 `/auth/callback` 화면은 `error`가 있으면 해당 안내, 없으면 `GET /api/me`로 사용자 확정 후 이동.
 
 ### Open redirect 안전성
@@ -234,23 +234,23 @@ GET /api/me  (authenticated)
 ## 5. 엔트리 포인트 / 접근 거부 / 관리자
 
 ### 공통 에러 바디
-`ApiErrorResponse`에 기계 판독용 `code` 추가(`ApiErrorResponse.java:8`):
+`ApiErrorResponse`에 기계 판독용 `code` 추가(`common/exception/ApiErrorResponse`):
 ```java
 public record ApiErrorResponse(int status, String error, String code, String message, String path) { ... }
 ```
 SPA는 `code`로만 분기하고 `message`는 표시용.
 
 ### 미인증 → 항상 401 JSON
-- `RestAuthenticationEntryPoint`(`:29-38`)의 리다이렉트 분기와 `isRestRequest`(`:41-46`) 제거 → 항상 401 JSON `code=unauthenticated`. Spring은 이제 `/api/**`·OAuth2 경로만 받으므로 HTML 분기 불필요.
+- `RestAuthenticationEntryPoint#commence`의 리다이렉트 분기와 `isRestRequest` 제거 → 항상 401 JSON `code=unauthenticated`. Spring은 이제 `/api/**`·OAuth2 경로만 받으므로 HTML 분기 불필요.
 - `WWW-Authenticate` 헤더는 넣지 않는다(브라우저 기본 인증창 방지 목적이면 Basic만 피하면 됨; 넣는다면 `Bearer`가 아닌 커스텀 스킴은 비표준이므로 생략).
-- 참고: 액세스 쿠키 Max-Age가 TTL과 같아서(`CookieUtil.java:44`) 만료 시 브라우저가 쿠키를 지워 버린다 → 서버는 "만료"와 "비로그인"을 구분할 수 없다. 따라서 SPA는 401이면 무조건 1회 refresh를 시도하는 설계로 간다(6장). 비로그인 사용자의 불필요한 refresh 호출을 줄이고 싶으면 비-HttpOnly 힌트 쿠키(`AUTH_HINT=1`, refresh TTL, 값에 비밀 없음)를 둘 수 있다(선택, Q8).
+- 참고: 액세스 쿠키 Max-Age가 TTL과 같아서(`CookieUtil` 생성자의 `app.jwt.access-token-ttl-seconds`) 만료 시 브라우저가 쿠키를 지워 버린다 → 서버는 "만료"와 "비로그인"을 구분할 수 없다. 따라서 SPA는 401이면 무조건 1회 refresh를 시도하는 설계로 간다(6장). 비로그인 사용자의 불필요한 refresh 호출을 줄이고 싶으면 비-HttpOnly 힌트 쿠키(`AUTH_HINT=1`, refresh TTL, 값에 비밀 없음)를 둘 수 있다(선택, Q8).
 
 ### 접근 거부 → 403 JSON
 - `exceptionHandling(ex -> ex.authenticationEntryPoint(entryPoint).accessDeniedHandler(jsonAccessDeniedHandler))` 추가.
   - `CsrfException` 계열 → `code=csrf_invalid`
   - 그 외 → `code=forbidden`
-- `CsrfConfigurer`는 `exceptionHandling`에 설정된 `AccessDeniedHandler`를 CSRF 실패에도 쓰도록 구성된다(`CsrfConfigurer.java:333-344`의 `getDefaultAccessDeniedHandler`, 확인 필요: 7.0.4 동작을 통합 테스트로 고정).
-- `GlobalExceptionHandler`는 JSON 전용으로 단순화: `render()`/`isRestRequest()`/뷰 분기 제거(`:112-128`), 401(`:77-83`)은 `refresh_invalid`/`refresh_expired`, 403(`:86-92`)은 `forbidden`, 400은 `validation_failed` + 필드 에러.
+- `CsrfConfigurer`는 `exceptionHandling`에 설정된 `AccessDeniedHandler`를 CSRF 실패에도 쓰도록 구성된다(`CsrfConfigurer.java:333-344`의 `getDefaultAccessDeniedHandler`, 확인 필요: 7.0.4 동작을 통합 테스트로 고정 → 현재 `AuthApiIntegrationTest#API_CSRF_실패는_커스텀_핸들러의_403_Problem이다`).
+- `GlobalExceptionHandler`는 JSON 전용으로 단순화: `render()`/`isRestRequest()`/뷰 분기 제거, 401(`handleUnauthorized`)은 `refresh_invalid`/`refresh_expired`, 403(`handleForbidden`)은 `forbidden`, 400은 `validation_failed` + 필드 에러.
 
 ### 인가 규칙(초안)
 ```java
@@ -259,21 +259,21 @@ SPA는 `code`로만 분기하고 `message`는 표시용.
         "/api/auth/login", "/api/auth/signup", "/api/auth/refresh", "/api/auth/logout").permitAll()
     .requestMatchers(HttpMethod.GET,
         "/api/home/**", "/api/search/**", "/api/movies/**", "/api/tv/**", "/api/people/**",
-        "/api/tmdb/search/unified", "/api/records", "/api/records/*").permitAll()   // 현 SecurityConfig.java:92-109의 공개 범위를 API로 대응
+        "/api/tmdb/search/unified", "/api/records", "/api/records/*").permitAll()   // 현 SecurityConfig#securityFilterChain의 공개 범위를 API로 대응
     .requestMatchers("/api/admin/**").hasRole("ADMIN")
-    .requestMatchers("/actuator/**").permitAll()   // 관리 포트 전용(현 :111-114 주석 유지)
+    .requestMatchers("/actuator/**").permitAll()   // 관리 포트 전용(현 actuator 규칙의 주석 유지)
     .requestMatchers("/error").permitAll()
     .anyRequest().authenticated())
 ```
-- 공개 GET 목록은 API 설계가 확정되면 맞춰야 한다(현재 Thymeleaf 경로 `/`, `/search`, `/movie/**`, `/tv/**`, `/person/**`, `GET /records`, `/records/*`가 공개). `GET /records/new`(`:108`)는 SPA 라우트로 이동하므로 서버 규칙에서 빠진다.
+- 공개 GET 목록은 API 설계가 확정되면 맞춰야 한다(현재 Thymeleaf 경로 `/`, `/search`, `/movie/**`, `/tv/**`, `/person/**`, `GET /records`, `/records/*`가 공개). `GET /records/new`(현 `authenticated()` 규칙)는 SPA 라우트로 이동하므로 서버 규칙에서 빠진다.
 - `/oauth2/**`, `/login/oauth2/**`는 OAuth2 필터가 처리하므로 별도 규칙 불필요.
 
 ### 관리자
 - `/admin/**` → `/api/admin/**` (`hasRole("ADMIN")`), 엔드포인트:
   - `GET /api/admin/members` → 회원/탈퇴 회원 목록
   - `POST /api/admin/members/{id}/withdraw|approve|restore` → 204
-  - 본인 탈퇴 시도(`AdminController.java:36-40`) → 409 `code=cannot_withdraw_self`
-  - 강제 탈퇴 후 `revokeAllForUser`(`:43`) 유지. 액세스 토큰 최대 15분 잔존 트레이드오프도 그대로(`docs/auth.md`의 강제 로그아웃 절).
+  - 본인 탈퇴 시도(`AdminController#withdrawUser`의 본인 확인) → 409 `code=cannot_withdraw_self`
+  - 강제 탈퇴 후 `revokeAllForUser`(`AdminController#withdrawUser`) 유지. 액세스 토큰 최대 15분 잔존 트레이드오프도 그대로([docs/auth.md 2장](../auth.md#2-토큰-기반-stateless-인증--jwt-액세스-토큰--서버-보관-리프레시-토큰)의 "강제 로그아웃의 트레이드오프").
 - SPA의 `/admin` 라우트 가드는 UX일 뿐, 권한 판단은 서버(`/api/me`의 `role`로 메뉴만 숨김).
 - 역할 변경도 JWT 클레임 기반이라 다음 refresh(≤15분)까지 반영 지연 — 현재와 동일.
 
@@ -282,7 +282,7 @@ SPA는 `code`로만 분기하고 `message`는 표시용.
 ## 6. SPA silent refresh (single-flight)
 
 ### 왜 반드시 single-flight여야 하나
-- 같은 리프레시 토큰으로 두 요청이 동시에 오면 CAS(`TokenService.java:92-96`)로 정확히 하나만 이기고, **진 쪽은 재사용으로 판정되어 family 전체를 폐기**한다. 이긴 쪽이 방금 발급받은 새 리프레시 토큰도 같은 family라(`TokenService.java:107`) 함께 폐기될 수 있다 → 15분 후 사용자가 강제 로그아웃된다.
+- 같은 리프레시 토큰으로 두 요청이 동시에 오면 CAS(`TokenService#refresh`의 `RefreshTokenRepository#revokeIfActive`)로 정확히 하나만 이기고, **진 쪽은 재사용으로 판정되어 family 전체를 폐기**한다. 이긴 쪽이 방금 발급받은 새 리프레시 토큰도 같은 family라(`TokenService#refresh`가 같은 family id로 새 쌍 발급) 함께 폐기될 수 있다 → 15분 후 사용자가 강제 로그아웃된다.
 - 즉 [docs/troubleshooting.md](../troubleshooting.md#리프레시-토큰-동시-재발급-레이스)의 레이스 수정은 "탈취 탐지 정확성"을 지킨 것이고, 정상 클라이언트의 동시 refresh는 **클라이언트가 막아야** 한다.
 - SPA에서는 동시 401이 흔하다(대시보드가 API 여러 개를 병렬 호출 → 모두 401). 멀티탭도 쿠키 jar를 공유하므로 탭 간에도 같은 문제가 있다.
 
@@ -294,7 +294,7 @@ SPA는 `code`로만 분기하고 `message`는 표시용.
 5. 401 응답은 필터 단계에서 거절된 것이라 컨트롤러가 실행되지 않았다 → POST도 안전하게 재시도 가능.
 
 ```ts
-// frontend/src/lib/api.ts (요지)
+// 설계 스케치(요지). 구현은 frontend/src/api/http.ts
 let inflight: Promise<boolean> | null = null;
 const AUTH_PATHS = /^\/api\/auth\/(login|signup|refresh|logout)$/;
 
@@ -329,7 +329,7 @@ export async function api(path: string, init?: RequestInit): Promise<Response> {
 
 ## 7. nginx 변경
 
-현재 `nginx/default.conf:29-38`의 `location ~ ^/(login|auth/(login|signup))`는 SPA 전환 후 의미가 바뀐다(`/auth/login`은 정적 SPA 라우트, `/login` 폼 처리 경로는 사라짐).
+현재 `nginx/default.conf`의 `location ~ ^/(login|auth/(login|signup))`는 SPA 전환 후 의미가 바뀐다(`/auth/login`은 정적 SPA 라우트, `/login` 폼 처리 경로는 사라짐).
 
 ```nginx
 limit_req_zone $binary_remote_addr zone=general:10m rate=10r/s;
@@ -345,25 +345,25 @@ server {
     # 1) 로그인·회원가입 무차별 대입 차단 (POST만 오는 API)
     location ~ ^/api/auth/(login|signup)$ {
         limit_req zone=auth burst=5 nodelay;
-        include /etc/nginx/snippets/proxy-app.conf;
+        include /etc/nginx/snippets/proxy-to-app.conf;
     }
 
     # 2) 리프레시 — 정상 사용자도 15분마다 호출, 멀티탭·NAT 고려해 별도 zone
     location = /api/auth/refresh {
         limit_req zone=refresh burst=10 nodelay;
-        include /etc/nginx/snippets/proxy-app.conf;
+        include /etc/nginx/snippets/proxy-to-app.conf;
     }
 
     # 3) OAuth2 시작/콜백 — Spring으로 프록시 (SPA fallback에 먹히면 안 됨)
     location ~ ^/(oauth2/authorization|login/oauth2/code)/ {
         limit_req zone=oauth burst=10 nodelay;
-        include /etc/nginx/snippets/proxy-app.conf;
+        include /etc/nginx/snippets/proxy-to-app.conf;
     }
 
     # 4) 나머지 API
     location /api/ {
         limit_req zone=general burst=20 nodelay;
-        include /etc/nginx/snippets/proxy-app.conf;
+        include /etc/nginx/snippets/proxy-to-app.conf;
     }
 
     # 5) 해시된 정적 자산: 장기 캐시
@@ -383,8 +383,8 @@ server {
         try_files $uri /index.html;
     }
 }
-# proxy-app.conf: proxy_pass http://app:8080; proxy_http_version 1.1;
-#                 proxy_set_header Host/X-Real-IP/X-Forwarded-For/X-Forwarded-Proto (현 default.conf:32-37과 동일)
+# proxy-to-app.conf: proxy_pass http://app:8080; proxy_http_version 1.1;
+#                    proxy_set_header Host/X-Real-IP/X-Forwarded-For/X-Forwarded-Proto (현 default.conf의 location 안 설정과 동일)
 ```
 - 정규식에 `$` 끝 앵커를 둬서 현재처럼 의도치 않은 경로(`/login/oauth2/code/*`, `GET /auth/login` 페이지)가 `auth` zone에 걸리는 부수효과를 없앤다.
 - OAuth2 콜백을 이전처럼 강하게(5r/m) 묶을지, 별도 `oauth` zone으로 완화할지는 Q9.
@@ -399,21 +399,21 @@ server {
 
 | 테스트 | 위치 | 변경 내용 |
 |---|---|---|
-| `AuthControllerTest` GET 로그인/회원가입 뷰 | `AuthControllerTest.java:55-68` | 삭제(SPA 라우트) |
-| `AuthControllerTest` 회원가입 4종 + 성공 리다이렉트 | `:70-140` | `POST /api/auth/signup` JSON으로 변환: 201 / 400 `validation_failed`(fieldErrors) / 409 `username_taken` |
-| `AuthControllerTest` refresh 성공 | `:144-159` | 경로 `/api/auth/refresh`, Path 단언 `Path=/auth` → `Path=/api/auth`(`:157`) |
-| `AuthControllerTest` refresh 401/CSRF 403 | `:161-183` | 경로 변경, 401 바디 `code` 단언 추가, 403 바디 `csrf_invalid` |
-| `AuthControllerTest` logout | `:187-211` | `redirectedUrl("/")`(`:193`) → `status().isNoContent()`, 경로 `/api/auth/logout` |
-| `SecurityConfigCsrfCookieTest` | `SecurityConfigCsrfCookieTest.java:56-72` | 유지(회귀 방지 핵심). `spa()` 이후에도 "기존 쿠키가 있으면 Set-Cookie 없음"이 성립하는지 확인. `@WebMvcTest(AuthController.class)` 대상 컨트롤러명 변경 반영 |
-| `SecurityTestConfig` | `support/SecurityTestConfig.java:25-33` | `LoginSuccessHandler`/`LoginFailureHandler` 목 제거, `AuthenticationManager`·`AuthSessionService`·OAuth2 핸들러 목 등 새 의존성 제공 |
-| `RecordControllerTest` 미인증 리다이렉트 | `RecordControllerTest.java:82-86` | 302 `/auth/login` → 401 JSON(`code=unauthenticated`), Location 헤더 없음 |
-| `RecordControllerTest` CSRF 403 | `:186-192` 등 폼 기반 POST 전부 | JSON API로 바뀌면 `contentType(APPLICATION_JSON)` + 응답 JSON 단언으로 재작성 |
-| `MyPageControllerTest` 미인증 리다이렉트 | `MyPageControllerTest.java:79-84` | 401 JSON |
-| `AdminControllerAccessTest` | `AdminControllerAccessTest.java:47-60` | 경로 `/api/admin/members`, 403 바디 `code=forbidden`, 200은 JSON 목록 |
-| `GlobalExceptionHandlerTest` | `GlobalExceptionHandlerTest.java:39-88` | 뷰 이름 단언(`error/404` 등) → JSON `status`/`code` 단언. HTML/JSON 분기 테스트(`:81`) 삭제 |
-| `HomeControllerRenderTest` 등 Thymeleaf 렌더 테스트 | `home/controller/*` | 컨트롤러가 API로 바뀌는 시점에 함께 교체(인증 범위 밖) |
+| `AuthControllerTest` GET 로그인/회원가입 뷰 | `GET_auth_login_폼_렌더링`, `GET_auth_signup_폼_초기화` → 현재 삭제, `GET_auth_login_signup_은_더이상_Spring_화면이_아니다`가 대신함 | 삭제(SPA 라우트) |
+| `AuthControllerTest` 회원가입 4종 + 성공 리다이렉트 | `POST_auth_signup_*` 5개 → 현재 `AuthApiContractTest`의 `signup_*` | `POST /api/auth/signup` JSON으로 변환: 201 / 400 `validation_failed`(fieldErrors) / 409 `username_taken` |
+| `AuthControllerTest` refresh 성공 | `POST_token_refresh_성공시_새_쿠키_발급` → 현재 `AuthApiContractTest#refresh_성공_204_새_쿠키` | 경로 `/api/auth/refresh`, Path 단언 `Path=/auth` → `Path=/api/auth` |
+| `AuthControllerTest` refresh 401/CSRF 403 | `POST_token_refresh_쿠키없으면_401`, `POST_token_refresh_재사용탐지시_401`, `POST_token_refresh_csrf없으면_403` → 현재 `AuthApiContractTest`의 `refresh_*` | 경로 변경, 401 바디 `code` 단언 추가, 403 바디 `csrf_invalid` |
+| `AuthControllerTest` logout | `POST_logout_토큰폐기_및_쿠키만료`, `POST_logout_csrf없으면_403` → 현재 API 쪽은 `AuthApiContractTest`의 `logout_*`, 서버 렌더링 대체 경로 쪽은 `AuthControllerTest`의 `POST_logout_*` | `redirectedUrl("/")` → `status().isNoContent()`, 경로 `/api/auth/logout` |
+| `SecurityConfigCsrfCookieTest` | `JWT_인증_요청은_기존_XSRF_TOKEN_쿠키를_삭제하지_않는다` | 유지(회귀 방지 핵심). `spa()` 이후에도 "기존 쿠키가 있으면 Set-Cookie 없음"이 성립하는지 확인. `@WebMvcTest(AuthController.class)` 대상 컨트롤러명 변경 반영 |
+| `SecurityTestConfig` | `support/SecurityTestConfig`의 `LoginSuccessHandler`·`LoginFailureHandler` 목 빈(현재 제거됨) | `LoginSuccessHandler`/`LoginFailureHandler` 목 제거, `AuthenticationManager`·`AuthSessionService`·OAuth2 핸들러 목 등 새 의존성 제공 |
+| `RecordControllerTest` 미인증 리다이렉트 | `GET_contents_미인증_로그인_리다이렉트` | 302 `/auth/login` → 401 JSON(`code=unauthenticated`), Location 헤더 없음 |
+| `RecordControllerTest` CSRF 403 | `POST_contents_csrf_없으면_403` 등 폼 기반 POST 전부 | JSON API로 바뀌면 `contentType(APPLICATION_JSON)` + 응답 JSON 단언으로 재작성 |
+| `MyPageControllerTest` 미인증 리다이렉트 | `GET_my_page_미인증_로그인_리다이렉트` | 401 JSON |
+| `AdminControllerAccessTest` | `ROLE_USER인_demo는_관리자_회원_목록에_403`, `ROLE_ADMIN은_관리자_회원_목록에_200` | 경로 `/api/admin/members`, 403 바디 `code=forbidden`, 200은 JSON 목록 |
+| `GlobalExceptionHandlerTest` | 뷰 이름을 단언하는 테스트(`엔티티_미조회는_404_뷰` 등) | 뷰 이름 단언(`error/404` 등) → JSON `status`/`code` 단언. HTML/JSON 분기 테스트(`REST_요청은_JSON_에러_바디로_응답`) 삭제 |
+| `HomeControllerRenderTest` 등 Thymeleaf 렌더 테스트 | 테스트 `home/controller/` | 컨트롤러가 API로 바뀌는 시점에 함께 교체(인증 범위 밖) |
 
-변경 불필요(그대로 유효): `TokenServiceTest`, `TokenServiceConcurrencyTest`, `CookieOAuth2AuthorizationRequestRepositoryTest`, `CustomOAuth2UserServiceTest`, `JwtProviderTest`, `RefreshTokenCacheServiceTest`, `UserServiceTest`.
+변경 불필요(그대로 유효): `TokenServiceTest`, `TokenServiceConcurrencyTest`, `CookieOAuth2AuthorizationRequestRepositoryTest`, `CustomOAuth2UserServiceTest`, `JwtProviderTest`, `UserServiceTest`. (설계 당시 이 목록에 있던 `RefreshTokenCacheServiceTest`는 PR #35에서 리프레시 토큰 Redis 캐시와 함께 삭제됐다.)
 
 ### 8.2 추가할 테스트
 
@@ -451,7 +451,7 @@ E2E(Playwright, 테스트 프로필에서 액세스 TTL을 수 초로 단축):
 3. 서버: OAuth2 핸들러 리다이렉트 대상 변경.
 4. 프론트: `api.ts`(CSRF + single-flight refresh), `/auth/login`, `/auth/callback`, 라우트 가드.
 5. nginx: SPA 서빙 + 새 location/zone, CSP.
-6. Thymeleaf 경로·`CookieFlashMapManager`(`WebConfig.java:23-27`, 리다이렉트 flash 용도가 사라짐) 제거는 모든 화면 이전 후.
+6. Thymeleaf 경로·`CookieFlashMapManager`(`WebConfig#flashMapManager`, 리다이렉트 flash 용도가 사라짐) 제거는 모든 화면 이전 후.
 7. `docs/auth.md`, `docs/troubleshooting.md` 갱신.
 
 ---
