@@ -24,31 +24,56 @@
             .catch(function () { hideDropdown(); });
     }
 
+    function createSpan(className, text) {
+        const span = document.createElement('span');
+        span.className = className;
+        span.textContent = text;
+        return span;
+    }
+
+    // 외부(TMDB) 값은 HTML 문자열로 조립하지 않고 DOM 노드의 텍스트·속성으로만 넣는다.
+    function createItem(item, i) {
+        const el = document.createElement('div');
+        el.className = 'tmdb-item';
+        el.dataset.index = i;
+        const year = item.releaseDate ? String(item.releaseDate).slice(0, 4) : '—';
+        const badge = item.mediaType === 'tv' ? 'TV' : '영화';
+
+        const poster = document.createElement('div');
+        poster.className = 'tmdb-item-poster';
+        if (item.posterPath) {
+            const img = document.createElement('img');
+            img.src = IMAGE_BASE + item.posterPath;
+            img.alt = '';
+            poster.appendChild(img);
+        } else {
+            poster.appendChild(createSpan('no-poster', '?'));
+        }
+
+        const meta = createSpan('tmdb-item-meta', year + ' · ');
+        meta.appendChild(createSpan('tmdb-badge', badge));
+
+        const info = document.createElement('div');
+        info.className = 'tmdb-item-info';
+        info.appendChild(createSpan('tmdb-item-title', item.title == null ? '' : String(item.title)));
+        info.appendChild(meta);
+
+        el.appendChild(poster);
+        el.appendChild(info);
+        el.addEventListener('click', function () { selectItem(item); });
+        return el;
+    }
+
     function renderDropdown(items) {
         currentItems = items;
         activeIndex = -1;
-        dropdown.innerHTML = '';
+        dropdown.replaceChildren();
         if (!items.length) {
             dropdown.hidden = true;
             return;
         }
         items.forEach(function (item, i) {
-            const el = document.createElement('div');
-            el.className = 'tmdb-item';
-            el.dataset.index = i;
-            const year = item.releaseDate ? item.releaseDate.slice(0, 4) : '—';
-            const badge = item.mediaType === 'tv' ? 'TV' : '영화';
-            const posterHtml = item.posterPath
-                ? '<img src="' + IMAGE_BASE + item.posterPath + '" alt="">'
-                : '<span class="no-poster">?</span>';
-            el.innerHTML =
-                '<div class="tmdb-item-poster">' + posterHtml + '</div>' +
-                '<div class="tmdb-item-info">' +
-                '<span class="tmdb-item-title">' + escapeHtml(item.title) + '</span>' +
-                '<span class="tmdb-item-meta">' + year + ' · <span class="tmdb-badge">' + badge + '</span></span>' +
-                '</div>';
-            el.addEventListener('click', function () { selectItem(item); });
-            dropdown.appendChild(el);
+            dropdown.appendChild(createItem(item, i));
         });
         dropdown.hidden = false;
     }
@@ -70,7 +95,7 @@
         if (thumbPreview) {
             if (item.posterPath) {
                 thumbPreview.style.backgroundImage = 'url(' + IMAGE_BASE + item.posterPath + ')';
-                thumbPreview.innerHTML = '';
+                thumbPreview.replaceChildren();
             } else {
                 thumbPreview.style.backgroundImage = '';
                 thumbPreview.textContent = '포스터 없음';
@@ -82,17 +107,9 @@
 
     function hideDropdown() {
         dropdown.hidden = true;
-        dropdown.innerHTML = '';
+        dropdown.replaceChildren();
         currentItems = [];
         activeIndex = -1;
-    }
-
-    function escapeHtml(str) {
-        return String(str)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
     }
 
     searchInput.addEventListener('input', function () {
