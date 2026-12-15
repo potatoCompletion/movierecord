@@ -223,9 +223,10 @@ jobs:
           cache-from: type=gha,scope=ci-web
           cache-to: ${{ github.ref == 'refs/heads/master' && 'type=gha,mode=max,scope=ci-web' || '' }}
 
-      # 운영 설정(nginx/default.conf + snippets)으로 띄워 /person/*·/movie/*·/tv/*·/search·/auth/login·/auth/signup SPA 응답과 보안 헤더,
-      # /spa-assets/ 캐시, 나머지 경로(POST /auth/logout 포함)의 Spring 프록시, 인증 API 레이트리밋을 curl 로 확인한다.
-      # Spring 자리는 고정 응답 스텁이다.
+      # 운영 설정(nginx/default.conf + snippets)으로 띄워 nginx 마스터·worker 가 root 가 아닌 고정 UID/GID(10002)로 도는지,
+      # 그 사용자로 pid 파일·nginx -t·reload 가 되는지 본 뒤, /(홈, 정확히)·/person/*·/movie/*·/tv/*·/search·/auth/login·/auth/signup
+      # SPA 응답과 보안 헤더, /spa-assets/ 캐시, 80 → 443 리다이렉트, 나머지 경로(/api/home/*, POST /auth/logout 포함)의 Spring 프록시와
+      # 전달 헤더, 인증 API 레이트리밋을 curl 로 확인한다. Spring 자리는 고정 응답 스텁이다.
       - name: Smoke test web image
         working-directory: .
         run: bash scripts/ci/web-smoke.sh movierecord-web:ci

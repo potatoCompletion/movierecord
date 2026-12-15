@@ -28,10 +28,12 @@ LEGACY_NGINX_IMAGE="nginx:stable"
 KEEP_IMAGES_FOR="168h"
 NGINX_READY_ATTEMPTS=15     # 새로 만든 nginx 컨테이너가 설정을 읽을 때까지 기다리는 횟수
 NGINX_READY_INTERVAL=2      # 초
-# 공식 nginx 이미지의 /etc/nginx/nginx.conf 에 있는 pid 경로(nginx.org 패키지 nginx.conf 의 "pid /run/nginx.pid;").
-# 웹 이미지(FROM nginx:stable)와 웹 이미지 이전 커밋의 nginx:stable 모두 이 파일을 쓴다. nginx 는 설정을 읽고
-# 포트를 연 뒤에 pid 파일을 쓴다. 파일의 pid 가 살아 있으면(kill -0) 마스터 프로세스가 실제로 떠 있는 것이다.
-NGINX_PID_FILE="/run/nginx.pid"
+# nginx 컨테이너 안의 pid 파일 경로. nginx 는 설정을 읽고 포트를 연 뒤에 pid 파일을 쓴다. 파일의 pid 가 살아 있으면(kill -0)
+# 마스터 프로세스가 실제로 떠 있는 것이다. 이 스크립트는 롤백 때도 master 버전으로 돌므로 두 경로를 모두 본다.
+#   /tmp/nginx.pid: 비root 웹 이미지(frontend/Dockerfile 이 nginx.conf 의 pid 를 바꾼다. root 만 /run 에 쓸 수 있다)
+#   /run/nginx.pid: 그 이전의 웹 이미지와 웹 이미지 이전 커밋의 nginx:stable(nginx.org 패키지 nginx.conf 의 "pid /run/nginx.pid;")
+# 한 컨테이너에는 둘 중 하나만 생긴다.
+NGINX_PID_FILES=(/tmp/nginx.pid /run/nginx.pid)
 
 PRECHECK_DIR=""
 cleanup() {
@@ -93,15 +95,17 @@ verify_nginx() {
 
     local attempt
     for ((attempt = 1; attempt <= NGINX_READY_ATTEMPTS; attempt++)); do
-        if docker compose exec -T nginx sh -c 'p=$(cat "$1") && kill -0 "$p" && nginx -t' sh "$NGINX_PID_FILE" \
-            < /dev/null > /dev/null 2>&1; then
+        # 있는 pid 파일을 고른다(둘 다 없으면 마지막 경로의 cat 이 실패한다).
+        if docker compose exec -T nginx sh -c \
+            'for f in "$@"; do [ -f "$f" ] && break; done; p=$(cat "$f") && kill -0 "$p" && nginx -t' \
+            sh "${NGINX_PID_FILES[@]}" < /dev/null > /dev/null 2>&1; then
             echo "new nginx container is up (attempt $attempt)"
             return
         fi
         if ((attempt < NGINX_READY_ATTEMPTS)); then sleep "$NGINX_READY_INTERVAL"; fi
     done
     echo "new nginx container did not become ready in $((NGINX_READY_ATTEMPTS * NGINX_READY_INTERVAL))s" \
-        "(no live process in $NGINX_PID_FILE or nginx -t failed);" \
+        "(no live process in ${NGINX_PID_FILES[*]} or nginx -t failed);" \
         "check: docker compose ps nginx, docker logs movierecord-nginx" >&2
     return 1
 }
