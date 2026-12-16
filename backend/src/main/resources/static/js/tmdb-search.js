@@ -88,13 +88,18 @@
         activeIndex = index;
     }
 
+    // CSS url("...") 값. 문자열을 끝내거나 깨뜨리는 문자(큰따옴표·역슬래시·줄바꿈)만 퍼센트 인코딩한다.
+    function cssUrl(url) {
+        return 'url("' + url.replace(/["\\\r\n\f]/g, encodeURIComponent) + '")';
+    }
+
     function selectItem(item) {
         if (tmdbIdInput) tmdbIdInput.value = item.id != null ? item.id : '';
         if (mediaTypeInput) mediaTypeInput.value = item.mediaType || '';
         if (posterPathInput) posterPathInput.value = item.posterPath || '';
         if (thumbPreview) {
             if (item.posterPath) {
-                thumbPreview.style.backgroundImage = 'url(' + IMAGE_BASE + item.posterPath + ')';
+                thumbPreview.style.backgroundImage = cssUrl(IMAGE_BASE + item.posterPath);
                 thumbPreview.replaceChildren();
             } else {
                 thumbPreview.style.backgroundImage = '';

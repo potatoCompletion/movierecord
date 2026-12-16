@@ -184,10 +184,30 @@ test('항목을 클릭하면 폼 hidden 필드와 썸네일을 채우고 드롭�
     assert.equal(els.mediaType.value, 'tv');
     assert.equal(els.posterPath.value, '/p.jpg');
     assert.equal(els.title.value, '선택작');
-    assert.equal(els.thumbPreview.style.backgroundImage, 'url(' + IMAGE_BASE + '/p.jpg)');
+    assert.equal(els.thumbPreview.style.backgroundImage, 'url("' + IMAGE_BASE + '/p.jpg")');
     assert.equal(els.thumbPreview.textContent, '');
     assert.equal(els.tmdbDropdown.hidden, true);
     assert.equal(els.tmdbDropdown.children.length, 0);
+});
+
+test('포스터 경로에 특수 문자가 있어도 썸네일 배경은 url("...") 문자열 하나다', async () => {
+    const cases = [
+        // 괄호·공백·작은따옴표는 큰따옴표 문자열 안에서 그대로 쓸 수 있다.
+        ["/a (1) 'b'.jpg", "/a (1) 'b'.jpg"],
+        ['/a"), url("//other.example/b.jpg', '/a%22), url(%22//other.example/b.jpg'],
+        ['/a\\', '/a%5C'],
+        ['/a\r\n\fb.jpg', '/a%0D%0A%0Cb.jpg'],
+    ];
+    for (const [posterPath, expected] of cases) {
+        const { els } = setup([{ id: 8, title: '특수', posterPath, mediaType: 'movie' }]);
+        await typeQuery(els, '특수');
+
+        els.tmdbDropdown.querySelector('.tmdb-item').dispatch('click');
+
+        assert.equal(els.thumbPreview.style.backgroundImage, 'url("' + IMAGE_BASE + expected + '")');
+        // 폼으로 보내는 값은 바꾸지 않는다.
+        assert.equal(els.posterPath.value, posterPath);
+    }
 });
 
 test('포스터가 없는 항목을 고르면 썸네일에 안내 문구를 넣는다', async () => {
