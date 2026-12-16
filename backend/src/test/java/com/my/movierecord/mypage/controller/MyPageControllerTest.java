@@ -97,7 +97,7 @@ class MyPageControllerTest {
         WatchRecord record = WatchRecordFixture.createWatchRecordWithId(1L);
         PageImpl<WatchRecord> page = new PageImpl<>(List.of(record), PageRequest.of(0, 20), 1);
         given(watchRecordService.listByUser(any(Long.class), any(Pageable.class)))
-                .willReturn(RecordPageDto.of(page, page.map(wr -> RecordListItem.from(wr, images)).toList()));
+                .willReturn(RecordPageDto.of(page, page.map(wr -> RecordListItem.forOwner(wr, images)).toList()));
 
         mockMvc.perform(get("/my-page/records").with(user(mockPrincipal())))
                 .andExpect(status().isOk())
@@ -112,6 +112,9 @@ class MyPageControllerTest {
                             "src=\"/js/app.js\"",
                             "data-id=\"1\"",
                             "data-owner-id=\"1\"",
+                            // 본인 화면은 저장된 이름(없으면 아이디) 그대로
+                            "data-nickname=\"user\"",
+                            "by <span>user</span>",
                             "data-rating=\"4.5\"");
                     assertThat(html).doesNotContain("location.href='/records/1'");
                 });

@@ -948,7 +948,7 @@ components:
           description: 포스터 완성 URL(w342). 연결된 작품이 없거나 이미지가 없으면 null
         nickname:
           type: string
-          description: 작성자 닉네임. 따로 정하지 않았으면 아이디
+          description: 작성자 닉네임. 따로 정하지 않았으면 "관객"
         createdDate:
           type: string
           format: date
@@ -1203,7 +1203,7 @@ components:
           description: 감상 기록 ID(`/records/{id}`)
         nickname:
           type: string
-          description: 작성자 닉네임. 따로 정하지 않았으면 아이디
+          description: 작성자 닉네임. 따로 정하지 않았으면 "관객"
         watchedDate:
           type: string
           format: date
@@ -1345,7 +1345,7 @@ components:
           type: string
         nickname:
           type: string
-          description: 화면에 보여 줄 닉네임. 따로 정하지 않았으면 아이디와 같다
+          description: 화면에 보여 줄 닉네임. 저장된 닉네임이 없으면 아이디와 같다
         role:
           type: string
           enum: [USER, ADMIN]

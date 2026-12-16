@@ -21,7 +21,7 @@ public record RecentRecordItem(
         String posterUrl = wr.getContent() != null
                 ? images.poster(wr.getContent().getPosterPath(), PosterSize.W342)
                 : null;
-        String nickname = wr.getUser() != null ? wr.getUser().getDisplayNickname() : null;
+        String nickname = wr.getUser() != null ? wr.getUser().getPublicNickname() : null;
         return new RecentRecordItem(
                 wr.getId(),
                 wr.getTitle(),

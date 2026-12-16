@@ -1,6 +1,7 @@
 package com.my.movierecord.admin.controller;
 
 import com.my.movierecord.auth.domain.User;
+import com.my.movierecord.auth.enums.UserStatus;
 import com.my.movierecord.auth.oauth.CustomUserPrincipal;
 import com.my.movierecord.auth.repository.UserRepository;
 import com.my.movierecord.auth.service.CustomOAuth2UserService;
@@ -10,6 +11,7 @@ import com.my.movierecord.common.web.CookieFlashMapManager;
 import com.my.movierecord.config.SecurityConfig;
 import com.my.movierecord.support.SecurityTestConfig;
 import jakarta.servlet.http.Cookie;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -18,6 +20,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -96,6 +99,20 @@ class AdminControllerTest {
                 .andExpect(result -> assertThat(result.getResponse().getContentAsString())
                         .contains("class=\"flash-message error\"")
                         .contains(SELF_WITHDRAW_MESSAGE));
+    }
+
+    @Test
+    void 회원_목록은_저장된_닉네임을_그대로_보인다() throws Exception {
+        User member = User.builder().username("alice").name("앨리스").nickname("alice").status(UserStatus.ACTIVE).build();
+        ReflectionTestUtils.setField(member, "id", 2L);
+        ReflectionTestUtils.setField(member, "createdAt", LocalDateTime.of(2026, 12, 9, 21, 30));
+        given(userService.findAllUsers()).willReturn(List.of(member));
+        given(userService.findWithdrawnUsers()).willReturn(List.of());
+
+        mockMvc.perform(get("/admin/members").with(user(admin())))
+                .andExpect(status().isOk())
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .contains("title=\"alice\"").doesNotContain("관객"));
     }
 
     /** 레이아웃 프래그먼트가 principal.displayNickname 을 읽으므로 실제 principal 타입을 쓴다. */

@@ -75,9 +75,10 @@ public class WatchRecordService {
         return watchRecordRepository.save(record);
     }
 
+    /** 로그인한 사용자가 자기 기록을 볼 때의 목록(마이페이지, 기록 목록의 "내 감상평"). 작성자를 저장된 이름 그대로 싣는다. */
     public RecordPageDto listByUser(Long userId, Pageable pageable) {
         Page<WatchRecord> page = watchRecordRepository.findByUserId(userId, pageable);
-        List<RecordListItem> items = page.map(wr -> RecordListItem.from(wr, images)).toList();
+        List<RecordListItem> items = page.map(wr -> RecordListItem.forOwner(wr, images)).toList();
         return RecordPageDto.of(page, items);
     }
 

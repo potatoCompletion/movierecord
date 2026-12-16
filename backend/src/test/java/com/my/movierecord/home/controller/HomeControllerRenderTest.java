@@ -8,11 +8,13 @@ import com.my.movierecord.config.SecurityConfig;
 import com.my.movierecord.config.TimeConfig;
 import com.my.movierecord.kobis.dto.BoxOfficeItemDto;
 import com.my.movierecord.kobis.service.KobisService;
+import com.my.movierecord.record.domain.WatchRecord;
 import com.my.movierecord.record.repository.TopRatingProjection;
 import com.my.movierecord.record.repository.WatchRecordRepository;
 import com.my.movierecord.spotlight.dto.SpotlightDto;
 import com.my.movierecord.spotlight.service.SpotlightService;
 import com.my.movierecord.support.SecurityTestConfig;
+import com.my.movierecord.support.WatchRecordFixture;
 import com.my.movierecord.tmdb.dto.UpcomingItem;
 import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
 import com.my.movierecord.tmdb.service.TmdbHomeService;
@@ -27,6 +29,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,7 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * 홈 템플릿 렌더 결과를 검증한다. 모델 구성은 {@link HomeControllerTest}가 다루고,
- * 여기서는 D-Day/재개봉 뱃지와 박스오피스 문구가 실제 HTML 에 어떻게 찍히는지만 본다.
+ * 여기서는 D-Day/재개봉 뱃지, 박스오피스 문구, 작성자 이름이 실제 HTML 에 어떻게 찍히는지만 본다.
  */
 @WebMvcTest(HomeController.class)
 @Import({SecurityConfig.class, SecurityTestConfig.class, TmdbImageUrlProvider.class, TimeConfig.class})
@@ -133,6 +136,18 @@ class HomeControllerRenderTest {
         assertThat(html).contains("배트맨 비긴즈", "href=\"/movie/272\"", "★ <span>7.7</span>", "85%",
                 "https://image.tmdb.org/t/p/w1280/b.jpg", "aria-label=\"슬라이드 2\"",
                 "주토피아 2", "href=\"/movie/1084242\"", "3,456,789");
+    }
+
+    @Test
+    void 최근_감상평_작성자는_공개_이름으로_보인다() throws Exception {
+        WatchRecord record = WatchRecordFixture.createWatchRecordWithId(7L);
+        ReflectionTestUtils.setField(record, "createdAt", LocalDateTime.of(2026, 12, 9, 21, 30));
+        given(watchRecordRepository.findTop4ByOrderByCreatedAtDesc()).willReturn(List.of(record));
+
+        mockMvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .contains(">관객</span>").doesNotContain(">user</span>"));
     }
 
     private static TopRatingProjection topRated(Long tmdbId, String mediaType) {

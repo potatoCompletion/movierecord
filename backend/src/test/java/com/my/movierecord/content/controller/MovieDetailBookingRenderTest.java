@@ -8,10 +8,13 @@ import com.my.movierecord.booking.dto.BookingLink.Kind;
 import com.my.movierecord.booking.service.BookingLinkService;
 import com.my.movierecord.config.SecurityConfig;
 import com.my.movierecord.omdb.client.OmdbClient;
+import com.my.movierecord.record.domain.WatchRecord;
 import com.my.movierecord.record.repository.WatchRecordRepository;
 import com.my.movierecord.support.SecurityTestConfig;
+import com.my.movierecord.support.WatchRecordFixture;
 import com.my.movierecord.tmdb.client.TmdbClient;
 import com.my.movierecord.tmdb.dto.TmdbMovieDetail;
+import com.my.movierecord.tmdb.dto.TmdbTvDetail;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,7 +33,7 @@ import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** 영화 상세 페이지의 "예매하기" 드롭다운이 예매 가능할 때만 렌더되는지 검증한다. */
+/** 영화 상세 페이지의 "예매하기" 드롭다운이 예매 가능할 때만 렌더되는지, 영화·TV 상세의 작성자가 공개 이름으로 보이는지 검증한다. */
 @WebMvcTest(ContentDetailController.class)
 @Import({SecurityConfig.class, SecurityTestConfig.class})
 @ActiveProfiles("test")
@@ -66,6 +69,25 @@ class MovieDetailBookingRenderTest {
                 null, null, null, null, "2026-11-18", 110, List.of(), 7.0, 10, "ko", List.of(), null));
         given(watchRecordRepository.findByContent(anyLong(), eq("movie"))).willReturn(List.of());
         given(omdbClient.getRatings(any())).willReturn(List.of());
+    }
+
+    @Test
+    void 영화_TV_상세의_작성자는_공개_이름으로_보인다() throws Exception {
+        WatchRecord byUnnamed = WatchRecordFixture.createWatchRecordWithId(11L);
+        WatchRecord byNamed = WatchRecordFixture.createWatchRecordWithId(12L);
+        byNamed.getUser().updateNickname("영화광");
+        given(watchRecordRepository.findByContent(anyLong(), any())).willReturn(List.of(byUnnamed, byNamed));
+        given(tmdbClient.getTvDetail(1L)).willReturn(new TmdbTvDetail(1L, "드라마", null, null, null, null,
+                null, null, null, null, null, List.of(), null, null));
+
+        for (String path : List.of("/movie/1", "/tv/1")) {
+            String html = mockMvc.perform(get(path))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+
+            assertThat(html).contains("<span class=\"record-card-user\">관객</span>",
+                    "<span class=\"record-card-user\">영화광</span>");
+        }
     }
 
     @Test
