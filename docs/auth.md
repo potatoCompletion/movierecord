@@ -4,7 +4,7 @@
 
 아이디·비밀번호 로그인(JSON API)과 OAuth2 소셜 로그인을 하나의 필터 체인에서 처리하고, HTTP 세션 없이 JWT 액세스 토큰과 서버 보관 리프레시 토큰으로 인증 상태를 유지합니다. 관련 패키지는 `auth/`(api, security, handler, oauth, service, domain)와 `config/SecurityConfig`입니다.
 
-로그인·회원가입 화면은 React SPA(`/auth/login`, `/auth/signup`, nginx 가 서빙)이고 인증 API(`/api/auth/*`, `/api/me`)를 부릅니다. 예전 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면은 없앴습니다. 나머지 화면은 아직 서버 렌더링이라 같은 쿠키로 로그인 상태를 읽습니다([SPA 전환 설계](spa-migration/README.md), SPA 쪽은 [4장](#4-spa-로그인회원가입-화면)).
+로그인·회원가입 화면은 React SPA(`/auth/login`, `/auth/signup`, nginx 가 서빙)이고 인증 API(`/api/auth/*`, `/api/me`)를 부릅니다. 예전 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면은 없앴습니다. 홈·검색·상세·감상평 화면도 SPA 이고, 마이페이지와 관리자 화면은 아직 서버 렌더링이라 같은 쿠키로 로그인 상태를 읽습니다([SPA 전환 설계](spa-migration/README.md), SPA 쪽은 [4장](#4-spa-로그인회원가입-화면)).
 
 ## 1. Spring Security — 아이디·비밀번호 로그인과 OAuth2 이중 인증 체계
 
@@ -61,7 +61,7 @@ url = switch (oae.getError().getErrorCode()) {
 };
 ```
 
-성공 후 리다이렉트(`app.auth.oauth2-redirect.success`, 기본값 `/records`)도 같은 설정에 있습니다. 토큰 쿠키가 이 리다이렉트 응답에 이미 실리므로 서버 렌더링 화면으로 바로 보내고, 별도 콜백 화면(`/auth/callback`)은 두지 않았습니다. 대상은 설정에서만 오고 요청(쿼리·헤더·Referer)에서 받지 않으며, IdP 가 준 오류 설명은 URL에 넣지 않습니다. 설정 값은 같은 오리진의 경로(`SameOriginPaths`: `/`로 시작, `//`·`/\`로 시작하지 않음, 공백·제어 문자·백슬래시 없음)만 받고, 어기면 기동이 실패합니다.
+성공 후 리다이렉트(`app.auth.oauth2-redirect.success`, 기본값 `/records`)도 같은 설정에 있습니다. 토큰 쿠키가 이 리다이렉트 응답에 이미 실리므로 감상평 목록(SPA)으로 바로 보내고, 별도 콜백 화면(`/auth/callback`)은 두지 않았습니다. 대상은 설정에서만 오고 요청(쿼리·헤더·Referer)에서 받지 않으며, IdP 가 준 오류 설명은 URL에 넣지 않습니다. 설정 값은 같은 오리진의 경로(`SameOriginPaths`: `/`로 시작, `//`·`/\`로 시작하지 않음, 공백·제어 문자·백슬래시 없음)만 받고, 어기면 기동이 실패합니다.
 
 **핸들러 분리**
 
@@ -233,10 +233,16 @@ nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`
 
 헤더는 로그인하면 닉네임·마이페이지·관리자 페이지(ADMIN)·로그아웃을, 비로그인이면 로그인 링크(지금 SPA 화면을 `next`로)를 보입니다. 확인이 실패하면(429·5xx) 상태를 모르므로 둘 다 두지 않습니다. 로그아웃 요청(API 와 대체 경로 모두)은 토큰 재발급과 순서를 맞춥니다. 탭 안에서 진행 중인 재발급이 끝나기를, 그다음 재발급과 같은 Web Lock 을 5초 안에서 기다렸다가 락 안에서 보냅니다. 시간 안에 못 잡거나 Web Locks 가 없으면 그대로 보내고, 보낸 시각을 `localStorage`(`auth:logoutAt`)에 남깁니다. 이 탭이나 다른 탭의 재발급이 그 시각 뒤에 끝나면(재발급 응답이 지운 쿠키를 다시 설정했으므로) 재발급한 탭이 로그아웃을 한 번 더 보내고 비로그인으로 끝냅니다. 이 판단에는 재발급을 시작한 뒤이면서 지금보다 앞선, 재발급 상한(120초)+30초 안의 기록만 씁니다(기기 시계가 바뀐 뒤 남은 기록 때문에 로그아웃이 되풀이되지 않게). 로그인에 성공하면 기록을 지웁니다. 로그아웃 요청 한 번은 30초에 끊고 실패로 봅니다(아래 실패 처리·대체 경로로). 로그아웃은 `POST /api/auth/logout`이 성공해야 캐시를 비우고 `/`로 전체 이동하고, 실패하면 오류를 알리고 로그인 상태를 그대로 둡니다(쿠키가 남은 채 로그아웃된 척하지 않습니다). 두 번째 실패부터는 서버 렌더링 화면의 대체 경로 `POST /auth/logout`을 fetch 로(CSRF 는 헤더) 불러 쿠키를 지우고 이동합니다. 폼 제출로는 할 수 없습니다: 폼의 `_csrf`는 XOR 마스킹 값만 받는데 SPA 는 쿠키 원문만 갖고 있습니다. 이 경로에는 리프레시 쿠키(`Path=/api/auth`)가 실리지 않지만, 서버가 액세스 토큰의 `sid`로 그 로그인의 리프레시 토큰을 폐기합니다(3장, logout.js 대체 경로와 같음). 그것도 실패하면 새로고침 후 다시 시도하라고 안내합니다.
 
+로그아웃하면 이 브라우저에 남은 감상평 임시 저장(`localStorage`의 `movierecord:record-draft:*`)을 모두 지웁니다. 서버 렌더링 화면의 `logout.js`도 같은 키를 지웁니다.
+
+**로그인이 필요한 SPA 화면**
+
+`/records/new`, `/records/{id}/edit`와 `/records?filter=mine`은 비로그인이면 지금 주소(쿼리 포함)를 `next`로 붙여 로그인 화면으로 보냅니다. 작성·수정 화면은 로그인 확인이 실패하면(429·5xx·네트워크) 로그인 화면으로 보내지 않고 다시 시도하게 합니다. 폼을 연 뒤 로그인이 만료되면 화면을 옮기지 않고 임시 저장을 남긴 채 로그인 링크를 보이며, 돌아오면 이어 쓸지 묻습니다. 소셜 로그인은 `next`를 쓰지 않아 `/records`로 돌아오므로, 작성 화면을 다시 열면 이어 쓸 수 있습니다.
+
 서버 렌더링 화면도 로그인 뒤 돌아오도록 `next`를 붙입니다(`LoginRedirects`): 미인증 리다이렉트, `/records?filter=mine`, 헤더 로그인 링크와 영화·TV 상세의 "감상평 남기기"(`LoginLinkAdvice`의 `loginUrl` 모델 속성). GET 의 경로+쿼리만, `SameOriginPaths`를 지키는 값만, 홈과 로그인 화면 자신(`/auth`, `/auth/*`, `/login`, `/login/*`)과 오류 화면(`/error`, `/error/*`)은 넣지 않습니다(SPA 와 같은 규칙).
 
 **화면**
 
-- `/auth/login`: 성공하면 `next`나 `/records`로 전체 페이지 이동합니다(서버 렌더링 화면이 새 쿠키로 그리도록). `next`는 같은 오리진 경로만 받습니다: 원문을 검사하고(`//`, `/\`, 스킴, 공백·제어 문자 거절), URL 로 정리한(점 세그먼트 등) 결과를 다시 같은 규칙과 오리진으로 검사해 정리된 경로로 이동합니다. 로그인 화면 자신(`/auth`, `/auth/*`, `/login`, `/login/*`)과 오류 화면(`/error`, `/error/*`)은 `/records`로 바꿉니다(서버의 `LoginRedirects`와 같은 규칙). 이미 로그인돼 있으면(서버 화면에서 액세스 토큰 만료로 왔지만 재발급이 성공한 경우 등) 폼을 보이지 않고 바로 이동합니다. 오류 코드(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_WITHDRAWN`, `RATE_LIMITED`)마다 정해진 문구를 보이고, 쿼리 `?disabled`, `?withdrawn`, `?oauthError`(소셜 로그인 취소·실패), `?signup=success`와 예전 값 `?error`를 정해진 문구로 보입니다. 소셜 로그인은 `/oauth2/authorization/{google,naver}`로 가는 일반 링크입니다.
+- `/auth/login`: 성공하면 `next`나 `/records`로 전체 페이지 이동합니다(`next`가 서버 렌더링 화면일 수 있고, 비로그인으로 받아 둔 SPA 캐시도 함께 비웁니다). `next`는 같은 오리진 경로만 받습니다: 원문을 검사하고(`//`, `/\`, 스킴, 공백·제어 문자 거절), URL 로 정리한(점 세그먼트 등) 결과를 다시 같은 규칙과 오리진으로 검사해 정리된 경로로 이동합니다. 로그인 화면 자신(`/auth`, `/auth/*`, `/login`, `/login/*`)과 오류 화면(`/error`, `/error/*`)은 `/records`로 바꿉니다(서버의 `LoginRedirects`와 같은 규칙). 이미 로그인돼 있으면(서버 화면에서 액세스 토큰 만료로 왔지만 재발급이 성공한 경우 등) 폼을 보이지 않고 바로 이동합니다. 오류 코드(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_WITHDRAWN`, `RATE_LIMITED`)마다 정해진 문구를 보이고, 쿼리 `?disabled`, `?withdrawn`, `?oauthError`(소셜 로그인 취소·실패), `?signup=success`와 예전 값 `?error`를 정해진 문구로 보입니다. 소셜 로그인은 `/oauth2/authorization/{google,naver}`로 가는 일반 링크입니다.
 - 알림 방식: 폼 수준 안내·오류는 항상 마운트된 화면 밖 라이브 영역(`Announcer`, 오류는 `role="alert"`, 안내는 `role="status"`)이 읽습니다. 영역을 빈 채로 먼저 그리고 내용은 다음 틱에 넣어, 클라이언트 라우팅으로 막 들어온 화면의 쿼리 안내(가입 완료 등)도 읽힙니다. 보이는 안내는 역할 없이 그리고 포커스도 옮기지 않습니다(두 번 읽히지 않게). 필드 오류는 첫 오류 필드로 포커스를 옮기고, 입력란의 `aria-describedby`로 읽힙니다. 연속 제출(더블 클릭)은 요청 한 건만 보냅니다.
 - `/auth/signup`: 클라이언트는 즉시 피드백용으로 같은 규칙(필수(Java `String.trim` 기준), 아이디 3~20자·`google_`/`naver_` 금지·줄 끝 문자 금지(Java `.`), 비밀번호 8~72자·72바이트, 확인 일치)만 검사하고, 최종 판단은 서버 400 의 `errors[]`를 필드마다 보여 줍니다. 409 `USERNAME_TAKEN`은 아이디 필드 오류입니다. 가입하면 `/auth/login?signup=success`로 갑니다. 손으로 옮긴 규칙이 서버와 어긋나지 않게 같은 경계값 표를 `SignupFormBoundaryTest`(서버)와 `signupRules.test.ts`(프런트)에 둡니다.
