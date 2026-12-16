@@ -144,6 +144,7 @@ public class RecordController {
                          Model model,
                          RedirectAttributes redirectAttributes) {
         if (bindingResult.hasErrors()) {
+            removeLeftoverFlash(model);
             populateFormReferences(model);
             model.addAttribute("mode", "create");
             model.addAttribute("existingThumbnailUrl", images.poster(form.getPosterPath(), PosterSize.W342));
@@ -233,6 +234,14 @@ public class RecordController {
     private String deny(RedirectAttributes redirectAttributes, String message) {
         redirectAttributes.addFlashAttribute("error", message);
         return "redirect:/records";
+    }
+
+    /**
+     * 지난 저장·삭제의 안내를 지운다. 목록({@code GET /records})은 운영에서 SPA 가 그려 그 안내가 소비되지 않고 남는데, 대상 경로가
+     * 같은 작성 요청({@code POST /records})에 실려 입력 오류 화면에 "등록되었습니다"처럼 보일 수 있다.
+     */
+    private static void removeLeftoverFlash(Model model) {
+        model.asMap().keySet().removeAll(List.of("success", "error"));
     }
 
     private void populateFormReferences(Model model) {
