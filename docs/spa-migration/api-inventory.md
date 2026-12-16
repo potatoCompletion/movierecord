@@ -313,16 +313,17 @@ BookingLink:                 # 재사용(booking.dto.BookingLink), 직렬화 형
 - 페이지네이션: TMDB 첫 페이지(최대 20건)만 쓰는 현행을 유지한다. 필요하면 `page` 파라미터를 추가한다.
 - 전환 기간에는 `/api/tmdb/search`와 `/api/tmdb/search/unified`를 `deprecated: true`로 남기고 이후 제거한다.
 
-### 2.6 tag: records (6)
+### 2.6 tag: records (5)
+
+> 구현(기록 단계 API, 2026-12-16): R1~R5 를 `api/openapi.yaml`의 `records` 태그로 구현했다. 아래는 구현에 맞춘 내용이고 정확한 계약은 스펙이 기준이다. R6(`GET /api/records/options`)은 만들지 않는다(표시 라벨은 화면 상수). `userId`·일시 필드도 싣지 않는다.
 
 | # | 메서드 경로 | 인증 | 요청 | 응답 | 상태 코드 |
 |---|---|---|---|---|---|
-| R1 | GET `/api/records` | 공개(`filter=mine`은 인증 필요) | `page`(≥0, 기본 0), `size`(기본 20, 최대 50), `sort`: enum[latest, rating, title](기본 latest), `filter`: enum[all, mine](기본 all) | `PageResponse<RecordSummary>` | 200; 400(sort/filter 값이 잘못됨. 현행은 조용히 대체되지만 API는 엄격하게 할 것을 권장); 401(`filter=mine` + 익명. 현행 리다이렉트 대체) |
+| R1 | GET `/api/records` | 공개(`filter=mine`은 인증 필요) | `page`(≥0, 기본 0), `size`(기본 20, 최대 50), `sort`: enum[latest, rating, title](기본 latest), `filter`: enum[all, mine](기본 all) | `PageResponse<RecordSummary>` | 200; 400(파라미터가 허용 밖. 서버 렌더링 목록은 지금처럼 조용히 대체한다); 401(`filter=mine` + 익명. 현행 리다이렉트 대체) |
 | R2 | GET `/api/records/{id}` | 공개 | — | `RecordResponse` | 200; 404 `RECORD_NOT_FOUND` |
 | R3 | POST `/api/records` | 인증 | `RecordRequest` | 201 + `Location: /api/records/{id}` + `RecordResponse` | 201; 400 `VALIDATION_FAILED`(+errors[]); 401 |
-| R4 | PUT `/api/records/{id}` | 인증(본인 또는 ADMIN) | `RecordRequest` | `RecordResponse` | 200; 400; 401; 403 `RECORD_FORBIDDEN`(현행 flash "본인의 감상평만 수정할 수 있습니다." 대체); 404 |
+| R4 | PUT `/api/records/{id}` | 인증(본인 또는 ADMIN) | `RecordRequest` | `RecordResponse` | 200; 400; 401; 403 `RECORD_FORBIDDEN`(현행 flash "본인의 감상평만 수정할 수 있습니다." 대체); 404. 입력 오류와 겹치면 403·404 가 먼저 |
 | R5 | DELETE `/api/records/{id}` | 인증(본인 또는 ADMIN) | — | 204 | 204; 401; 403; 404 |
-| R6 | GET `/api/records/options` | 공개 | — | `RecordOptions` | 200. `Cache-Control: public, max-age=86400` |
 
 ```yaml
 RecordRequest:                 # RecordForm 대체(JSON). 제약 그대로 이관
@@ -330,15 +331,15 @@ RecordRequest:                 # RecordForm 대체(JSON). 제약 그대로 이�
   watchedDate: date (required)
   tmdbId: int64?               # tmdbId 있으면 mediaType 필수(현행 RecordForm 도 검증함)
   mediaType: enum [movie, tv]?
-  posterPath: string?          # TMDB 원본 경로 "/abc.jpg" — 패턴 검증 권장 ^/[A-Za-z0-9._-]+$
+  posterPath: string?          # TMDB 원본 경로 "/abc.jpg". RecordForm 이 형식을 검사한다
   oneLiner: string? (≤1000)
   immersion: enum [GOOD, NORMAL, BAD] (required)
   story: enum [CONVINCING, SO_SO, BAD] (required)
-  emotions: enum[] [FUNNY, TENSE, SAD, LINGERING, SCARY, NONE] (minItems 1, uniqueItems)
+  emotions: enum[] [FUNNY, TENSE, SAD, LINGERING, SCARY, NONE] (1개 이상, 중복은 한 번만 저장)
   goodPoints: string? (≤1000)
   badPoints: string? (≤1000)
   taste: enum [MATCH, MISMATCH] (required)
-  rating: number (0.0..5.0, multipleOf 0.5?)   # 0.5 단위 여부는 form.js 별점 UI 기준 확인 필요
+  rating: number (0.5..5.0, 0.5 단위, required)
 
 RecordSummary:                 # RecordListItem 평탄화(중첩 detail 제거)
   id: int64
@@ -347,30 +348,22 @@ RecordSummary:                 # RecordListItem 평탄화(중첩 detail 제거)
   thumbnailUrl: string?
   rating: number
   emotions: Emotion[]          # enum name
-  nickname: string?
-  userId: int64
+  oneLiner: string?            # 목록의 티켓 카드가 쓴다
+  nickname: string             # 공개 이름(User#getPublicNickname), filter=mine 도 같다
   editable: boolean            # 서버 계산(본인 또는 ADMIN) → 클라이언트에 currentUserId/isAdmin 비교 로직 불필요
 
 RecordResponse:                # RecordDetail 확장 — 상세 화면 + 수정 폼 prefill 겸용
-  id, title, watchedDate, thumbnailUrl?, oneLiner?, goodPoints?, badPoints?, rating, nickname, userId, editable
-  immersion: enum              # 현행 RecordDetail 은 표시 라벨 문자열만 → enum name 으로 (라벨은 R6)
+  id, title, watchedDate, thumbnailUrl?, oneLiner?, goodPoints?, badPoints?, rating, nickname, editable
+  immersion: enum              # 현행 RecordDetail 은 표시 라벨 문자열만 → enum name 으로 (라벨은 화면 상수)
   story: enum
   emotions: enum[]             # 현행 ", " join 문자열 대체
   taste: enum
-  content: {tmdbId: int64, mediaType: enum[movie,tv], posterPath: string?}?   # 수정 폼 prefill 용
-  createdAt, updatedAt: date-time
-
-RecordOptions:
-  immersion: [{value: GOOD, label: "좋음"}, ...]
-  story: [...]
-  emotions: [{value: FUNNY, label: "웃김", cssKey: "funny"}, ...]   # Emotion.code(LINGERING→"linger")는 CSS 변수용
-  taste: [...]
-  sort: [{value: latest, label: "최신순"}, ...]
+  content: {tmdbId: int64, mediaType: enum[movie,tv], posterPath: string?}?   # 수정 폼 prefill 과 작품 링크용. movie·tv 가 아닌 예전 연결은 null
 ```
 
-- 목록 모달: 현행은 목록 카드의 data-* 속성에 상세 필드를 모두 실어 둔다. 제안은 `RecordSummary`만 보내고 모달이 열릴 때 R2를 호출하는 것이다. 요청은 한 번 늘지만 목록 응답이 가벼워진다. 반대 선택지는 `RecordSummary`에 oneLiner, goodPoints, badPoints, immersion, story, taste를 포함하는 것이다.
-- 수정 폼 prefill 버그를 함께 정리해야 한다: 현행 `RecordForm.fromEntity`는 posterPath를 채우지 않는다. 서비스의 `findOrCreate`가 기존 Content를 재사용하므로 실제 손실은 없지만, Content가 새로 생기는 경우(작품 변경)에는 영향이 있다. API에서는 `content.posterPath`를 내려주고 그대로 돌려받는다.
-- 생성/수정 후 이동(`redirect:/records` + flash)은 클라이언트가 결정한다. 생성 후 상세(`/records/{id}`)로 갈지 목록으로 갈지 UX를 결정해야 한다.
+- 목록 모달은 없앤다. 카드를 누르면 상세 페이지로 이동하고 R2 를 부른다(2026-12-16 결정). 그래서 목록 항목에는 카드에 필요한 값만 싣는다.
+- 수정 폼은 R2 의 `content`(tmdbId, mediaType, posterPath)를 받아 그대로 돌려보낸다. `tmdbId` 없이 저장하면 작품 연결이 해제된다.
+- 저장 후에는 저장한 기록의 상세(`/records/{id}`)로 이동한다(2026-12-16 결정). 이동과 안내 문구는 클라이언트가 맡는다.
 
 ### 2.7 tag: my-page (3)
 
