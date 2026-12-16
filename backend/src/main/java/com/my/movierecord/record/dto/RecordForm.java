@@ -1,5 +1,8 @@
 package com.my.movierecord.record.dto;
 
+import com.my.movierecord.common.validation.HalfStep;
+import com.my.movierecord.common.validation.NoNullElements;
+import com.my.movierecord.common.validation.StorableDate;
 import com.my.movierecord.movie.domain.ContentMediaTypes;
 import com.my.movierecord.record.domain.WatchRecord;
 import com.my.movierecord.record.enums.Emotion;
@@ -28,11 +31,15 @@ import org.springframework.format.annotation.DateTimeFormat;
 @Setter
 public class RecordForm {
 
+    /** {@link #isContentSelectionValid()} 오류의 필드 이름. 입력 필드가 아니므로 API 는 요청 필드 이름으로 바꿔 알린다. */
+    public static final String CONTENT_SELECTION_FIELD = "contentSelectionValid";
+
     @NotBlank(message = "제목은 필수입니다.")
     @Size(max = 200, message = "제목은 200자 이하로 입력해주세요.")
     private String title;
 
     @NotNull(message = "감상일은 필수입니다.")
+    @StorableDate(message = "감상일이 올바르지 않습니다.")
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     private LocalDate watchedDate;
 
@@ -54,6 +61,7 @@ public class RecordForm {
     private Story story;
 
     @NotEmpty(message = "감정을 1개 이상 선택해주세요.")
+    @NoNullElements(message = "감정 선택이 올바르지 않습니다.")
     private Set<Emotion> emotions = new HashSet<>();
 
     @Size(max = 1000, message = "좋았던 점은 1000자 이하로 입력해주세요.")
@@ -66,8 +74,9 @@ public class RecordForm {
     private Taste taste;
 
     @NotNull(message = "별점을 선택해주세요.")
-    @DecimalMin(value = "0.0", message = "별점은 0점 이상이어야 합니다.")
+    @DecimalMin(value = "0.5", message = "별점은 0.5점 이상이어야 합니다.")
     @DecimalMax(value = "5.0", message = "별점은 5점 이하여야 합니다.")
+    @HalfStep(message = "별점은 0.5점 단위로 선택해주세요.")
     private BigDecimal rating;
 
     /**

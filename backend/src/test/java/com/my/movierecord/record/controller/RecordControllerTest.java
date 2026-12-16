@@ -260,6 +260,61 @@ class RecordControllerTest {
                 .andExpect(model().attributeHasFieldErrors("movieForm", "rating"));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "0.0, 별점은 0.5점 이상이어야 합니다.", "0.7, 별점은 0.5점 단위로 선택해주세요.",
+            "4.25, 별점은 0.5점 단위로 선택해주세요.", "5.5, 별점은 5점 이하여야 합니다."})
+    void POST_contents_별점_규칙_위반은_폼에_문구로_보인다(String rating, String message) throws Exception {
+        given(watchRecordService.getForEdit(1L, USER_ID)).willReturn(WatchRecordFixture.createWatchRecordWithId(1L));
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.set("rating", rating);
+
+        for (String path : List.of("/records", "/records/1")) {
+            mockMvc.perform(post(path)
+                    .with(csrf()).with(user(mockPrincipal()))
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .params(params))
+                    .andExpect(status().isOk())
+                    .andExpect(view().name("records/form"))
+                    .andExpect(model().attributeHasFieldErrors("movieForm", "rating"))
+                    .andExpect(result -> assertThat(result.getResponse().getContentAsString()).contains(message));
+        }
+
+        then(watchRecordService).should(org.mockito.Mockito.never()).create(any());
+        then(watchRecordService).should(org.mockito.Mockito.never()).update(any(), any(), any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"0.5", "5.0"})
+    void POST_contents_별점_경계값은_저장된다(String rating) throws Exception {
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.set("rating", rating);
+
+        mockMvc.perform(post("/records")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(params))
+                .andExpect(status().is3xxRedirection());
+
+        then(watchRecordService).should().create(any(WatchRecordSaveCommand.class));
+    }
+
+    @Test
+    void POST_contents_빈_감정이_섞이면_폼_오류() throws Exception {
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.add("emotions", "");
+
+        mockMvc.perform(post("/records")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(params))
+                .andExpect(status().isOk())
+                .andExpect(view().name("records/form"))
+                .andExpect(model().attributeHasFieldErrors("movieForm", "emotions"));
+
+        then(watchRecordService).shouldHaveNoInteractions();
+    }
+
     @Test
     void POST_contents_검증_실패_posterPath_있으면_썸네일_유지() throws Exception {
         org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
