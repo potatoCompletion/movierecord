@@ -44,7 +44,7 @@ class CustomOAuth2UserServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new CustomOAuth2UserService(userRepository, delegate);
+        service = new CustomOAuth2UserService(userRepository, new NewUserSaver(userRepository), delegate);
     }
 
     @Test
@@ -54,20 +54,21 @@ class CustomOAuth2UserServiceTest {
         OAuth2User oAuth2User = buildOAuth2User(Map.of("sub", "g001", "name", "홍길동", "email", "hong@gmail.com"), "sub");
         when(delegate.loadUser(request)).thenReturn(oAuth2User);
         when(userRepository.findByProviderAndProviderId("GOOGLE", "g001")).thenReturn(Optional.empty());
-        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         assertThatThrownBy(() -> service.loadUser(request))
                 .isInstanceOf(OAuth2AuthenticationException.class)
                 .satisfies(ex -> assertThat(((OAuth2AuthenticationException) ex).getError().getErrorCode())
                         .isEqualTo("account_pending"));
 
-        verify(userRepository).save(argThat(u ->
+        verify(userRepository).saveAndFlush(argThat(u ->
                 "google_g001".equals(u.getUsername())
                         && u.getStatus() == UserStatus.PENDING
                         && "GOOGLE".equals(u.getProvider())
                         && "g001".equals(u.getProviderId())
                         // OAuth role must always be ROLE_USER — never derived from OAuth attributes
                         && "ROLE_USER".equals(u.getRole())
+                        && u.getNickname().matches("관객_\\d{5}")
         ));
     }
 
@@ -88,7 +89,7 @@ class CustomOAuth2UserServiceTest {
         assertThat(result.getAuthorities())
                 .anyMatch(a -> "ROLE_USER".equals(a.getAuthority()));
         assertThat(result.getAttributes()).containsKey("sub");
-        verify(userRepository, never()).save(any());
+        verify(userRepository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -106,7 +107,7 @@ class CustomOAuth2UserServiceTest {
                 .satisfies(ex -> assertThat(((OAuth2AuthenticationException) ex).getError().getErrorCode())
                         .isEqualTo("account_pending"));
 
-        verify(userRepository, never()).save(any());
+        verify(userRepository, never()).saveAndFlush(any());
     }
 
     // ─── helpers ───────────────────────────────────────────────────────────────

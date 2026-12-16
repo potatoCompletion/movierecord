@@ -23,7 +23,7 @@ import static org.mockito.BDDMockito.willReturn;
  */
 @DataJpaTest
 @ActiveProfiles("test")
-@Import({UserService.class, PasswordEncoderConfig.class, JpaAuditingConfig.class})
+@Import({UserService.class, NewUserSaver.class, PasswordEncoderConfig.class, JpaAuditingConfig.class})
 class UserServiceSignupConflictTest {
 
     @Autowired

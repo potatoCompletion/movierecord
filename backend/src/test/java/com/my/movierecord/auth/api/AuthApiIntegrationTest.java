@@ -331,7 +331,7 @@ class AuthApiIntegrationTest {
         assertThat(userRepository.findByUsername("ai_long_pw")).isEmpty();
     }
 
-    /** 다른 사용자가 닉네임으로 쓰는 값을 아이디로 가입해도 가입된다(기본 닉네임에 숫자 접미사). */
+    /** 다른 사용자가 닉네임으로 쓰는 값을 아이디로 가입해도 가입된다(기본 닉네임은 아이디와 무관). */
     @Test
     void 아이디가_다른_사용자의_닉네임과_같아도_가입된다() throws Exception {
         User owner = userRepository.findByUsername("ai_active").orElseThrow();
@@ -346,7 +346,7 @@ class AuthApiIntegrationTest {
 
         User created = userRepository.findByUsername("ai_nick_taken").orElseThrow();
         createdUserIds.add(created.getId());
-        assertThat(created.getNickname()).matches("ai_nick_taken_\\d{4}");
+        assertThat(created.getNickname()).matches("관객_\\d{5}");
     }
 
     /**
