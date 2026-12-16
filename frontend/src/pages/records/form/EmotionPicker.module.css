@@ -1,0 +1,108 @@
+@layer components {
+  .group {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .legend {
+    padding: 0;
+    margin-bottom: var(--space-4);
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
+
+  .chip {
+    --chip-color: var(--emo-none);
+    position: relative;
+    cursor: pointer;
+  }
+
+  .chip[data-emotion='FUNNY'] {
+    --chip-color: var(--emo-funny);
+  }
+
+  .chip[data-emotion='TENSE'] {
+    --chip-color: var(--emo-tense);
+  }
+
+  .chip[data-emotion='SAD'] {
+    --chip-color: var(--emo-sad);
+  }
+
+  .chip[data-emotion='LINGERING'] {
+    --chip-color: var(--emo-linger);
+  }
+
+  .chip[data-emotion='SCARY'] {
+    --chip-color: var(--emo-scary);
+  }
+
+  .face {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    padding-inline: var(--space-4);
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    font-size: var(--text-control);
+    font-weight: 600;
+    line-height: 1;
+    transition: background-color var(--dur-fast) var(--ease-out);
+  }
+
+  /* 고르기 전에는 감정색 점, 고르면 체크. 폭이 바뀌지 않게 같은 자리를 쓴다. */
+  .check {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--chip-color);
+    fill: none;
+    stroke: transparent;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .chip:hover .face {
+    border-color: var(--chip-color);
+  }
+
+  .chip input:checked + .face {
+    border-color: var(--chip-color);
+    background: var(--chip-color);
+    color: var(--ink-0);
+  }
+
+  .chip input:checked + .face .check {
+    stroke: currentColor;
+  }
+
+  .chip input:focus-visible + .face {
+    box-shadow: var(--focus-ring);
+    outline: 2px solid transparent;
+  }
+
+  .group[data-invalid] .face {
+    border-color: var(--color-danger);
+  }
+
+  .hint {
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--color-text-secondary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .face {
+      transition: none;
+    }
+  }
+}

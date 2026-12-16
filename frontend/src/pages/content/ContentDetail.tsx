@@ -7,7 +7,7 @@ import type {
   MurabelSummary,
 } from '../../api/generated/model';
 import { useCurrentUser } from '../../auth/session';
-import { ButtonLink } from '../../components/Button/Button';
+import { ButtonRouterLink } from '../../components/Button/Button';
 import { DetailHero, type DetailHeroMeta } from '../../components/DetailHero/DetailHero';
 import { MediaTypeBadge } from '../../components/MediaTypeBadge/MediaTypeBadge';
 import { Skeleton } from '../../components/Skeleton/Skeleton';
@@ -176,7 +176,7 @@ function Ratings({ murabel, ratings, lazyRatings }: RatingsProps) {
 /**
  * "감상평 남기기". 서버 렌더링 상세 화면과 같은 링크다: 로그인했으면 기록 작성 화면(작품 정보를 쿼리로 미리 채움),
  * 로그인하지 않았으면 로그인 화면(로그인 뒤 이 화면으로 돌아옴). 로그인 여부를 아직 모르면 작성 화면으로 보낸다
- * (서버가 로그인이 필요하면 로그인 화면으로 보내고, 로그인 뒤 작성 화면으로 돌아온다).
+ * (작성 화면이 로그인을 확인해, 필요하면 로그인 화면으로 보내고 로그인 뒤 작성 화면으로 돌아온다).
  */
 function RecordLink({ content, variant }: { content: ContentDetailModel; variant: 'primary' | 'secondary' }) {
   const { data: user } = useCurrentUser();
@@ -191,9 +191,9 @@ function RecordLink({ content, variant }: { content: ContentDetailModel; variant
           posterPath: content.posterPath,
         });
   return (
-    <ButtonLink variant={variant} href={href}>
+    <ButtonRouterLink variant={variant} to={href}>
       감상평 남기기
-    </ButtonLink>
+    </ButtonRouterLink>
   );
 }
 

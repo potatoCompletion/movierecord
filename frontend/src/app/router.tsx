@@ -6,6 +6,7 @@ import { TvPage } from '../pages/content/TvPage';
 import { SignupPage } from '../pages/auth/SignupPage';
 import { NotFoundPage } from '../pages/not-found/NotFoundPage';
 import { PersonPage } from '../pages/person/PersonPage';
+import { EditRecordPage, NewRecordPage } from '../pages/records/RecordFormPage';
 import { RecordPage } from '../pages/records/RecordPage';
 import { RecordsPage } from '../pages/records/RecordsPage';
 import { RouteErrorPage } from '../pages/route-error/RouteErrorPage';
@@ -23,9 +24,11 @@ export const routes: RouteObject[] = [
       { path: 'movie/:movieId', element: <MoviePage /> },
       { path: 'tv/:tvId', element: <TvPage /> },
       { path: 'person/:personId', element: <PersonPage /> },
-      // nginx 는 /records 와 /records/{숫자} 의 GET 만 SPA 로 보낸다. /records/new 와 /records/{id}/edit 은 아직 Spring 이다.
+      // nginx 는 이 네 경로의 GET 만 SPA 로 보낸다({id} 는 숫자). 서버 렌더링 폼이 보내는 POST 는 Spring 이다.
       { path: 'records', element: <RecordsPage /> },
+      { path: 'records/new', element: <NewRecordPage /> },
       { path: 'records/:recordId', element: <RecordPage /> },
+      { path: 'records/:recordId/edit', element: <EditRecordPage /> },
       // nginx 는 이 두 경로만 정확히 SPA 로 보낸다(location = /auth/login 등). 그 밖의 /auth/* 는 Spring 이다.
       { path: 'auth/login', element: <LoginPage /> },
       { path: 'auth/signup', element: <SignupPage /> },

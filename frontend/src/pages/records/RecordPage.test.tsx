@@ -80,13 +80,13 @@ describe('RecordPage 상세', () => {
     expect(screen.queryByRole('button', { name: '삭제' })).toBeNull();
   });
 
-  it('editable 이면 수정(서버 렌더링 화면이라 일반 링크)과 삭제가 있다', async () => {
+  it('editable 이면 수정(라우터 이동)과 삭제가 있다', async () => {
     mockDetail({ editable: true }, { user: userFixture });
     renderRoute(PATH);
     const edit = await screen.findByRole('link', { name: '수정' });
     expect(edit.getAttribute('href')).toBe(`${PATH}/edit`);
-    expect(clickAndCheckPrevented(edit)).toBe(false);
     expect(screen.getByRole('button', { name: '삭제' })).toBeTruthy();
+    expect(clickAndCheckPrevented(edit)).toBe(true);
   });
 });
 

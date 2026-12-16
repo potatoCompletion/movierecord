@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '../../app/queryClient';
 import { bindSessionToQueryClient, currentUserQueryKey } from '../../auth/session';
+import { readDraft, writeDraft } from '../../lib/draftStorage';
 import { browserNavigation } from '../../lib/navigation';
 import {
   adminFixture,
@@ -252,8 +253,24 @@ describe('SiteHeader 로그인 상태', () => {
     expect(new Headers(logout?.init.headers).get('X-XSRF-TOKEN')).toBe('test-csrf');
   });
 
-  it('로그아웃이 실패하면 이동하지 않고 오류를 알린다(로그인 상태 유지)', async () => {
+  it('로그아웃이 성공하면 이 브라우저의 감상평 임시 저장을 모두 지운다', async () => {
     const assign = vi.spyOn(browserNavigation, 'assign').mockImplementation(() => undefined);
+    mockAuthApi({ user: userFixture, routes: { 'POST /api/auth/logout': () => noContentResponse() } });
+    writeDraft({ userId: userFixture.id, recordId: null }, { title: '쓰던 글' }, Date.now());
+    writeDraft({ userId: 1, recordId: 7 }, { title: '다른 사용자의 글' }, Date.now());
+    const { header } = renderHeader();
+
+    fireEvent.click(await within(header).findByRole('button', { name: '로그아웃' }));
+
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith('/');
+    });
+    expect(JSON.stringify(localStorage)).not.toContain('글');
+  });
+
+  it('로그아웃이 실패하면 이동하지 않고 오류를 알린다(로그인 상태와 임시 저장 유지)', async () => {
+    const assign = vi.spyOn(browserNavigation, 'assign').mockImplementation(() => undefined);
+    writeDraft({ userId: userFixture.id, recordId: null }, { title: '쓰던 글' }, Date.now());
     mockAuthApi({ user: userFixture, routes: { 'POST /api/auth/logout': () => problemResponse(500, 'INTERNAL_ERROR') } });
     const { header } = renderHeader();
 
@@ -261,6 +278,7 @@ describe('SiteHeader 로그인 상태', () => {
 
     expect(await within(header).findByText(LOGOUT_MESSAGES.failed)).toBeTruthy();
     expect(assign).not.toHaveBeenCalled();
+    expect(readDraft({ userId: userFixture.id, recordId: null })).not.toBeNull();
     expect(within(header).getByText('영사기사')).toBeTruthy();
     expect(within(header).getByRole('button', { name: '로그아웃' })).toBeTruthy();
   });

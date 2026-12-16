@@ -1,8 +1,9 @@
-import { useId, type InputHTMLAttributes, type Ref } from 'react';
+import { useId, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
+import { FieldErrors } from './FieldErrors';
 import styles from './FormField.module.css';
 
 interface FormFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'className'> {
-  label: string;
+  label: ReactNode;
   /** 필드 아래에 문장으로 보이는 오류. 있으면 aria-invalid 와 aria-describedby 로 입력란에 연결한다. */
   errors?: readonly string[] | undefined;
   /** 오류가 없을 때 보이는 도움말. */
@@ -35,11 +36,7 @@ export function FormField({ label, errors, hint, inputRef, ...inputProps }: Form
         aria-describedby={describedBy}
       />
       {hasErrors ? (
-        <ul id={errorId} className={styles.errors}>
-          {errors.map((message) => (
-            <li key={message}>{message}</li>
-          ))}
-        </ul>
+        <FieldErrors id={errorId} errors={errors} />
       ) : (
         hint && (
           <p id={hintId} className={styles.hint}>

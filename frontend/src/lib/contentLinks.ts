@@ -17,12 +17,12 @@ export function recordHref(recordId: number): string {
   return `/records/${String(recordId)}`;
 }
 
-/** 감상평 수정 화면. 아직 서버 렌더링이라 일반 링크(전체 페이지 이동)로만 쓴다. */
+/** 감상평 수정 화면(SPA). */
 export function recordEditHref(recordId: number): string {
   return `${recordHref(recordId)}/edit`;
 }
 
-/** 작품을 고르지 않은 감상평 작성 화면. 아직 서버 렌더링이다. */
+/** 작품을 고르지 않은 감상평 작성 화면(SPA). */
 export const NEW_RECORD_HREF = '/records/new';
 
 interface RecordFormLinkInput {
@@ -33,9 +33,9 @@ interface RecordFormLinkInput {
 }
 
 /**
- * 서버 렌더링 기록 작성 화면으로 가는 링크. 영화·TV 상세 템플릿의
- * `@{/records/new(tmdbId=..., mediaType=..., title=..., posterPath=...)}`와 같은 파라미터다.
- * 포스터가 없으면 posterPath 를 빼고 보낸다(서버는 없는 것과 같게 본다).
+ * 작품을 미리 고른 감상평 작성 화면. 서버 렌더링 영화·TV 상세 템플릿의
+ * `@{/records/new(tmdbId=..., mediaType=..., title=..., posterPath=...)}`와 같은 파라미터다(그 화면의 링크도 이 화면으로 온다).
+ * 포스터가 없으면 posterPath 를 빼고 보낸다.
  */
 export function recordFormHref({ tmdbId, mediaType, title, posterPath }: RecordFormLinkInput): string {
   const params = new URLSearchParams({ tmdbId: String(tmdbId), mediaType, title });

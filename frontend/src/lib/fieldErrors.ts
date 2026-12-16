@@ -1,4 +1,4 @@
-import { isApiError } from '../../api/http';
+import { isApiError } from '../api/http';
 
 /**
  * 400 VALIDATION_FAILED 의 errors[] 를 필드별 문구로 묶는다. 서버 검증이 최종 판단이므로 서버 문구를 그대로 보여 준다.

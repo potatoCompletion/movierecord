@@ -1,25 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useEffect, useRef } from 'react';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
 import type { RecordPage, RecordSummary } from '../../api/generated/model';
 import { useSession } from '../../auth/session';
-import { Announcer } from '../../components/Announcer/Announcer';
-import { ButtonLink, ButtonRouterLink } from '../../components/Button/Button';
-import { FormMessage } from '../../components/FormMessage/FormMessage';
+import { ButtonRouterLink } from '../../components/Button/Button';
 import { RecordStub, RecordStubSkeleton } from '../../components/RecordStub/RecordStub';
 import { Skeleton } from '../../components/Skeleton/Skeleton';
 import { loginHrefReturningTo, NEW_RECORD_HREF } from '../../lib/contentLinks';
 import { formatCount } from '../../lib/format';
-import { detailStateFrom, noticeFrom, type RecordNotice } from './historyState';
+import { detailStateFrom } from './historyState';
 import { groupByMonth, PAGE_SIZE, parseListState, recordsHref, SORT_OPTIONS, type ListState } from './listState';
 import { Pagination } from './Pagination';
 import { RecordsLoadError } from './RecordErrors';
+import { RecordNoticeMessage } from './RecordNoticeMessage';
 import { useRecordList } from './recordQueries';
 import styles from './RecordsPage.module.css';
-
-export const NOTICE_MESSAGES: Readonly<Record<RecordNotice, string>> = {
-  deleted: '감상평을 삭제했어요',
-  alreadyDeleted: '이미 지워진 감상평이에요',
-};
 
 /**
  * 감상평 목록(`/records`). 조건(page·sort·filter)은 서버 렌더링 목록과 같은 이름으로 URL 에 둔다.
@@ -31,7 +25,6 @@ export function RecordsPage() {
   const session = useSession();
   const state = parseListState(params);
   const query = useRecordList(state, session);
-  const notice = useNoticeOnce();
   const resultsRef = useFocusOnPageChange(state.page);
 
   if (state.filter === 'mine' && session.user === null) {
@@ -53,12 +46,7 @@ export function RecordsPage() {
   return (
     <div className={styles.page}>
       <title>{`${state.filter === 'mine' ? '내 감상평' : '감상평'} — 무라벨`}</title>
-      <Announcer message={notice && NOTICE_MESSAGES[notice]} />
-      {notice && (
-        <div className={styles.notice}>
-          <FormMessage tone={notice === 'deleted' ? 'success' : 'info'}>{NOTICE_MESSAGES[notice]}</FormMessage>
-        </div>
-      )}
+      <RecordNoticeMessage />
       <header className={styles.header}>
         <div className={styles.heading}>
           <h1 className={styles.title}>감상평</h1>
@@ -67,9 +55,9 @@ export function RecordsPage() {
           </p>
         </div>
         {loggedIn && (
-          <ButtonLink variant="primary" href={NEW_RECORD_HREF}>
+          <ButtonRouterLink variant="primary" to={NEW_RECORD_HREF} state={detailStateFrom(location.search)}>
             감상평 등록
-          </ButtonLink>
+          </ButtonRouterLink>
         )}
       </header>
       <ListControls state={state} loggedIn={loggedIn} />
@@ -86,24 +74,6 @@ export function RecordsPage() {
       </section>
     </div>
   );
-}
-
-/**
- * 삭제 뒤 넘어온 안내를 한 번만 보인다. history state 는 새로고침해도 남으므로 읽은 뒤 바로 지운다.
- * 목록 조건을 바꾸면 안내를 거둔다.
- */
-function useNoticeOnce(): RecordNotice | null {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const [received] = useState(() => ({ notice: noticeFrom(location.state), search: location.search }));
-  const pending = noticeFrom(location.state) !== null;
-
-  useEffect(() => {
-    if (!pending) return;
-    void navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null, preventScrollReset: true });
-  }, [pending, navigate, location.pathname, location.search]);
-
-  return received.search === location.search ? received.notice : null;
 }
 
 /** 페이지를 넘기면 누른 링크가 사라지므로 포커스를 결과 영역의 처음으로 옮긴다. 처음 열 때는 옮기지 않는다. */
@@ -218,7 +188,7 @@ function EmptyList({ state, loggedIn }: { state: ListState; loggedIn: boolean })
       <h2 className={styles.emptyTitle}>{mine ? '아직 내가 남긴 감상평이 없어요' : '아직 기록된 감상평이 없어요'}</h2>
       <p>방금 본 영화의 첫 한 줄을 남겨보세요.</p>
       <div className={styles.emptyActions}>
-        {loggedIn && <ButtonLink href={NEW_RECORD_HREF}>첫 감상평 등록하기</ButtonLink>}
+        {loggedIn && <ButtonRouterLink to={NEW_RECORD_HREF}>첫 감상평 등록하기</ButtonRouterLink>}
         {mine && <ButtonRouterLink to={recordsHref({ ...state, page: 0, filter: 'all' })}>전체 감상평 보기</ButtonRouterLink>}
       </div>
     </div>

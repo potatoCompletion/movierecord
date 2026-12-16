@@ -45,6 +45,38 @@
     border-color: var(--color-danger);
   }
 
+  .textarea {
+    min-height: 6.5rem;
+    padding-block: var(--space-3);
+    line-height: var(--leading-body);
+    resize: vertical;
+    /* 지원하는 브라우저에서는 쓴 만큼 늘어난다. 아니면 끌어서 늘린다. */
+    field-sizing: content;
+  }
+
+  /* 오류는 왼쪽, 글자 수는 오른쪽. */
+  .belowText {
+    display: flex;
+    gap: var(--space-4);
+  }
+
+  .count {
+    margin-left: auto;
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-secondary);
+  }
+
+  .count[data-level='near'] {
+    color: var(--color-accent);
+  }
+
+  .count[data-level='over'] {
+    font-weight: 700;
+    color: var(--color-danger);
+  }
+
   .errors,
   .hint {
     padding: 0;

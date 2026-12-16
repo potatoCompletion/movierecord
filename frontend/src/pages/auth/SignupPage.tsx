@@ -10,7 +10,7 @@ import { FormField } from '../../components/FormField/FormField';
 import { Announcer } from '../../components/Announcer/Announcer';
 import { FormMessage } from '../../components/FormMessage/FormMessage';
 import { useFocusAfterRender } from '../../lib/useFocusAfterRender';
-import { fieldErrorsFrom } from './fieldErrors';
+import { fieldErrorsFrom } from '../../lib/fieldErrors';
 import { SIGNUP_LIMITS, SIGNUP_MESSAGES, validateSignup, type SignupErrors, type SignupField } from './signupRules';
 import styles from './AuthPages.module.css';
 

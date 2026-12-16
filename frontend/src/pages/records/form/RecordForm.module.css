@@ -1,0 +1,272 @@
+@layer components {
+  .page {
+    max-width: calc(64rem + 2 * var(--gutter));
+    margin-inline: auto;
+    padding: var(--space-6) var(--gutter) 0;
+  }
+
+  .back {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    border-radius: var(--radius-control);
+    font-size: var(--text-control);
+    font-weight: 600;
+    color: var(--color-text-secondary);
+  }
+
+  .back:hover {
+    color: var(--color-text);
+  }
+
+  .pageTitle {
+    margin-block: var(--space-2) var(--space-8);
+    font-size: var(--text-h1);
+    font-weight: 700;
+    line-height: var(--leading-h1);
+    letter-spacing: var(--tracking-h1);
+  }
+
+  .columns {
+    display: grid;
+    gap: var(--space-16);
+  }
+
+  .form {
+    min-width: 0;
+    max-width: 38rem;
+  }
+
+  /* 첫 오류로 포커스를 옮길 때 고정 헤더(900px 이상)와 질문에 가려지지 않게 한다. */
+  .form [data-field] {
+    scroll-margin-top: calc(var(--brand-logo-size) + var(--space-20));
+  }
+
+  .fields {
+    display: grid;
+    gap: var(--form-step-gap);
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .step {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  .question {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-3);
+    font-size: var(--text-h3);
+    font-weight: 600;
+    line-height: var(--leading-h3);
+    color: var(--color-text);
+  }
+
+  .number {
+    min-width: 0.7em;
+    font-family: var(--font-serif);
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-secondary);
+  }
+
+  .optional {
+    font-size: var(--text-caption);
+    font-weight: 500;
+    color: var(--color-text-secondary);
+  }
+
+  .scales {
+    display: grid;
+    gap: var(--space-5);
+  }
+
+  .more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-3);
+    min-height: 44px;
+    padding: var(--space-2) 0;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: none;
+    font-size: var(--text-control);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .more::before {
+    content: '';
+    align-self: center;
+    border-block: 5px solid transparent;
+    border-left: 7px solid currentColor;
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  .more[aria-expanded='true']::before {
+    transform: rotate(90deg);
+  }
+
+  .more:hover {
+    color: var(--color-accent-hover);
+  }
+
+  .moreHint {
+    font-size: var(--text-caption);
+    font-weight: 500;
+    color: var(--color-text-secondary);
+  }
+
+  .moreFields {
+    display: grid;
+    gap: var(--space-6);
+    padding-top: var(--space-3);
+  }
+
+  .moreFields[hidden] {
+    display: none;
+  }
+
+  .date {
+    max-width: 14rem;
+  }
+
+  .footer {
+    display: grid;
+    gap: var(--space-4);
+    margin-top: var(--space-12);
+    padding-top: var(--space-6);
+    border-top: 1px solid var(--color-line);
+  }
+
+  .draftNote {
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--color-text-secondary);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-3);
+  }
+
+  .failure {
+    display: grid;
+    gap: var(--space-3);
+    max-width: 38rem;
+  }
+
+  .page > .failure {
+    margin-bottom: var(--space-8);
+  }
+
+  .failureActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+
+  .failureActions:empty {
+    display: none;
+  }
+
+  .preview {
+    display: none;
+  }
+
+  .previewNote {
+    margin-top: var(--space-3);
+    font-size: var(--text-caption);
+    color: var(--color-text-secondary);
+  }
+
+  .skeleton {
+    display: grid;
+    gap: var(--space-8);
+    max-width: 38rem;
+    padding-top: var(--space-12);
+  }
+
+  .prompt {
+    max-width: calc(34rem + 2 * var(--gutter));
+    margin-inline: auto;
+    padding: clamp(var(--space-12), 14vh, 128px) var(--gutter) 0;
+  }
+
+  .promptTitle {
+    margin-bottom: var(--space-6);
+    font-size: var(--text-h2);
+    font-weight: 700;
+    line-height: var(--leading-h2);
+    letter-spacing: var(--tracking-h2);
+  }
+
+  /* 쓰다 만 티켓: 같은 종이색에 절취선만 있다. */
+  .promptDraft {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-5) var(--space-6);
+    border-left: 2px dashed var(--paper-perforation);
+    border-radius: 0 var(--radius-print) var(--radius-print) 0;
+    background: var(--paper);
+    color: var(--paper-ink);
+  }
+
+  .promptWork {
+    font-family: var(--font-serif);
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: var(--leading-h3);
+  }
+
+  .promptTime {
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--paper-ink-soft);
+  }
+
+  .promptText {
+    margin-block: var(--space-4) var(--space-6);
+    color: var(--color-text-secondary);
+  }
+
+  .prompt .actions {
+    justify-content: flex-start;
+  }
+
+  @media (min-width: 900px) {
+    .columns {
+      grid-template-columns: minmax(0, 1fr) minmax(300px, 24rem);
+    }
+
+    .preview {
+      position: sticky;
+      top: calc(var(--brand-logo-size) + var(--space-12));
+      display: block;
+      align-self: start;
+    }
+  }
+
+  @media (max-width: 599px) {
+    .page {
+      padding-top: var(--space-3);
+    }
+
+    .actions > * {
+      flex: 1 1 8rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .more::before {
+      transition: none;
+    }
+  }
+}

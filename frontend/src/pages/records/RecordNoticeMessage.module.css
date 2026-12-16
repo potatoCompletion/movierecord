@@ -1,0 +1,5 @@
+@layer components {
+  .notice {
+    margin-bottom: var(--space-6);
+  }
+}

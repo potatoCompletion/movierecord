@@ -17,6 +17,7 @@ import type {
   RecordSummary,
   SearchResultItem,
   ServiceUnavailableResponse,
+  TitleSearchItem,
   TvDetailResponse,
 } from '../api/generated/model';
 
@@ -271,3 +272,8 @@ export const recordFixture: RecordResponse = {
   editable: false,
   content: { tmdbId: 9_300_001, mediaType: 'movie', posterPath: '/fixture-movie.jpg' },
 };
+
+export const titleResultsFixture: TitleSearchItem[] = [
+  { id: 9_300_001, mediaType: 'movie', title: '겨울의 영사기사', posterPath: '/fixture-movie.jpg', posterUrl: 'https://image.tmdb.org/t/p/w185/fixture-movie.jpg', releaseDate: '2025-11-20' },
+  { id: 9_300_101, mediaType: 'tv', title: '등대지기들', posterPath: null, posterUrl: null, releaseDate: '2024-03-02' },
+];

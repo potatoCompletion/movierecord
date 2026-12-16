@@ -5,7 +5,7 @@ import type { RecordResponse } from '../../api/generated/model';
 import { deleteRecord, getGetRecordQueryKey } from '../../api/generated/records/records';
 import { problemCode } from '../../api/http';
 import { useSession } from '../../auth/session';
-import { Button, ButtonLink, ButtonRouterLink } from '../../components/Button/Button';
+import { Button, ButtonRouterLink } from '../../components/Button/Button';
 import { EmotionBadges } from '../../components/EmotionBadges/EmotionBadges';
 import { StubPoster } from '../../components/RecordStub/StubPoster';
 import paper from '../../components/RecordStub/stubPaper.module.css';
@@ -14,9 +14,10 @@ import { detailHref, loginHrefReturningTo, recordEditHref } from '../../lib/cont
 import { formatKoreanDate, formatRating, parseRecordId } from '../../lib/format';
 import { IMMERSION_LABELS, STORY_LABELS, TASTE_LABELS } from '../../lib/recordLabels';
 import { DeleteRecordDialog } from './DeleteRecordDialog';
-import { listHrefFrom, noticeState, type RecordNotice } from './historyState';
+import { listHrefFrom, noticeFrom, noticeState, withoutNotice, type RecordNotice } from './historyState';
 import { RecordNotFound, RecordsLoadError } from './RecordErrors';
-import { invalidateAfterRemoval, useRecord } from './recordQueries';
+import { RecordNoticeMessage } from './RecordNoticeMessage';
+import { invalidateRecordViews, useRecord } from './recordQueries';
 import styles from './RecordPage.module.css';
 
 /** 감상평 상세(`/records/:recordId`). */
@@ -40,6 +41,9 @@ function RecordView({ recordId, listHref }: { recordId: number; listHref: string
 
   return (
     <>
+      <div className={styles.noticeRow}>
+        <RecordNoticeMessage />
+      </div>
       <RecordBody
         query={query}
         listHref={listHref}
@@ -94,7 +98,7 @@ function DeleteRecord({ target, listHref, onClose }: { target: DeleteTarget; lis
 
   function leaveTo(notice: RecordNotice) {
     removed.current = true;
-    invalidateAfterRemoval(queryClient, record);
+    invalidateRecordViews(queryClient, [record.content]);
     // 지운 상세를 목록으로 바꿔 놓아 뒤로 가기로 돌아오지 않게 한다.
     void navigate(listHref, { replace: true, state: noticeState(notice) });
   }
@@ -144,6 +148,9 @@ interface RecordDetailProps {
 
 /** 기록 한 장. 고른 값은 티켓에, 직접 쓴 글은 그 아래에 둔다. 값이 없는 글은 자리를 두지 않는다. */
 function RecordDetail({ record, listHref, onDelete }: RecordDetailProps) {
+  const location = useLocation();
+  // 방금 새로 저장했으면 감상일을 날인처럼 찍는다(움직임 줄이기면 하지 않는다. RecordPage.module.css).
+  const [justSaved] = useState(() => noticeFrom(location.state) === 'created');
   return (
     <article className={styles.page}>
       <title>{`${record.title} 감상평 — 무라벨`}</title>
@@ -170,7 +177,9 @@ function RecordDetail({ record, listHref, onDelete }: RecordDetailProps) {
           <EmotionBadges emotions={record.emotions} />
           <dl className={styles.facts}>
             <Fact term="감상일">
-              <time dateTime={record.watchedDate}>{formatKoreanDate(record.watchedDate)}</time>
+              <time className={styles.watchedDate} data-stamped={justSaved || undefined} dateTime={record.watchedDate}>
+                {formatKoreanDate(record.watchedDate)}
+              </time>
             </Fact>
             <Fact term="작성자">{record.nickname}</Fact>
             <Fact term="몰입감">{IMMERSION_LABELS[record.immersion]}</Fact>
@@ -193,8 +202,9 @@ function RecordDetail({ record, listHref, onDelete }: RecordDetailProps) {
           )}
           {record.editable && (
             <span className={styles.ownerActions}>
-              {/* 수정 화면은 아직 서버 렌더링이라 전체 페이지로 이동한다. */}
-              <ButtonLink href={recordEditHref(record.id)}>수정</ButtonLink>
+              <ButtonRouterLink to={recordEditHref(record.id)} state={withoutNotice(location.state)}>
+                수정
+              </ButtonRouterLink>
               <Button
                 variant="danger"
                 aria-haspopup="dialog"
