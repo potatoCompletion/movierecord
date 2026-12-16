@@ -6,8 +6,8 @@ Thymeleaf 서버 렌더링 화면을 React SPA로 옮기기 위한 설계 문서
 
 - 끝남: 기반(spec-first `api/openapi.yaml`과 코드 생성, RFC 9457 `Problem` 오류, CSRF·silent refresh 래퍼), 인증 화면(`/auth/login`, `/auth/signup`), 1단계 읽기 전용 공개 화면 — 인물 상세(`/person/{id}`), 검색(`/search`), 영화·TV 상세(`/movie/{id}`, `/tv/{id}`, 예매 링크는 `GET /api/movies/{id}/booking-links`, OMDb 평점은 `GET /api/movies/{id}/ratings`·`GET /api/tv/{id}/ratings`로 따로 불러옴). nginx 가 이 경로들을 SPA 로 서빙하고, 같은 화면의 서버 렌더링 컨트롤러는 정리 단계까지 남겨 둡니다
 - 끝남: 2단계 홈(`/`). 섹션마다 API(`GET /api/home/spotlights`, `box-office`, `now-playing`, `upcoming`, `top-ratings`, `recent-records`)를 따로 불러 섹션별로 불러오는 중·빈 상태를 둡니다. nginx 는 정확히 `/`만 SPA 로 서빙하고, 서버 렌더링 `HomeController`는 정리 단계까지 남겨 둡니다
-- 진행 중: 3단계 기록. API(`/api/records`)는 구현했고, 화면(목록·상세·삭제, 작성·수정)은 아직 서버 렌더링입니다
-- 남음: 기록 화면 → 마이페이지 → 관리자 → 정리(Thymeleaf·`/api/tmdb/*` 제거)
+- 진행 중: 3단계 기록. API(`/api/records`)와 목록·상세·삭제 화면(`/records`, `/records/{id}`)은 옮겼고, 작성·수정 화면(`/records/new`, `/records/{id}/edit`)과 그 저장 요청은 아직 서버 렌더링입니다. nginx 가 같은 경로를 메서드로 나눠 GET·HEAD 만 SPA 로 보냅니다. 서버 렌더링 저장·삭제 뒤에는 SPA 목록이 열려 서버의 완료 문구가 보이지 않습니다(작성·수정 화면을 옮길 때까지의 과도기)
+- 남음: 기록 작성·수정 화면 → 마이페이지 → 관리자 → 정리(Thymeleaf·`/api/tmdb/*` 제거)
 
 ## 문서
 
@@ -55,12 +55,14 @@ api/        openapi.yaml
 | 예매 링크 제목 | `GET /api/movies/{id}/booking-links`는 TMDB ID 만 받는다. 서버가 영화 상세(캐시 `movieDetail.v1`, 1시간)에서 제목을 다시 읽고, 제목 조회 실패도 `[]` (api-inventory 2.3 방안 (a), 2026-12-09) | 결정, 구현 |
 | 상세의 OMDb 평점 | SPA 상세 본문 API 는 OMDb 를 부르지 않는다. OMDb 평점은 `GET /api/movies/{id}/ratings`·`GET /api/tv/{id}/ratings`(항상 200, 실패하면 `[]`, 캐시 없음)로 따로 받고, 화면은 본문을 먼저 그린 뒤 평점 배지 자리만 채운다. 서버 렌더링 상세는 그대로 (2026-12-14) | 결정, 구현 |
 | 기록 폼 제목 검색 공개 여부 | `GET /api/search/titles`는 지금(`/api/tmdb/search`)처럼 로그인 필요. 쓰는 화면이 로그인 전용 기록 작성뿐이고, 비로그인 검색은 공개 `GET /api/search`가 맡는다. 나중에 여는 것은 호환되지만 닫는 것은 호환되지 않는다 | 결정, 구현 |
-| SPA 화면의 없는 작품·오류 응답 | SPA 로 옮긴 상세 화면(`/person/{id}`, `/movie/{id}`, `/tv/{id}`)은 없는 작품도 nginx 가 index.html 을 HTTP 200 으로 주고 SPA 가 404 화면을 그린다(soft 404). 서버 렌더링 HTML(제목·본문)은 첫 응답에 없다. `/person` 전환 때와 같이 받아들인다. 보완으로 SPA 의 404·오류 화면에만 `<meta name="robots" content="noindex">`를 단다(정상 상세 화면에는 달지 않음) (2026-12-11) | 결정, 구현 |
+| SPA 화면의 없는 작품·오류 응답 | SPA 로 옮긴 상세 화면(`/person/{id}`, `/movie/{id}`, `/tv/{id}`, `/records/{id}`)은 없는 작품도 nginx 가 index.html 을 HTTP 200 으로 주고 SPA 가 404 화면을 그린다(soft 404). 서버 렌더링 HTML(제목·본문)은 첫 응답에 없다. `/person` 전환 때와 같이 받아들인다. 보완으로 SPA 의 404·오류 화면에만 `<meta name="robots" content="noindex">`를 단다(정상 상세 화면에는 달지 않음) (2026-12-11) | 결정, 구현 |
 | 홈 API | 섹션 6개를 각각 엔드포인트로 두고 각각 장애 시 빈 목록으로 degrade (2026-12-09). 외부 API 뿐 아니라 캐시·DB 오류도 그 섹션만 200 빈 목록. 날짜는 `Clock`(Asia/Seoul) 기준 | 결정, 구현됨 |
 | 홈 TOP 평점 | 3건 유지. "TOP 5" 주석을 고친다 (2026-12-09) | 결정, 구현됨 |
 | 홈 스포트라이트 평점 | `rtScore`·`tmdbRating`은 스포트라이트 선정 시점 값(DB 이력·하루 캐시 `todaySpotlight`, 최대 하루 지난 값일 수 있음). 홈 API 가 OMDb 를 새로 부르지 않고 OMDb 평점 캐시도 새로 두지 않는다 (2026-12-11) | 결정, 구현됨 |
 | 기록 평점 단위 | 0.5 단위, 최솟값 0.5, 최댓값 5.0 을 서버에서 강제(어긋나면 400) (2026-12-09, 최솟값은 2026-12-16). 규칙은 `RecordForm` 한곳에 있어 서버 렌더링 폼에도 적용된다 | 결정, 구현 |
-| 기록 화면 이동 | 목록에서 모달 없이 상세 페이지로 이동하고, 저장한 뒤에는 저장한 기록의 상세로 이동한다 (2026-12-16) | 결정, 기록 화면 단계에서 구현 |
+| 기록 화면 이동 | 목록에서 모달 없이 상세 페이지로 이동하고, 저장한 뒤에는 저장한 기록의 상세로 이동한다 (2026-12-16) | 결정. 목록 → 상세는 구현, 저장 뒤 이동은 작성·수정 화면에서 구현 |
+| 기록 목록의 조건과 페이지 | 서버 렌더링 목록과 같은 쿼리(`page` 0부터, `sort`, `filter`)를 URL 에 두고, 번호·이전·다음 링크로 20건씩 넘긴다(무한 스크롤 없음). 허용 밖 값은 화면이 기본값으로 바꿔 API 에 보내지 않는다. 포스터 그리드 보기 전환과 포스터 색 배경은 넣지 않았다 (2026-12-16) | 결정, 구현 |
+| 기록 조회와 로그인 확인 순서 | 액세스 토큰이 만료된 공개 조회는 401 이 아니라 `editable`=false 로 온다. SPA 는 `GET /api/me`(필요하면 재발급)를 마친 뒤 기록을 조회하고, 쿼리 키에 누구의 응답인지를 넣는다. 로그인 확인이 실패해도 공개 조회는 한다 (2026-12-16) | 결정, 구현 |
 | 기록 API 의 작성자 정보 | `userId`·아이디는 싣지 않고 공개 이름(`nickname`)만 준다. 수정·삭제 가능 여부는 서버가 계산한 `editable`(작성자 또는 관리자)로 준다 (2026-12-16) | 결정, 구현 |
 | 기록 선택지 API | `GET /api/records/options`는 만들지 않는다. enum 값은 Java 이름 그대로 주고받고 표시 라벨은 화면이 상수로 갖는다 (2026-12-16) | 결정 |
 | 관리자 API 경로 | `/api/admin/users`. 화면 URL 은 `/admin/members` 유지 (2026-12-09) | 결정, 관리자 단계에서 구현 |
@@ -72,7 +74,7 @@ api/        openapi.yaml
 - Q3 로그인 실패 응답 정책은 별도 작업이라 이 설계 범위에서 뺍니다. 계정 단위 잠금 정책은 확정했고 구현 예정입니다(잠긴 동안의 응답은 일반 실패와 같음).
 - Q7 로컬 OAuth2 개발을 Vite 프록시(5173)로 할지, 8080 직접 접속으로 할지
 - Q9 nginx 레이트리밋 수치. 1단계는 `/api/auth/refresh`에 30r/m(burst 10)을 두고 로그인·회원가입 API는 기존 `auth_post` 존(5r/m)에 묶었습니다. 운영 지표를 보고 조정합니다. OAuth2 시작·콜백 전용 존은 아직 없습니다
-- 인증 2단계(로그인 화면 SPA 전환)는 적용했습니다: 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면 제거, nginx 가 `GET /auth/login`·`/auth/signup`만 SPA 로 서빙, SPA 의 CSRF 래퍼와 silent refresh single-flight, 헤더 로그인 상태. OAuth2 실패 리다이렉트는 SPA 로그인 화면의 안내 쿼리(`/auth/login?disabled|withdrawn|oauthError`)이고, `/auth/callback`은 만들지 않았습니다(성공 리다이렉트 응답에 토큰 쿠키가 이미 실려 서버 렌더링 화면 `/records`로 바로 갑니다). 자세한 동작은 [auth.md 4장](../auth.md#4-spa-로그인회원가입-화면)
+- 인증 2단계(로그인 화면 SPA 전환)는 적용했습니다: 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면 제거, nginx 가 `GET /auth/login`·`/auth/signup`만 SPA 로 서빙, SPA 의 CSRF 래퍼와 silent refresh single-flight, 헤더 로그인 상태. OAuth2 실패 리다이렉트는 SPA 로그인 화면의 안내 쿼리(`/auth/login?disabled|withdrawn|oauthError`)이고, `/auth/callback`은 만들지 않았습니다(성공 리다이렉트 응답에 토큰 쿠키가 이미 실려 `/records`로 바로 갑니다). 자세한 동작은 [auth.md 4장](../auth.md#4-spa-로그인회원가입-화면)
 
 API([api-inventory.md](api-inventory.md) 5장): booking-links 제목, 헤더 자동완성 장애 처리, home 섹션 분리, 일시 직렬화, rating 0.5 단위, 관리자 경로는 2026-12-09 에 정해 위 결정 표로 옮겼습니다. 현재 사용자·refresh 경로와 오류 본문·코드 대소문자도 결정 표대로 맞췄습니다(설계 문서 본문은 작성 당시 표기 그대로입니다).
 
