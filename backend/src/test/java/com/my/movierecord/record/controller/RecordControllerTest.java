@@ -105,6 +105,8 @@ class RecordControllerTest {
                             "src=\"/js/app.js\"",
                             "data-id=\"1\"",
                             "data-owner-id=\"1\"",
+                            "data-nickname=\"관객\"",
+                            "by <span>관객</span>",
                             "data-rating=\"4.5\"");
                     assertThat(html).doesNotContain("location.href='/records/1'");
                     // 모달 삭제 폼은 action 을 JS 가 채우므로 _csrf hidden 필드가 명시적으로 있어야 한다.
@@ -134,6 +136,17 @@ class RecordControllerTest {
         mockMvc.perform(get("/records").param("sort", "unknown").with(user(mockPrincipal())))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("currentSort", SortOption.LATEST));
+    }
+
+    @Test
+    void GET_contents_id_작성자는_공개_이름으로_보인다() throws Exception {
+        given(watchRecordService.get(1L)).willReturn(WatchRecordFixture.createWatchRecordWithId(1L));
+
+        mockMvc.perform(get("/records/1"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("records/detail"))
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .contains("<dt>작성자</dt><dd>관객</dd>"));
     }
 
     // ===== GET /contents/new =====

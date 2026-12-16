@@ -125,6 +125,7 @@ class ContentApiContractTest {
         given(tmdbClient.getMovieDetail(27205L)).willReturn(movie(27205L));
         WatchRecord first = WatchRecordFixture.createWatchRecordWithId(11L);
         WatchRecord second = WatchRecordFixture.createWatchRecordWithId(12L);
+        second.getUser().updateNickname("영화광");
         given(watchRecordRepository.findByContent(27205L, "movie")).willReturn(List.of(first, second));
 
         mockMvc.perform(get("/api/movies/27205").accept(MediaType.APPLICATION_JSON))
@@ -150,7 +151,8 @@ class ContentApiContractTest {
                 .andExpect(jsonPath("$.murabel.averageRating").value(4.5))
                 .andExpect(jsonPath("$.records", hasSize(2)))
                 .andExpect(jsonPath("$.records[0].id").value(11))
-                .andExpect(jsonPath("$.records[0].nickname").value("user"))
+                .andExpect(jsonPath("$.records[0].nickname").value("관객"))
+                .andExpect(jsonPath("$.records[1].nickname").value("영화광"))
                 .andExpect(jsonPath("$.records[0].watchedDate").value("2024-06-01"))
                 .andExpect(jsonPath("$.records[0].rating").value(4.5))
                 .andExpect(jsonPath("$.records[0].oneLiner").value("재미있었다"))
@@ -514,6 +516,20 @@ class ContentApiContractTest {
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(jsonPath("$.ratings", hasSize(0)))
                 .andExpect(jsonPath("$.tv.firstAirDate").value(nullValue()));
+    }
+
+    @Test
+    void TV_상세의_작성자도_공개_이름으로_준다() throws Exception {
+        given(tmdbClient.getTvDetail(1399L)).willReturn(new TmdbTvDetail(1399L, "왕좌의 게임", null, null, null, null,
+                null, null, null, null, null, List.of(), null, null));
+        WatchRecord record = WatchRecordFixture.createWatchRecordWithId(13L);
+        record.getUser().updateNickname("user_1234");
+        given(watchRecordRepository.findByContent(1399L, "tv")).willReturn(List.of(record));
+
+        mockMvc.perform(get("/api/tv/1399"))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.records[0].nickname").value("관객"));
     }
 
     // ===== GET /api/tv/{tvId}/ratings =====

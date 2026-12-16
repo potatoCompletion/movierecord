@@ -62,6 +62,18 @@ class WatchRecordServiceTest {
 
         assertThat(result.getPage()).isEqualTo(page);
         then(watchRecordRepository).should().findAll(pageable);
+        assertThat(result.getItems().getFirst().detail().nickname()).isEqualTo("관객");
+    }
+
+    @Test
+    void listByUser_본인_목록은_저장된_이름_그대로() {
+        Pageable pageable = PageRequest.of(0, 20);
+        Page<WatchRecord> page = new PageImpl<>(List.of(WatchRecordFixture.createWatchRecordWithId(1L)), pageable, 1);
+        given(watchRecordRepository.findByUserId(OWNER_ID, pageable)).willReturn(page);
+
+        RecordPageDto result = watchRecordService.listByUser(OWNER_ID, pageable);
+
+        assertThat(result.getItems().getFirst().detail().nickname()).isEqualTo("user");
     }
 
     @Test

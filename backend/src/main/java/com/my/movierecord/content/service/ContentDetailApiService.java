@@ -182,7 +182,7 @@ public class ContentDetailApiService {
 
     private static List<ContentRecordItem> toRecordItems(List<WatchRecord> records) {
         return records.stream()
-                .map(r -> new ContentRecordItem(r.getId(), r.getUser().getDisplayNickname(), r.getWatchedDate(),
+                .map(r -> new ContentRecordItem(r.getId(), r.getUser().getPublicNickname(), r.getWatchedDate(),
                         r.getRating().doubleValue())
                         .oneLiner(r.getOneLiner()))
                 .toList();

@@ -8,6 +8,7 @@ import com.my.movierecord.auth.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -26,6 +27,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
@@ -43,7 +45,7 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
-        userService = new UserService(userRepository, passwordEncoder, CLOCK);
+        userService = new UserService(userRepository, new NewUserSaver(userRepository), passwordEncoder, CLOCK);
     }
 
     @Test
@@ -75,6 +77,33 @@ class UserServiceTest {
         userService.signup(form);
 
         then(userRepository).should().saveAndFlush(any(User.class));
+    }
+
+    @Test
+    void signup_기본_닉네임은_아이디와_무관한_자동_닉네임() {
+        userService.signup(signupForm("newuser"));
+
+        assertThat(savedUser().getNickname()).matches("관객_\\d{5}").doesNotContain("newuser");
+    }
+
+    @Test
+    void signup_이미_쓰는_자동_닉네임은_다시_뽑는다() {
+        given(userRepository.existsByNickname(any())).willReturn(true, true, false);
+
+        userService.signup(signupForm("newuser"));
+
+        then(userRepository).should(times(3)).existsByNickname(any());
+        then(userRepository).should().saveAndFlush(any(User.class));
+    }
+
+    @Test
+    void signup_닉네임을_끝내_정하지_못하면_아이디를_싣지_않은_예외() {
+        given(userRepository.existsByNickname(any())).willReturn(true);
+
+        assertThatThrownBy(() -> userService.signup(signupForm("newuser")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageNotContaining("newuser");
+        then(userRepository).should(never()).saveAndFlush(any(User.class));
     }
 
     @Test
@@ -176,5 +205,20 @@ class UserServiceTest {
 
         assertThatThrownBy(() -> userService.loadUserByUsername("google_g001"))
                 .isInstanceOf(UsernameNotFoundException.class);
+    }
+
+    private static SignupForm signupForm(String username) {
+        SignupForm form = new SignupForm();
+        form.setName("홍길동");
+        form.setUsername(username);
+        form.setPassword("pass1234");
+        form.setPasswordConfirm("pass1234");
+        return form;
+    }
+
+    private User savedUser() {
+        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+        then(userRepository).should().saveAndFlush(captor.capture());
+        return captor.getValue();
     }
 }

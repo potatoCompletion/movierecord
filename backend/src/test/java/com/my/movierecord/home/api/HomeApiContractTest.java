@@ -48,7 +48,9 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static com.atlassian.oai.validator.mockmvc.OpenApiValidationMatchers.openApi;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
@@ -262,7 +264,7 @@ class HomeApiContractTest {
                 .andExpect(jsonPath("$[0].id").value(7))
                 .andExpect(jsonPath("$[0].title").value("테스트 영화"))
                 .andExpect(jsonPath("$[0].posterUrl").value("https://image.tmdb.org/t/p/w342/r.jpg"))
-                .andExpect(jsonPath("$[0].nickname").value("user"))
+                .andExpect(jsonPath("$[0].nickname").value("관객"))
                 .andExpect(jsonPath("$[0].createdDate").value("2026-12-09"))
                 .andExpect(jsonPath("$[0].createdAt").doesNotExist())
                 .andExpect(jsonPath("$[0].rating").value(4.5))
@@ -274,6 +276,27 @@ class HomeApiContractTest {
                 .andExpect(jsonPath("$[0].badPoints").doesNotExist())
                 .andExpect(jsonPath("$[0].watchedDate").doesNotExist())
                 .andExpect(jsonPath("$[0].user").doesNotExist());
+    }
+
+    @Test
+    void 최근_감상평_작성자는_직접_정한_닉네임만_그대로_보인다() throws Exception {
+        WatchRecord named = recentRecordBy(7L, "영화광");
+        WatchRecord derived = recentRecordBy(8L, "user_1234");
+        given(watchRecordRepository.findTop4ByOrderByCreatedAtDesc()).willReturn(List.of(named, derived));
+
+        mockMvc.perform(get("/api/home/recent-records").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$[0].nickname").value("영화광"))
+                .andExpect(jsonPath("$[1].nickname").value("관객"))
+                .andExpect(content().string(not(containsString("user"))));
+    }
+
+    private static WatchRecord recentRecordBy(Long id, String nickname) {
+        WatchRecord record = WatchRecordFixture.createWatchRecordWithId(id);
+        record.getUser().updateNickname(nickname);
+        ReflectionTestUtils.setField(record, "createdAt", LocalDateTime.of(2026, 12, 9, 21, 30));
+        return record;
     }
 
     // ===== degrade: 섹션마다 실패하면 200 빈 목록 =====

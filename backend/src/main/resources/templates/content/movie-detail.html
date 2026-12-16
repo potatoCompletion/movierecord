@@ -99,7 +99,7 @@
             <div class="records-list" th:if="${!#lists.isEmpty(records)}">
                 <a th:each="r : ${records}" th:href="@{/records/{id}(id=${r.id})}" class="record-card">
                     <div class="record-card-header">
-                        <span class="record-card-user" th:text="${r.user.displayNickname}"></span>
+                        <span class="record-card-user" th:text="${r.user.publicNickname}"></span>
                         <span class="record-card-date" th:text="${#temporals.format(r.watchedDate, 'yyyy.MM.dd')}"></span>
                         <span class="record-card-rating" th:text="'★ ' + ${r.rating}"></span>
                     </div>

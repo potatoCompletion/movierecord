@@ -17,7 +17,17 @@ public record RecordListItem(
         RecordDetail detail,
         List<Emotion> emotions
 ) {
+    /** 누구나 보는 목록용({@link RecordDetail#from}). */
     public static RecordListItem from(WatchRecord wr, TmdbImageUrlProvider images) {
+        return of(wr, images, RecordDetail.from(wr, images));
+    }
+
+    /** 작성자 본인만 보는 목록용({@link RecordDetail#forOwner}). */
+    public static RecordListItem forOwner(WatchRecord wr, TmdbImageUrlProvider images) {
+        return of(wr, images, RecordDetail.forOwner(wr, images));
+    }
+
+    private static RecordListItem of(WatchRecord wr, TmdbImageUrlProvider images, RecordDetail detail) {
         String thumbnailUrl = wr.getContent() != null
                 ? images.poster(wr.getContent().getPosterPath(), PosterSize.W342)
                 : null;
@@ -30,7 +40,7 @@ public record RecordListItem(
                 wr.getWatchedDate(),
                 thumbnailUrl,
                 wr.getRating(),
-                RecordDetail.from(wr, images),
+                detail,
                 emotions
         );
     }
