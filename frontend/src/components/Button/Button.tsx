@@ -1,4 +1,4 @@
-import type { AnchorHTMLAttributes, ButtonHTMLAttributes, Ref } from 'react';
+import type { ButtonHTMLAttributes, Ref } from 'react';
 import { Link, type LinkProps } from 'react-router';
 import styles from './Button.module.css';
 
@@ -25,20 +25,6 @@ export function Button({ variant = 'secondary', loading = false, disabled, child
       {loading && <span className={styles.spinner} aria-hidden="true" />}
       {children}
     </button>
-  );
-}
-
-interface ButtonLinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
-  variant?: Variant;
-  href: string;
-}
-
-/** 버튼 모양의 링크. 아직 SPA 로 옮기지 않은 화면(서버 렌더링)으로 갈 때 쓴다. 일반 <a> 라 전체 페이지로 이동한다. */
-export function ButtonLink({ variant = 'secondary', children, ...rest }: ButtonLinkProps) {
-  return (
-    <a {...rest} className={styles.button} data-variant={variant}>
-      {children}
-    </a>
   );
 }
 

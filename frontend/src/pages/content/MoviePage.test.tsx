@@ -338,7 +338,7 @@ describe('MoviePage', () => {
     });
   });
 
-  it('로그인: 감상평 남기기는 서버 렌더링 기록 작성 화면으로 작품 정보를 넘긴다', async () => {
+  it('로그인: 감상평 남기기는 기록 작성 화면으로 작품 정보를 넘긴다(라우터 이동)', async () => {
     mockAuthApi({
       user: userFixture,
       routes: { [DETAIL]: () => jsonResponse(movieFixture), [BOOKING]: () => jsonResponse([]) },
@@ -347,8 +347,8 @@ describe('MoviePage', () => {
 
     await screen.findByRole('heading', { level: 1, name: '겨울의 영사기사' });
     await screen.findByRole('button', { name: '로그아웃' });
-    const href = screen.getByRole('link', { name: '감상평 남기기' }).getAttribute('href') ?? '';
-    const url = new URL(href, 'http://localhost');
+    const link = screen.getByRole('link', { name: '감상평 남기기' });
+    const url = new URL(link.getAttribute('href') ?? '', 'http://localhost');
     expect(url.pathname).toBe('/records/new');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       tmdbId: '9300001',
@@ -356,6 +356,7 @@ describe('MoviePage', () => {
       title: '겨울의 영사기사',
       posterPath: '/fixture-movie.jpg',
     });
+    expect(clickAndCheckPrevented(link)).toBe(true);
   });
 
   it('감상평이 없으면 평점 자리에 빈 표시와 첫 감상평 안내를 둔다', async () => {

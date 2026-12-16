@@ -161,16 +161,16 @@ describe('RecordsPage 로그인 상태', () => {
     expect(screen.queryByRole('link', { name: '감상평 등록' })).toBeNull();
   });
 
-  it('로그인했으면 "내 감상평"과 등록 버튼(서버 렌더링 화면이라 일반 링크)이 있고, 내 감상평에는 작성자를 적지 않는다', async () => {
+  it('로그인했으면 "내 감상평"과 등록 버튼(라우터 이동)이 있고, 내 감상평에는 작성자를 적지 않는다', async () => {
     mockList(undefined, { user: userFixture });
     renderRoute('/records?filter=mine');
     await screen.findByText('소금꽃');
     const create = screen.getByRole('link', { name: '감상평 등록' });
     expect(create.getAttribute('href')).toBe('/records/new');
-    expect(clickAndCheckPrevented(create)).toBe(false);
     expect(screen.getByText(/내가 남긴 감상평/).textContent).toBe('내가 남긴 감상평 3편');
     expect(stubs()[0]?.textContent).not.toContain('작성자');
     expect(document.title).toBe('내 감상평 — 무라벨');
+    expect(clickAndCheckPrevented(create)).toBe(true);
   });
 
   it('비로그인으로 filter=mine 을 열면 API 를 부르지 않고 원래 주소를 next 로 붙여 로그인 화면으로 보낸다', async () => {

@@ -4,6 +4,7 @@ import { useLocation } from 'react-router';
 import { logout } from '../../api/generated/auth/auth';
 import { logoutViaServerFallback } from '../../api/http';
 import { currentUserQueryKey, useCurrentUser } from '../../auth/session';
+import { clearAllDrafts } from '../../lib/draftStorage';
 import { browserNavigation } from '../../lib/navigation';
 import { Button, ButtonRouterLink } from '../Button/Button';
 import styles from './SiteHeader.module.css';
@@ -84,6 +85,8 @@ function LogoutButton() {
       setFailures((count) => count + 1);
     },
     onSuccess: async () => {
+      // 같은 기기를 쓰는 다른 사람에게 쓰던 글이 남지 않게 한다.
+      clearAllDrafts();
       await queryClient.invalidateQueries({ queryKey: currentUserQueryKey, refetchType: 'none' });
       queryClient.setQueryData(currentUserQueryKey, null);
       browserNavigation.assign('/');

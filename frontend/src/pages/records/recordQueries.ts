@@ -32,10 +32,14 @@ export function useRecordList({ page, sort, filter }: ListState, session: Sessio
   });
 }
 
+function recordQueryKey(recordId: number, viewer: Session['key']) {
+  return [...getGetRecordQueryKey(recordId), { viewer }];
+}
+
 export function useRecord(recordId: number, session: Session) {
   const queryClient = useQueryClient();
   return useQuery({
-    queryKey: [...getGetRecordQueryKey(recordId), { viewer: session.key }],
+    queryKey: recordQueryKey(recordId, session.key),
     queryFn: async ({ signal }) => {
       await confirmSession(queryClient);
       return getRecord(recordId, { signal });
@@ -44,15 +48,42 @@ export function useRecord(recordId: number, session: Session) {
   });
 }
 
-/** 기록이 사라진 뒤 그 기록을 보이던 다른 화면의 캐시를 낡은 것으로 표시한다(다음에 열 때 다시 받는다). */
-export function invalidateAfterRemoval(queryClient: QueryClient, { content }: RecordResponse): void {
+/**
+ * 수정할 기록. 수정은 전체 교체라 오래된 값으로 폼을 채우면 다른 곳에서 고친 내용을 되돌린다. 그래서 캐시가 있어도 다시 받고,
+ * 호출하는 쪽은 isFetchedAfterMount 를 기다린다. 로그인이 만료돼도 열어 둔 폼이 바뀌지 않게 viewer 는 폼을 연 사용자로 고정한다.
+ */
+export function useRecordToEdit(recordId: number, viewerId: number) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: recordQueryKey(recordId, viewerId),
+    queryFn: async ({ signal }) => {
+      await confirmSession(queryClient);
+      return getRecord(recordId, { signal });
+    },
+    refetchOnMount: 'always',
+  });
+}
+
+/**
+ * 기록이 바뀌거나 사라진 뒤 그 기록을 보이던 다른 화면의 캐시를 낡은 것으로 표시한다(다음에 열 때 다시 받는다).
+ * contents 는 그 기록이 연결된 작품이다. 수정으로 작품이 바뀌면 이전 작품과 새 작품을 모두 준다.
+ */
+export function invalidateRecordViews(queryClient: QueryClient, contents: readonly RecordResponse['content'][]): void {
   const keys: (readonly unknown[])[] = [
     getListRecordsQueryKey(),
     getGetHomeRecentRecordsQueryKey(),
     getGetHomeTopRatingsQueryKey(),
+    ...contents.flatMap((content) =>
+      content ? [content.mediaType === 'movie' ? getGetMovieQueryKey(content.tmdbId) : getGetTvQueryKey(content.tmdbId)] : [],
+    ),
   ];
-  if (content) {
-    keys.push(content.mediaType === 'movie' ? getGetMovieQueryKey(content.tmdbId) : getGetTvQueryKey(content.tmdbId));
-  }
   for (const queryKey of keys) void queryClient.invalidateQueries({ queryKey });
+}
+
+/** 저장한 뒤의 캐시. 상세는 저장 응답으로 바로 채워, 저장한 사용자가 상세에서 다시 기다리지 않게 한다. */
+export function cacheSavedRecord(queryClient: QueryClient, saved: RecordResponse, previous: RecordResponse | null, viewerId: number): void {
+  invalidateRecordViews(queryClient, [saved.content, previous?.content ?? null]);
+  // 다른 로그인 상태로 받아 둔 상세도 낡은 것으로 표시한다. 떠나는 중인 수정 화면이 다시 받지는 않게 한다.
+  void queryClient.invalidateQueries({ queryKey: getGetRecordQueryKey(saved.id), refetchType: 'none' });
+  queryClient.setQueryData(recordQueryKey(saved.id, viewerId), saved);
 }

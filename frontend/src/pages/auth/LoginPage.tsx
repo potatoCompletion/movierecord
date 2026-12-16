@@ -13,7 +13,7 @@ import { safeNextPath } from '../../lib/safeNextPath';
 import { useCurrentUser } from '../../auth/session';
 import { Announcer } from '../../components/Announcer/Announcer';
 import { useFocusAfterRender } from '../../lib/useFocusAfterRender';
-import { fieldErrorsFrom } from './fieldErrors';
+import { fieldErrorsFrom } from '../../lib/fieldErrors';
 import { SocialLoginLinks } from './SocialLoginLinks';
 import styles from './AuthPages.module.css';
 

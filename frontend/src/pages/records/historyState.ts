@@ -4,8 +4,15 @@ import { parseListState, recordsHref } from './listState';
  * 목록과 상세가 주고받는 history state. 새로고침해도 남고 다른 코드가 넣은 값일 수도 있으므로 읽을 때마다 모양을 확인한다.
  */
 
-/** 삭제 뒤 목록에서 한 번 보일 안내. */
-export type RecordNotice = 'deleted' | 'alreadyDeleted';
+/** 다음 화면에서 한 번 보일 안내. 삭제 뒤에는 목록에서, 저장 뒤에는 저장한 기록의 상세에서 보인다. */
+export const NOTICE_MESSAGES = {
+  deleted: '감상평을 삭제했어요',
+  alreadyDeleted: '이미 지워진 감상평이에요',
+  created: '감상평을 저장했어요',
+  updated: '감상평을 수정했어요',
+} as const;
+
+export type RecordNotice = keyof typeof NOTICE_MESSAGES;
 
 /** 상세로 갈 때: 보던 목록의 쿼리를 넘겨 "목록으로"와 삭제 뒤 이동이 같은 조건으로 돌아가게 한다. */
 export function detailStateFrom(listSearch: string) {
@@ -22,9 +29,20 @@ export function noticeState(notice: RecordNotice) {
   return { recordNotice: notice };
 }
 
+/** 저장 뒤 상세로 갈 때: 안내를 싣고, 상세에서 넘겨받은 목록 조건(listSearch)은 그대로 돌려준다. */
+export function savedState(notice: RecordNotice, formState: unknown) {
+  return { ...withoutNotice(formState), ...noticeState(notice) };
+}
+
 export function noticeFrom(state: unknown): RecordNotice | null {
   const notice = readString(state, 'recordNotice');
-  return notice === 'deleted' || notice === 'alreadyDeleted' ? notice : null;
+  return notice !== null && Object.hasOwn(NOTICE_MESSAGES, notice) ? (notice as RecordNotice) : null;
+}
+
+/** 안내를 뺀 state. 안내를 읽은 뒤에도 "목록으로"가 돌아갈 조건은 남긴다. */
+export function withoutNotice(state: unknown): { listSearch: string } | null {
+  const listSearch = readString(state, 'listSearch');
+  return listSearch === null ? null : { listSearch };
 }
 
 function readString(state: unknown, key: string): string | null {
