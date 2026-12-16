@@ -411,7 +411,7 @@ SVG 프레젠테이션 속성 `font-style="italic"` (my-page.html:65, 182 / reco
 | `static/js/form.js:20` | 별점 전경 `style.width = (v/5*100)%` |
 | `static/js/home.js:31–34` | hero `--hero-c1/-c2/-accent/-accent-30` setProperty (폴백 `#1f2a1a`, `#3a3520`, `#e8b84b`) |
 | `static/js/home.js:46` | hero 배경 `style.backgroundImage` |
-| `static/js/tmdb-search.js:72, 75` | 포스터 미리보기 `style.backgroundImage` |
+| `static/js/tmdb-search.js:102, 105` | 포스터 미리보기 `style.backgroundImage` |
 
 ---
 

@@ -48,6 +48,12 @@ openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj "/CN=mu-ra-bel.com" \
 # 만들므로 일회용 키에 한해 누구나 읽게 연다. 운영에서는 GID 10002 에만 읽기 권한을 준다(docs/deploy.md "실행 사용자").
 chmod -R a+rX "$work/letsencrypt"
 
+# ACME webroot(운영의 docker/certbot/www 자리). 확인 파일 하나와 하위 디렉터리 하나를 둔다.
+acme_dir="$work/certbot/.well-known/acme-challenge"
+mkdir -p "$acme_dir/web-smoke-dir"
+echo "acme-smoke-file" > "$acme_dir/web-smoke-file"
+chmod -R a+rX "$work/certbot"
+
 cat > "$work/app-stub.conf" <<'EOF'
 server {
     listen 8080;
@@ -74,6 +80,7 @@ docker run -d --name "$app" --network "$net" --network-alias app \
 docker run -d --name "$web" --network "$net" -p "127.0.0.1:$port:8443" -p "127.0.0.1:$http_port:8080" \
     -v "$repo_root/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
     -v "$repo_root/nginx/snippets:/etc/nginx/snippets:ro" \
+    -v "$work/certbot:/var/www/certbot:ro" \
     -v "$work/letsencrypt:/etc/letsencrypt:ro" \
     "$image" > /dev/null
 
@@ -277,10 +284,21 @@ for host in mu-ra-bel.com www.mu-ra-bel.com; do
     expect_status http_redirect 301
     expect_header http_redirect "^location: https://$host/records\$"
 done
-# ACME 확인 경로는 리다이렉트하지 않는다(여기서는 webroot 가 없어 404).
+# ACME 확인 경로는 https 로 리다이렉트하지 않고 webroot 의 파일을 준다. 없는 파일은 404.
+fetch "$http_base/.well-known/acme-challenge/web-smoke-file" acme
+expect_status acme 200
+expect_body acme '^acme-smoke-file$'
+reject_header acme '^location:'
 fetch "$http_base/.well-known/acme-challenge/web-smoke" acme
 expect_status acme 404
 reject_header acme '^location:'
+# 디렉터리를 끝 / 없이 요청하면 nginx 가 직접 301 을 만든다. 이 Location 도 상대 경로라 요청의 Host 와 컨테이너 안의
+# 포트(8080)가 들어가지 않는다(absolute_redirect off).
+fetch "$http_base/.well-known/acme-challenge/web-smoke-dir" acme_dir GET -H 'Host: other.example'
+echo "acme directory redirect: $(grep '^location:' "$work/acme_dir.h" || true)"
+expect_status acme_dir 301
+expect_header acme_dir '^location: /.well-known/acme-challenge/web-smoke-dir/$'
+reject_header acme_dir 'other.example'
 
 # 2) /spa-assets/* 는 장기 캐시. index.html 이 참조하는 실제 자산 하나를 고른다.
 asset="$(grep -o '/spa-assets/[^"]*\.js' "$work/person.body" | head -n 1)"
