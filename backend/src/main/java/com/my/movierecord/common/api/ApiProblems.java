@@ -2,7 +2,10 @@ package com.my.movierecord.common.api;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.ConstraintViolation;
 import java.io.IOException;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +47,16 @@ public final class ApiProblems {
                 .map(error -> new FieldViolation(error.getField(),
                         error.getCode() == null ? "invalid" : error.getCode(),
                         error.getDefaultMessage() == null ? "올바르지 않은 값입니다." : error.getDefaultMessage()))
+                .toList();
+    }
+
+    /** 폼 객체를 직접 검증한 결과를 옮긴다. 순서가 실행마다 달라지지 않게 필드·코드 순으로 정렬한다. */
+    public static List<FieldViolation> violationsOf(Collection<? extends ConstraintViolation<?>> violations) {
+        return violations.stream()
+                .map(violation -> new FieldViolation(violation.getPropertyPath().toString(),
+                        violation.getConstraintDescriptor().getAnnotation().annotationType().getSimpleName(),
+                        violation.getMessage()))
+                .sorted(Comparator.comparing(FieldViolation::field).thenComparing(FieldViolation::code))
                 .toList();
     }
 
