@@ -7,7 +7,10 @@ import {
   homeSpotlightsFixture,
   homeTopRatingsFixture,
   homeUpcomingFixture,
+  recordFixture,
+  recordPage,
 } from '../../test/fixtures';
+import { clickAndCheckPrevented } from '../../test/clickLink';
 import { jsonResponse, mockAuthApi, problemResponse, type Route } from '../../test/mockApi';
 import { renderRoute } from '../../test/renderRoute';
 import { getGetHomeSpotlightsQueryKey } from '../../api/generated/home/home';
@@ -134,6 +137,19 @@ describe('HomePage', () => {
     // 서버가 준 작성일(Asia/Seoul) 그대로 월.일(브라우저 시간대로 바꾸지 않음)
     expect(within(recent).getByText('12.09').getAttribute('datetime')).toBe('2026-12-09');
     expect(within(recent).getByText('★ 4.5')).toBeTruthy();
+  });
+
+  it.each(['/records', '/records/9400501'])('최근 감상평의 %s 링크는 라우터로 이동한다', async (href) => {
+    mockAuthApi({ routes: { ...homeRoutes(), 'GET /api/records': () => jsonResponse(recordPage([])), 'GET /api/records/9400501': () => jsonResponse(recordFixture) } });
+    const { router } = renderRoute('/');
+    const recent = await waitFor(() => section('최근 감상평'));
+    await within(recent).findByText('필름이 끊기는 소리까지 따뜻했다.');
+    const link = within(recent).getAllByRole('link').find((candidate) => candidate.getAttribute('href') === href);
+    if (!link) throw new Error(`${href} 링크가 없습니다`);
+    expect(clickAndCheckPrevented(link)).toBe(true);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(href);
+    });
   });
 
   it('한 섹션 API 가 실패해도 다른 섹션은 그리고, 그 섹션만 다시 시도할 수 있다', async () => {

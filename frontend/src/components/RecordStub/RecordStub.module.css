@@ -1,0 +1,109 @@
+@layer components {
+  .link {
+    display: block;
+    height: 100%;
+    border-radius: var(--radius-print);
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .ticket {
+    height: 100%;
+    min-height: var(--stub-height);
+  }
+
+  .posterPart {
+    width: calc(var(--stub-height) * 2 / 3);
+    padding: var(--space-2);
+  }
+
+  /* 제목 | 별점 / 한줄평 / 감정·감상일. 한줄평이 없어도 아래 줄은 바닥에 붙는다. */
+  .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto 1fr;
+    gap: var(--space-1) var(--space-4);
+    padding: var(--space-3) var(--space-4) var(--space-3) var(--space-5);
+  }
+
+  .title,
+  .oneLiner {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+  }
+
+  .title {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    line-height: var(--leading-h3);
+  }
+
+  .oneLiner {
+    grid-column: 1 / -1;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    word-break: break-all;
+    font-family: var(--font-serif);
+    font-size: var(--text-control);
+    line-height: 1.6;
+  }
+
+  .rating {
+    font-family: var(--font-serif);
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--paper-rating);
+  }
+
+  .star {
+    margin-right: 3px;
+    font-size: 0.6em;
+    vertical-align: 0.25em;
+  }
+
+  .foot {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    align-self: end;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .meta {
+    display: flex;
+    gap: var(--space-3);
+    min-width: 0;
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--paper-ink-soft);
+  }
+
+  .author {
+    min-width: 0;
+    font-weight: 600;
+  }
+
+  /* 절취선을 따라 살짝 뜯긴다. 움직임 줄이기면 --motion-distance 가 0 이라 움직이지 않는다. */
+  @media (hover: hover) and (pointer: fine) {
+    .link:hover .body {
+      transform: translateX(calc(var(--motion-distance) / 2));
+    }
+  }
+
+  .link:active .body {
+    transform: translateX(calc(var(--motion-distance) / 4));
+  }
+
+  .skeleton {
+    height: var(--stub-height);
+  }
+}

@@ -66,6 +66,16 @@ export function parseTmdbId(raw: string | undefined): number | null {
   return id >= 1 && id <= MAX_TMDB_ID ? id : null;
 }
 
+/**
+ * 라우트 파라미터를 감상 기록 ID 로 해석한다. 1 이상의 정수가 아니면 null. API 는 int64 를 받지만 JS 가 정확히 나타낼 수 있는
+ * 범위까지만 받는다(넘으면 다른 ID 로 바뀌어 요청될 수 있다).
+ */
+export function parseRecordId(raw: string | undefined): number | null {
+  if (raw === undefined || !/^\d{1,16}$/.test(raw)) return null;
+  const id = Number(raw);
+  return id >= 1 && Number.isSafeInteger(id) ? id : null;
+}
+
 /** "2026-12-10" → "12월 10일"(박스오피스 기준일, 서버 렌더링 홈과 같은 표기). 형식이 다르면 그대로. */
 export function formatMonthDay(value: string): string {
   const match = ISO_DATE.exec(value);

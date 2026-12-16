@@ -3,6 +3,7 @@ package com.my.movierecord.record.controller;
 import com.my.movierecord.auth.oauth.CustomUserPrincipal;
 import com.my.movierecord.auth.repository.UserRepository;
 import com.my.movierecord.auth.service.CustomOAuth2UserService;
+import com.my.movierecord.common.web.CookieFlashMapManager;
 import com.my.movierecord.config.SecurityConfig;
 import com.my.movierecord.kobis.service.KobisService;
 import com.my.movierecord.record.domain.WatchRecord;
@@ -16,6 +17,7 @@ import com.my.movierecord.record.service.WatchRecordService;
 import com.my.movierecord.support.SecurityTestConfig;
 import com.my.movierecord.support.WatchRecordFixture;
 import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
+import jakarta.servlet.http.Cookie;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +42,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -244,6 +247,34 @@ class RecordControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("records/form"))
                 .andExpect(model().attributeHasFieldErrors("movieForm", "title"));
+    }
+
+    /**
+     * 저장·삭제 뒤의 {@code GET /records}는 운영에서 SPA 가 그려 안내 쿠키가 소비되지 않고 남는다. 안내의 대상 경로가
+     * {@code /records}라 다음 작성 요청({@code POST /records})과 짝이 맞지만, 그 입력 오류 화면에 지난 안내가 보이면 안 된다.
+     */
+    @Test
+    void POST_contents_검증_실패_화면에_지난_안내를_보이지_않고_쿠키를_지운다() throws Exception {
+        Cookie leftover = mockMvc.perform(post("/records")
+                .with(csrf()).with(user(mockPrincipal()))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(validFormParams()))
+                .andExpect(redirectedUrl("/records"))
+                .andReturn().getResponse().getCookie(CookieFlashMapManager.COOKIE_NAME);
+        assertThat(leftover).isNotNull();
+        org.springframework.util.LinkedMultiValueMap<String, String> params = validFormParams();
+        params.set("title", "");
+
+        mockMvc.perform(post("/records")
+                .with(csrf()).with(user(mockPrincipal()))
+                .cookie(leftover)
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .params(params))
+                .andExpect(status().isOk())
+                .andExpect(view().name("records/form"))
+                .andExpect(cookie().maxAge(CookieFlashMapManager.COOKIE_NAME, 0))
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .doesNotContain("감상평이 등록되었습니다."));
     }
 
     @Test

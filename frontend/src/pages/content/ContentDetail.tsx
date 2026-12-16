@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import type {
   ContentMediaType,
   ContentRecordItem,
@@ -11,7 +11,7 @@ import { ButtonLink } from '../../components/Button/Button';
 import { DetailHero, type DetailHeroMeta } from '../../components/DetailHero/DetailHero';
 import { MediaTypeBadge } from '../../components/MediaTypeBadge/MediaTypeBadge';
 import { Skeleton } from '../../components/Skeleton/Skeleton';
-import { loginHrefReturningTo, recordFormHref } from '../../lib/contentLinks';
+import { loginHrefReturningTo, recordFormHref, recordHref } from '../../lib/contentLinks';
 import { formatCount, formatDotDate, formatRating } from '../../lib/format';
 import styles from './ContentPage.module.css';
 
@@ -212,8 +212,7 @@ function Records({ content }: { content: ContentDetailModel }) {
         <ul className={styles.recordList}>
           {records.map((record) => (
             <li key={record.id}>
-              {/* 감상평 상세는 아직 서버 렌더링 화면이라 일반 링크로 이동한다. */}
-              <a className={styles.record} href={`/records/${String(record.id)}`}>
+              <Link className={styles.record} to={recordHref(record.id)}>
                 <span className={styles.recordHeader}>
                   <span className={styles.recordUser}>{record.nickname}</span>
                   <span className={styles.recordDate}>{formatDotDate(record.watchedDate)}</span>
@@ -224,7 +223,7 @@ function Records({ content }: { content: ContentDetailModel }) {
                   </span>
                 </span>
                 {record.oneLiner && <span className={styles.recordOneLiner}>{record.oneLiner}</span>}
-              </a>
+              </Link>
             </li>
           ))}
         </ul>

@@ -23,6 +23,10 @@
     --marquee-ink: #1b1405;
     --paper: #e7dfcc;
     --paper-ink: #201c2c;
+    --paper-ink-soft: #4d4659;  /* 스텁 위 보조 글자 */
+    --paper-rating: #6b4700;    /* 스텁 위 별점. 금색은 종이 위에서 대비가 나오지 않아 같은 색상으로 어둡게 */
+    --paper-line: rgb(32 28 44 / 0.28);
+    --paper-perforation: rgb(32 28 44 / 0.4);
 
     /* ── Semantic: surface ───────────────────────────────── */
     --color-bg: var(--ink-1);
@@ -69,6 +73,15 @@
     --emo-linger: #b394e0;
     --emo-scary: #d9466f;
     --emo-none: #8d8a99;
+
+    /* 감정색을 섞은 스텁 종이색. --paper 82% + 감정색 18% 를 OKLab 에서 섞은 값을 미리 계산해 둔다(color-mix() 미지원 브라우저도
+       같은 색). OKLCH 로 섞으면 색상각이 돌아 슬픔(파랑)이 초록 종이가 된다. 글자 대비는 stubPaper.test.ts 가 확인한다. */
+    --stub-paper-funny: #e5ddbc;
+    --stub-paper-tense: #ead0b4;
+    --stub-paper-sad: #d2d5d1;
+    --stub-paper-linger: #ddd2d1;
+    --stub-paper-scary: #e9c5bb;
+    --stub-paper-none: #d6cfc3;
 
     /* ── Ambient (포스터 추출 색. API 가 아직 주지 않으므로 폴백값) ── */
     --ambient-1: #2a2338;
@@ -137,6 +150,7 @@
     --radius-sheet: 24px;
     --radius-pill: 999px;
     --stub-notch: 10px;
+    --stub-height: 148px; /* 목록 스텁의 최소 높이. 스켈레톤과 공유 */
 
     --elev-1: inset 0 1px 0 var(--color-rim), 0 1px 2px rgb(0 0 0 / 0.4);
     --elev-2: inset 0 1px 0 var(--color-rim), 0 12px 32px -8px rgb(0 0 0 / 0.6);

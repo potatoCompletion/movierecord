@@ -1,0 +1,49 @@
+@layer components {
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px var(--space-2);
+    border: 1px solid var(--paper-line);
+    border-radius: var(--radius-pill);
+    font-size: var(--text-micro);
+    font-weight: 600;
+    line-height: var(--leading-micro);
+    color: var(--paper-ink);
+  }
+
+  .badge::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--badge-color, var(--emo-none));
+    box-shadow: 0 0 0 1px var(--paper-line);
+  }
+
+  .badge[data-emotion='FUNNY'] {
+    --badge-color: var(--emo-funny);
+  }
+
+  .badge[data-emotion='TENSE'] {
+    --badge-color: var(--emo-tense);
+  }
+
+  .badge[data-emotion='SAD'] {
+    --badge-color: var(--emo-sad);
+  }
+
+  .badge[data-emotion='LINGERING'] {
+    --badge-color: var(--emo-linger);
+  }
+
+  .badge[data-emotion='SCARY'] {
+    --badge-color: var(--emo-scary);
+  }
+}

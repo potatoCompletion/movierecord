@@ -17,7 +17,10 @@ import { fieldErrorsFrom } from './fieldErrors';
 import { SocialLoginLinks } from './SocialLoginLinks';
 import styles from './AuthPages.module.css';
 
-/** 로그인 뒤 갈 곳. 서버 렌더링 화면이라 전체 페이지 이동이다(새 쿠키로 다시 그린다). */
+/**
+ * 로그인 뒤 갈 곳(감상평 목록, SPA). next 는 서버 렌더링 화면일 수 있어 대상과 관계없이 전체 페이지로 이동한다.
+ * 비로그인으로 받아 둔 SPA 캐시도 이때 함께 비워진다.
+ */
 export const DEFAULT_AFTER_LOGIN = '/records';
 
 /** 서버 렌더링 로그인 화면(templates/auth/login.html)과 같은 문구. */

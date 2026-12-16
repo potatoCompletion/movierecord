@@ -1,11 +1,13 @@
-import type { AnchorHTMLAttributes, ButtonHTMLAttributes } from 'react';
+import type { AnchorHTMLAttributes, ButtonHTMLAttributes, Ref } from 'react';
 import { Link, type LinkProps } from 'react-router';
 import styles from './Button.module.css';
 
-type Variant = 'primary' | 'secondary';
+/** danger: 되돌릴 수 없는 동작(삭제). */
+type Variant = 'primary' | 'secondary' | 'danger';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
+  ref?: Ref<HTMLButtonElement>;
   /** 진행 중이면 라벨은 그대로 두고 스피너를 붙인 뒤 비활성화한다. */
   loading?: boolean;
 }
