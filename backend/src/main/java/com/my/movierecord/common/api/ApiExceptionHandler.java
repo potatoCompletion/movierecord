@@ -3,6 +3,8 @@ package com.my.movierecord.common.api;
 import com.my.movierecord.auth.exception.UserAlreadyExistsException;
 import com.my.movierecord.common.exception.ExternalApiClientException;
 import com.my.movierecord.common.exception.ExternalApiTransientException;
+import com.my.movierecord.record.exception.RecordAccessDeniedException;
+import com.my.movierecord.record.exception.RecordNotFoundException;
 import io.github.resilience4j.bulkhead.BulkheadFullException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -190,7 +192,7 @@ public class ApiExceptionHandler {
     }
 
     /**
-     * 컨트롤러·서비스가 던진 접근 거부(예: 남의 감상 기록 수정) → 403 {@code FORBIDDEN}. 보안 필터 단계의 거부
+     * 컨트롤러·서비스가 던진 접근 거부 → 403 {@code FORBIDDEN}. 보안 필터 단계의 거부
      * ({@code ApiAccessDeniedHandler})와 같은 코드·문구다. 이 처리기가 없으면 아래 {@code Exception} 처리기가 골라져 500 이 된다.
      * 필터 단계의 거부(인가 규칙·CSRF)는 MVC 까지 오지 않으므로 이 처리기와 겹치지 않는다.
      */
@@ -198,6 +200,20 @@ public class ApiExceptionHandler {
     public ResponseEntity<ProblemDetail> handleAccessDenied(AccessDeniedException ex, HttpServletRequest request) {
         log.warn("403 Forbidden at {}: {}", request.getRequestURI(), ex.getClass().getSimpleName());
         return problem(HttpStatus.FORBIDDEN, ApiErrorCode.FORBIDDEN, "접근 권한이 없습니다.", null);
+    }
+
+    /** 남의 감상 기록 수정·삭제 → 403 {@code RECORD_FORBIDDEN}. 위 처리기보다 구체적인 타입이라 이 처리기가 골라진다. */
+    @ExceptionHandler(RecordAccessDeniedException.class)
+    public ResponseEntity<ProblemDetail> handleRecordForbidden(RecordAccessDeniedException ex,
+                                                               HttpServletRequest request) {
+        log.warn("403 Forbidden at {}: {}", request.getRequestURI(), ex.getMessage());
+        return problem(HttpStatus.FORBIDDEN, ApiErrorCode.RECORD_FORBIDDEN, "본인의 감상평만 수정하거나 삭제할 수 있습니다.", null);
+    }
+
+    @ExceptionHandler(RecordNotFoundException.class)
+    public ResponseEntity<ProblemDetail> handleRecordNotFound(RecordNotFoundException ex, HttpServletRequest request) {
+        log.warn("404 Not Found at {}: {}", request.getRequestURI(), ex.getMessage());
+        return problem(HttpStatus.NOT_FOUND, ApiErrorCode.RECORD_NOT_FOUND, "감상평을 찾을 수 없습니다.", null);
     }
 
     @ExceptionHandler(UserAlreadyExistsException.class)

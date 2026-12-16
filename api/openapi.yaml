@@ -32,6 +32,8 @@ tags:
     description: 영화·TV 상세, 외부 평점, 예매 링크
   - name: home
     description: 홈 화면 섹션(스포트라이트, 박스오피스, 현재 상영작, 개봉 예정작, 이 주의 명화, 최근 감상평)
+  - name: records
+    description: 감상 기록 목록, 상세, 작성, 수정, 삭제
 paths:
   /auth/csrf:
     get:
@@ -625,6 +627,200 @@ paths:
                   $ref: '#/components/schemas/HomeRecentRecord'
         '500':
           $ref: '#/components/responses/InternalError'
+  /records:
+    get:
+      tags: [records]
+      operationId: listRecords
+      summary: 감상 기록 목록
+      description: |
+        감상 기록을 한 페이지씩 반환한다. 인증 없이 호출할 수 있고, `filter=mine`(내 기록만)은 로그인해야 한다.
+        마지막 페이지를 넘는 `page`는 오류가 아니라 빈 `content`다. 허용되지 않은 파라미터 값은 기본값으로 바꾸지 않고 400이다.
+
+        `editable`이 로그인 사용자에 따라 달라지므로 응답은 캐시하지 않는다(`no-store`).
+        액세스 토큰이 만료된 요청은 비로그인으로 처리한다(`filter=all`은 401 이 아니라 200, `editable`은 모두 false).
+      security:
+        - {}
+        - accessTokenCookie: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          description: 페이지 번호(0부터)
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            maximum: 1000000
+            default: 0
+        - name: size
+          in: query
+          required: false
+          description: 한 페이지의 기록 수
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: sort
+          in: query
+          required: false
+          description: 정렬. `latest` 본 날짜 최신순, `rating` 별점 높은순, `title` 제목순
+          schema:
+            type: string
+            enum: [latest, rating, title]
+            # 생성된 Spring 인터페이스는 인라인 enum 쿼리를 String 으로 받아 값을 검사하지 않는다. pattern 이 허용 밖 값을 400 으로 막는다.
+            pattern: '^(latest|rating|title)$'
+            default: latest
+        - name: filter
+          in: query
+          required: false
+          description: '`all` 모든 기록, `mine` 로그인한 사용자의 기록'
+          schema:
+            type: string
+            enum: [all, mine]
+            pattern: '^(all|mine)$'
+            default: all
+      responses:
+        '200':
+          description: 감상 기록 한 페이지
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [records]
+      operationId: createRecord
+      summary: 감상 기록 작성
+      description: 작성자는 로그인한 사용자다. 요청 본문으로 작성자를 정할 수 없다.
+      security:
+        - accessTokenCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordRequest'
+      responses:
+        '201':
+          description: 저장한 기록
+          headers:
+            Location:
+              description: 저장한 기록의 API 경로(`/api/records/{recordId}`)
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/CsrfInvalid'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /records/{recordId}:
+    get:
+      tags: [records]
+      operationId: getRecord
+      summary: 감상 기록 상세
+      description: |
+        인증 없이 호출할 수 있다. 수정 화면을 채울 때도 쓴다(`content`를 저장 요청에 그대로 돌려보낸다).
+        `editable`이 로그인 사용자에 따라 달라지므로 응답은 캐시하지 않는다(`no-store`).
+      security:
+        - {}
+        - accessTokenCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RecordId'
+      responses:
+        '200':
+          description: 감상 기록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/RecordNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags: [records]
+      operationId: updateRecord
+      summary: 감상 기록 수정
+      description: |
+        작성자나 관리자만 할 수 있다. 기록 전체를 요청 값으로 바꾼다(보내지 않은 선택 필드는 비운다. `tmdbId`가 없으면 작품 연결을
+        해제한다). 작성자는 바뀌지 않는다. 입력 오류와 권한 없음(403)·없는 기록(404)이 겹치면 403·404를 먼저 알린다.
+      security:
+        - accessTokenCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RecordId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordRequest'
+      responses:
+        '200':
+          description: 수정한 기록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+        '400':
+          description: |
+            요청 본문 검증 실패(`code`=`VALIDATION_FAILED`, 필드별 오류는 `errors`) 또는 잘못된 기록 ID(`code`=`INVALID_PARAMETER`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/RecordForbidden'
+        '404':
+          $ref: '#/components/responses/RecordNotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [records]
+      operationId: deleteRecord
+      summary: 감상 기록 삭제
+      description: 작성자나 관리자만 할 수 있다. 되돌릴 수 없다.
+      security:
+        - accessTokenCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/RecordId'
+      responses:
+        '204':
+          description: 삭제 완료
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/RecordForbidden'
+        '404':
+          $ref: '#/components/responses/RecordNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     accessTokenCookie:
@@ -661,6 +857,15 @@ components:
         format: int64
         minimum: 1
         maximum: 2147483647
+    RecordId:
+      name: recordId
+      in: path
+      required: true
+      description: 감상 기록 ID
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
     SearchQuery:
       name: q
       in: query
@@ -730,6 +935,19 @@ components:
             $ref: '#/components/schemas/Problem'
     NotFound:
       description: 대상을 찾을 수 없음 (`code`=`CONTENT_NOT_FOUND`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RecordNotFound:
+      description: 감상 기록이 없음 (`code`=`RECORD_NOT_FOUND`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RecordForbidden:
+      description: |
+        작성자도 관리자도 아님(`code`=`RECORD_FORBIDDEN`) 또는 CSRF 토큰이 없거나 틀림(`code`=`CSRF_INVALID`)
       content:
         application/problem+json:
           schema:
@@ -969,6 +1187,214 @@ components:
           type: string
           nullable: true
           description: 좋았던 점. 없으면 null
+    RecordEmotion:
+      type: string
+      description: 감정. 표시 이름은 화면이 정한다
+      enum: [FUNNY, TENSE, SAD, LINGERING, SCARY, NONE]
+    RecordImmersion:
+      type: string
+      description: 몰입감. 표시 이름은 화면이 정한다
+      enum: [GOOD, NORMAL, BAD]
+    RecordStory:
+      type: string
+      description: 스토리. 표시 이름은 화면이 정한다
+      enum: [CONVINCING, SO_SO, BAD]
+    RecordTaste:
+      type: string
+      description: 내 취향 여부. 표시 이름은 화면이 정한다
+      enum: [MATCH, MISMATCH]
+    RecordPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages, first, last]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecordSummary'
+        page:
+          type: integer
+          format: int32
+          description: 페이지 번호(0부터)
+        size:
+          type: integer
+          format: int32
+          description: 요청한 페이지 크기. `content` 길이는 이보다 짧을 수 있다
+        totalElements:
+          type: integer
+          format: int64
+          description: 조건에 맞는 전체 기록 수
+        totalPages:
+          type: integer
+          format: int32
+        first:
+          type: boolean
+        last:
+          type: boolean
+    RecordSummary:
+      type: object
+      required: [id, title, watchedDate, rating, emotions, nickname, editable]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: 감상 기록 ID(`/records/{id}`)
+        title:
+          type: string
+        watchedDate:
+          type: string
+          format: date
+          description: 본 날짜(yyyy-MM-dd)
+        thumbnailUrl:
+          type: string
+          nullable: true
+          description: 포스터 완성 URL(w342). 연결된 작품이 없거나 이미지가 없으면 null
+        rating:
+          type: number
+          format: double
+          description: 별점(0.5~5.0, 0.5 단위)
+          example: 4.5
+        emotions:
+          type: array
+          description: 감정. 순서는 항상 `RecordEmotion`의 값 순서다
+          items:
+            $ref: '#/components/schemas/RecordEmotion'
+        oneLiner:
+          type: string
+          nullable: true
+          description: 한줄평. 없으면 null
+        nickname:
+          type: string
+          description: 작성자의 공개 이름. 따로 정하지 않았으면 "관객"(`filter=mine`도 같다)
+        editable:
+          type: boolean
+          description: 요청한 사용자가 수정·삭제할 수 있는지(작성자 또는 관리자). 비로그인은 false
+    RecordResponse:
+      type: object
+      required: [id, title, watchedDate, rating, immersion, story, emotions, taste, nickname, editable]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: 감상 기록 ID(`/records/{id}`)
+        title:
+          type: string
+        watchedDate:
+          type: string
+          format: date
+          description: 본 날짜(yyyy-MM-dd)
+        thumbnailUrl:
+          type: string
+          nullable: true
+          description: 포스터 완성 URL(w342). 연결된 작품이 없거나 이미지가 없으면 null
+        rating:
+          type: number
+          format: double
+          description: 별점(0.5~5.0, 0.5 단위)
+          example: 4.5
+        oneLiner:
+          type: string
+          nullable: true
+          description: 한줄평. 없으면 null
+        goodPoints:
+          type: string
+          nullable: true
+          description: 좋았던 점. 없으면 null
+        badPoints:
+          type: string
+          nullable: true
+          description: 아쉬웠던 점. 없으면 null
+        immersion:
+          $ref: '#/components/schemas/RecordImmersion'
+        story:
+          $ref: '#/components/schemas/RecordStory'
+        emotions:
+          type: array
+          description: 감정. 순서는 항상 `RecordEmotion`의 값 순서다
+          items:
+            $ref: '#/components/schemas/RecordEmotion'
+        taste:
+          $ref: '#/components/schemas/RecordTaste'
+        nickname:
+          type: string
+          description: 작성자의 공개 이름. 따로 정하지 않았으면 "관객"
+        editable:
+          type: boolean
+          description: 요청한 사용자가 수정·삭제할 수 있는지(작성자 또는 관리자). 비로그인은 false
+        content:
+          type: object
+          nullable: true
+          description: |
+            연결된 작품. 작품을 고르지 않았거나 작품 종류가 movie·tv 가 아닌 예전 연결이면 null(수정해 저장하면 그 연결은 해제된다).
+            작품 상세 경로는 `/{mediaType}/{tmdbId}`다
+          required: [tmdbId, mediaType]
+          properties:
+            tmdbId:
+              type: integer
+              format: int64
+            mediaType:
+              $ref: '#/components/schemas/ContentMediaType'
+            posterPath:
+              type: string
+              nullable: true
+              description: TMDB 포스터 경로(예 `/abc.jpg`). 수정할 때 서버로 다시 보낸다. 없으면 null
+              example: /abc.jpg
+    RecordRequest:
+      type: object
+      description: |
+        검증 규칙은 서버의 `RecordForm` 한곳에만 있고(서버 렌더링 폼과 같은 규칙·문구), 그래서 아래 규칙은 스키마 제약이 아니라
+        설명으로만 적는다. 위반하면 400 `VALIDATION_FAILED`이고 `errors[].field`는 이 요청의 필드 이름, `errors[].message`는
+        한국어 고정 문구다. JSON 문법 오류, 목록에 없는 enum 값, 날짜·숫자로 읽을 수 없는 값은 400 `VALIDATION_FAILED`이지만
+        `errors`가 없다. 모르는 필드는 무시한다.
+      required: [title, watchedDate, immersion, story, emotions, taste, rating]
+      properties:
+        title:
+          type: string
+          description: 필수, 200자 이내
+        watchedDate:
+          type: string
+          format: date
+          description: 필수, 본 날짜(yyyy-MM-dd)
+        tmdbId:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            고른 작품의 TMDB ID. 작품을 고르지 않았으면 보내지 않거나 null. 있으면 `mediaType`도 필수이고, 없으면
+            `errors[].field`=`mediaType`이다
+        mediaType:
+          $ref: '#/components/schemas/ContentMediaType'
+        posterPath:
+          type: string
+          nullable: true
+          description: TMDB 포스터 경로(제목 검색 결과나 기록 상세의 `posterPath`를 그대로). 없으면 보내지 않거나 null
+          example: /abc.jpg
+        oneLiner:
+          type: string
+          nullable: true
+          description: 한줄평, 1000자 이내
+        immersion:
+          $ref: '#/components/schemas/RecordImmersion'
+        story:
+          $ref: '#/components/schemas/RecordStory'
+        emotions:
+          type: array
+          description: 필수, 1개 이상. 같은 값을 여러 번 보내도 한 번만 저장한다
+          items:
+            $ref: '#/components/schemas/RecordEmotion'
+        goodPoints:
+          type: string
+          nullable: true
+          description: 좋았던 점, 1000자 이내
+        badPoints:
+          type: string
+          nullable: true
+          description: 아쉬웠던 점, 1000자 이내
+        taste:
+          $ref: '#/components/schemas/RecordTaste'
+        rating:
+          type: number
+          description: 필수, 0.5 이상 5.0 이하이고 0.5 단위
+          example: 4.5
     SearchResultItem:
       type: object
       required: [id, mediaType]

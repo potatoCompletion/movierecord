@@ -135,6 +135,9 @@ public class SecurityConfig {
                                 "/api/tv/*", "/api/tv/*/ratings").permitAll()
                         // 홈 섹션 6개(/api/home/spotlights 등). 서버 렌더링 홈(/)처럼 공개다.
                         .requestMatchers(HttpMethod.GET, "/api/home/*").permitAll()
+                        // 감상 기록 조회. 작성·수정·삭제(POST·PUT·DELETE)는 anyRequest().authenticated() 를 따른다.
+                        // 목록의 filter=mine 은 로그인이 필요하고, 컨트롤러가 검사해 401 로 응답한다.
+                        .requestMatchers(HttpMethod.GET, "/api/records", "/api/records/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/records/new").authenticated()
                         .requestMatchers(HttpMethod.GET, "/records", "/records/*").permitAll()
                         .requestMatchers("/admin/**").hasRole("ADMIN")

@@ -4,6 +4,8 @@ package com.my.movierecord.common.api;
 public enum ApiErrorCode {
     INVALID_PARAMETER,
     CONTENT_NOT_FOUND,
+    /** 감상 기록이 없음. 404. */
+    RECORD_NOT_FOUND,
     EXTERNAL_UNAVAILABLE,
     /** 외부 API가 재시도해도 같은 오류(401·403 등 404가 아닌 4xx)를 줌. 502. */
     EXTERNAL_ERROR,
@@ -23,6 +25,8 @@ public enum ApiErrorCode {
     /** 로그인이 필요한 API를 인증 없이 호출. */
     UNAUTHENTICATED,
     FORBIDDEN,
+    /** 감상 기록의 작성자도 관리자도 아님. 403. */
+    RECORD_FORBIDDEN,
     CSRF_INVALID,
     /** 요청의 {@code Accept}로 줄 수 있는 응답 형식이 없음. 406. */
     NOT_ACCEPTABLE,

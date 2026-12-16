@@ -8,9 +8,10 @@ import com.my.movierecord.record.domain.WatchRecord;
 import com.my.movierecord.record.dto.RecordListItem;
 import com.my.movierecord.record.dto.RecordPageDto;
 import com.my.movierecord.record.exception.RecordAccessDeniedException;
+import com.my.movierecord.record.exception.RecordNotFoundException;
 import com.my.movierecord.record.repository.WatchRecordRepository;
 import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
-import jakarta.persistence.EntityNotFoundException;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -51,7 +52,7 @@ public class WatchRecordService {
 
     public WatchRecord get(Long id) {
         return watchRecordRepository.findByIdWithFetch(id)
-                .orElseThrow(() -> new EntityNotFoundException("영화를 찾을 수 없습니다. id=" + id));
+                .orElseThrow(() -> new RecordNotFoundException(id));
     }
 
     @Transactional
@@ -133,6 +134,12 @@ public class WatchRecordService {
         return record;
     }
 
+    /** 수정·삭제 권한 규칙: 작성자이거나 관리자. 비로그인(null)은 false. */
+    public static boolean canEdit(WatchRecord record, @Nullable User requester) {
+        return requester != null
+                && (record.isOwnedBy(requester.getId()) || ROLE_ADMIN.equals(requester.getRole()));
+    }
+
     private boolean canEdit(WatchRecord record, Long requesterId) {
         if (requesterId == null) {
             return false;
@@ -141,7 +148,7 @@ public class WatchRecordService {
             return true;
         }
         return userRepository.findById(requesterId)
-                .map(user -> ROLE_ADMIN.equals(user.getRole()))
+                .map(requester -> canEdit(record, requester))
                 .orElse(false);
     }
 
