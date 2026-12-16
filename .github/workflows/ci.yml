@@ -136,6 +136,17 @@ jobs:
       - name: Test plan-images.sh
         run: bash scripts/ci/plan-images.test.sh
 
+  # 운영 MySQL 백업(scripts/mysql-backup.sh)과 복구 리허설(scripts/mysql-restore-rehearsal.sh)을 일회용 mysql:8.4
+  # 컨테이너로 확인한다: 덤프→복원 왕복, 권한, 보관 개수 정리, S3 복사 호출(가짜 aws), 실패 경로. 시크릿은 쓰지 않는다.
+  mysql-backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Backup and restore round trip
+        run: bash scripts/ci/mysql-backup.test.sh
+
   # 서버 렌더링 화면의 정적 JS(backend/src/main/resources/static/js) 단위 테스트. Node 내장 테스트 러너만 쓴다(npm 설치 없음).
   backend-js:
     runs-on: ubuntu-latest
