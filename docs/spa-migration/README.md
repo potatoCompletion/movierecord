@@ -6,7 +6,8 @@ Thymeleaf 서버 렌더링 화면을 React SPA로 옮기기 위한 설계 문서
 
 - 끝남: 기반(spec-first `api/openapi.yaml`과 코드 생성, RFC 9457 `Problem` 오류, CSRF·silent refresh 래퍼), 인증 화면(`/auth/login`, `/auth/signup`), 1단계 읽기 전용 공개 화면 — 인물 상세(`/person/{id}`), 검색(`/search`), 영화·TV 상세(`/movie/{id}`, `/tv/{id}`, 예매 링크는 `GET /api/movies/{id}/booking-links`, OMDb 평점은 `GET /api/movies/{id}/ratings`·`GET /api/tv/{id}/ratings`로 따로 불러옴). nginx 가 이 경로들을 SPA 로 서빙하고, 같은 화면의 서버 렌더링 컨트롤러는 정리 단계까지 남겨 둡니다
 - 끝남: 2단계 홈(`/`). 섹션마다 API(`GET /api/home/spotlights`, `box-office`, `now-playing`, `upcoming`, `top-ratings`, `recent-records`)를 따로 불러 섹션별로 불러오는 중·빈 상태를 둡니다. nginx 는 정확히 `/`만 SPA 로 서빙하고, 서버 렌더링 `HomeController`는 정리 단계까지 남겨 둡니다
-- 남음: 기록 → 마이페이지 → 관리자 → 정리(Thymeleaf·`/api/tmdb/*` 제거)
+- 진행 중: 3단계 기록. API(`/api/records`)는 구현했고, 화면(목록·상세·삭제, 작성·수정)은 아직 서버 렌더링입니다
+- 남음: 기록 화면 → 마이페이지 → 관리자 → 정리(Thymeleaf·`/api/tmdb/*` 제거)
 
 ## 문서
 
@@ -58,7 +59,10 @@ api/        openapi.yaml
 | 홈 API | 섹션 6개를 각각 엔드포인트로 두고 각각 장애 시 빈 목록으로 degrade (2026-12-09). 외부 API 뿐 아니라 캐시·DB 오류도 그 섹션만 200 빈 목록. 날짜는 `Clock`(Asia/Seoul) 기준 | 결정, 구현됨 |
 | 홈 TOP 평점 | 3건 유지. "TOP 5" 주석을 고친다 (2026-12-09) | 결정, 구현됨 |
 | 홈 스포트라이트 평점 | `rtScore`·`tmdbRating`은 스포트라이트 선정 시점 값(DB 이력·하루 캐시 `todaySpotlight`, 최대 하루 지난 값일 수 있음). 홈 API 가 OMDb 를 새로 부르지 않고 OMDb 평점 캐시도 새로 두지 않는다 (2026-12-11) | 결정, 구현됨 |
-| 기록 평점 단위 | 0.5 단위를 서버에서 강제(어긋나면 400) (2026-12-09) | 결정, 기록 단계에서 구현 |
+| 기록 평점 단위 | 0.5 단위, 최솟값 0.5, 최댓값 5.0 을 서버에서 강제(어긋나면 400) (2026-12-09, 최솟값은 2026-12-16). 규칙은 `RecordForm` 한곳에 있어 서버 렌더링 폼에도 적용된다 | 결정, 구현 |
+| 기록 화면 이동 | 목록에서 모달 없이 상세 페이지로 이동하고, 저장한 뒤에는 저장한 기록의 상세로 이동한다 (2026-12-16) | 결정, 기록 화면 단계에서 구현 |
+| 기록 API 의 작성자 정보 | `userId`·아이디는 싣지 않고 공개 이름(`nickname`)만 준다. 수정·삭제 가능 여부는 서버가 계산한 `editable`(작성자 또는 관리자)로 준다 (2026-12-16) | 결정, 구현 |
+| 기록 선택지 API | `GET /api/records/options`는 만들지 않는다. enum 값은 Java 이름 그대로 주고받고 표시 라벨은 화면이 상수로 갖는다 (2026-12-16) | 결정 |
 | 관리자 API 경로 | `/api/admin/users`. 화면 URL 은 `/admin/members` 유지 (2026-12-09) | 결정, 관리자 단계에서 구현 |
 
 ## 열린 질문

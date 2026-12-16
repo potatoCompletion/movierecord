@@ -28,8 +28,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * {@code @ApiController}가 던진 접근 거부가 500 이 아니라 403 {@code FORBIDDEN} Problem 으로 나가는지, 실제 보안 설정에서 본다.
- * 본문은 보안 필터 단계의 거부({@code ApiAccessDeniedHandler})와 같은 형식·코드·문구여야 하고, 필터 단계의 응답
+ * {@code @ApiController}가 던진 접근 거부가 500 이 아니라 403 {@code FORBIDDEN}(남의 감상 기록은 {@code RECORD_FORBIDDEN})
+ * Problem 으로 나가는지, 실제 보안 설정에서 본다. {@code FORBIDDEN} 본문은 보안 필터 단계의 거부({@code ApiAccessDeniedHandler})와 같은 형식·코드·문구여야 하고, 필터 단계의 응답
  * (미인증 401, CSRF 실패 403 {@code CSRF_INVALID})은 그대로여야 한다.
  */
 @WebMvcTest(ApiAccessDeniedWebMvcTest.DenyingApiController.class)
@@ -51,21 +51,23 @@ class ApiAccessDeniedWebMvcTest {
 
     @Test
     void 컨트롤러의_접근_거부는_403_FORBIDDEN_Problem() throws Exception {
-        mockMvc.perform(get("/api/test-denied/record").with(user(principal())))
+        mockMvc.perform(get("/api/test-denied/plain").with(user(principal())))
                 .andExpect(status().isForbidden())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(jsonPath("$.title").value("Forbidden"))
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"))
                 .andExpect(jsonPath("$.detail").value("접근 권한이 없습니다."))
-                .andExpect(jsonPath("$.instance").value("/api/test-denied/record"));
+                .andExpect(jsonPath("$.instance").value("/api/test-denied/plain"));
     }
 
     @Test
-    void AccessDeniedException_자체도_403_FORBIDDEN_Problem() throws Exception {
-        mockMvc.perform(get("/api/test-denied/plain").with(user(principal())))
+    void 남의_감상_기록_거부는_403_RECORD_FORBIDDEN_Problem() throws Exception {
+        mockMvc.perform(get("/api/test-denied/record").with(user(principal())))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("RECORD_FORBIDDEN"))
+                .andExpect(jsonPath("$.detail").value("본인의 감상평만 수정하거나 삭제할 수 있습니다."));
     }
 
     @Test
@@ -84,10 +86,10 @@ class ApiAccessDeniedWebMvcTest {
     }
 
     @Test
-    void CSRF가_있으면_컨트롤러까지_가서_FORBIDDEN() throws Exception {
+    void CSRF가_있으면_컨트롤러까지_가서_RECORD_FORBIDDEN() throws Exception {
         mockMvc.perform(post("/api/test-denied/record").with(csrf()).with(user(principal())))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+                .andExpect(jsonPath("$.code").value("RECORD_FORBIDDEN"));
     }
 
     private static CustomUserPrincipal principal() {

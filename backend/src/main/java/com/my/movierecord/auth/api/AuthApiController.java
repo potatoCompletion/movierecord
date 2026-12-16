@@ -23,11 +23,9 @@ import com.my.movierecord.common.api.ApiProblems;
 import com.my.movierecord.common.api.ApiProblems.FieldViolation;
 import com.my.movierecord.common.api.FieldValidationException;
 import com.my.movierecord.common.api.UnauthenticatedException;
-import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -197,12 +195,7 @@ public class AuthApiController implements AuthApi {
     }
 
     private List<FieldViolation> signupErrors(SignupForm form) {
-        List<FieldViolation> errors = new ArrayList<>(validator.validate(form).stream()
-                .sorted(Comparator.comparing((ConstraintViolation<SignupForm> v) -> v.getPropertyPath().toString()))
-                .map(v -> new FieldViolation(v.getPropertyPath().toString(),
-                        v.getConstraintDescriptor().getAnnotation().annotationType().getSimpleName(),
-                        v.getMessage()))
-                .toList());
+        List<FieldViolation> errors = new ArrayList<>(ApiProblems.violationsOf(validator.validate(form)));
         boolean passwordFieldsValid = errors.stream()
                 .noneMatch(e -> e.field().equals("password") || e.field().equals("passwordConfirm"));
         if (passwordFieldsValid && form.isPasswordMismatch()) {
