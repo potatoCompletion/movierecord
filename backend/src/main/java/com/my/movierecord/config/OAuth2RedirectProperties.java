@@ -8,7 +8,7 @@ import org.springframework.validation.annotation.Validated;
 
 /**
  * OAuth2 로그인 성공·실패 후 리다이렉트할 경로. 실패는 SPA 로그인 화면({@code /auth/login})의 안내 쿼리
- * ({@code ?disabled}, {@code ?withdrawn}, {@code ?error})로 보내고, 성공은 서버 렌더링 화면({@code /records})으로 보낸다.
+ * ({@code ?disabled}, {@code ?withdrawn}, {@code ?error})로 보내고, 성공은 감상평 목록({@code /records}, SPA 화면)으로 보낸다.
  * 토큰 쿠키는 이 리다이렉트 응답에 이미 실려 있으므로 별도 콜백 화면이 필요 없다.
  *
  * <p>open redirect 방지: 값은 설정에서만 오고 요청(쿼리·헤더·Referer)에서 받지 않는다. 같은 오리진의 경로만 허용하도록

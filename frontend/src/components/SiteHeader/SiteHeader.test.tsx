@@ -70,21 +70,22 @@ describe('SiteHeader 공통 구성', () => {
     ]);
   });
 
-  it.each(['Murabel', '홈'])('%s 링크는 라우터로 홈에 간다(기본 동작을 막아 페이지를 다시 받지 않는다)', async (name) => {
+  it.each([
+    ['Murabel', '/'],
+    ['홈', '/'],
+    ['감상평', '/records'],
+  ])('%s 링크는 라우터로 %s 에 간다(기본 동작을 막아 페이지를 다시 받지 않는다)', async (name, href) => {
     mockAuthApi();
     const { header, router } = renderHeader('/person/1');
     const link = within(header).getByRole('link', { name });
-    expect(link.getAttribute('href')).toBe('/');
+    expect(link.getAttribute('href')).toBe(href);
     expect(clickAndCheckPrevented(link)).toBe(true);
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/');
+      expect(router.state.location.pathname).toBe(href);
     });
   });
 
-  it.each([
-    ['감상평', '/records'],
-    ['마이페이지', '/my-page'],
-  ])('아직 서버 렌더링인 %s(%s) 메뉴는 일반 링크로 둔다(라우터가 가로채지 않는다)', (name, href) => {
+  it.each([['마이페이지', '/my-page']])('아직 서버 렌더링인 %s(%s) 메뉴는 일반 링크로 둔다(라우터가 가로채지 않는다)', (name, href) => {
     mockAuthApi();
     const { header, router } = renderHeader('/person/1');
     const nav = within(header).getByRole('navigation', { name: '사이트 탐색' });

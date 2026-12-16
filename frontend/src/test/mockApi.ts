@@ -40,7 +40,7 @@ export function routeKey(input: RequestInfo | URL, init?: RequestInit): string {
   return `${(init?.method ?? 'GET').toUpperCase()} ${path}`;
 }
 
-export type Route = (init: RequestInit) => Response | Promise<Response>;
+export type Route = (init: RequestInit, url: URL) => Response | Promise<Response>;
 
 /**
  * 모든 화면의 헤더가 부르는 인증 API 기본 응답. 기본은 비로그인(GET /api/me 401 → 재발급 401).
@@ -77,7 +77,7 @@ export function mockFetch(...replies: MockReply[]) {
     'fetch',
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const route = auth[routeKey(input, init)];
-      return route ? Promise.resolve(route(init ?? {})) : fetchMock(input);
+      return route ? Promise.resolve(route(init ?? {}, new URL(urlOf(input), 'http://localhost'))) : fetchMock(input);
     }),
   );
   return fetchMock;
@@ -93,13 +93,14 @@ interface AuthApiOptions {
 /** 인증 화면 테스트용. 경로별로 답하고, 모든 호출을 "METHOD /path" 와 요청 정보로 기록한다. */
 export function mockAuthApi({ user = null, routes = {} }: AuthApiOptions = {}) {
   const table: Record<string, Route> = { ...sessionRoutes(user), ...routes };
-  const calls: { key: string; init: RequestInit }[] = [];
+  const calls: { key: string; init: RequestInit; search: string }[] = [];
   const fetchMock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
     const key = routeKey(input, init);
-    calls.push({ key, init });
+    const url = new URL(urlOf(input), 'http://localhost');
+    calls.push({ key, init, search: url.search });
     const route = table[key];
     if (!route) return Promise.reject(new Error(`mockAuthApi: ${key} 응답이 없습니다`));
-    return Promise.resolve(route(init));
+    return Promise.resolve(route(init, url));
   });
   vi.stubGlobal('fetch', fetchMock);
   return { fetchMock, calls, keys: () => calls.map((call) => call.key) };

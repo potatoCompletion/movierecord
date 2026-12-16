@@ -12,6 +12,19 @@ export function detailHref(mediaType: SearchMediaType, tmdbId: number): string {
   }
 }
 
+/** 감상평 상세 경로(SPA). */
+export function recordHref(recordId: number): string {
+  return `/records/${String(recordId)}`;
+}
+
+/** 감상평 수정 화면. 아직 서버 렌더링이라 일반 링크(전체 페이지 이동)로만 쓴다. */
+export function recordEditHref(recordId: number): string {
+  return `${recordHref(recordId)}/edit`;
+}
+
+/** 작품을 고르지 않은 감상평 작성 화면. 아직 서버 렌더링이다. */
+export const NEW_RECORD_HREF = '/records/new';
+
 interface RecordFormLinkInput {
   tmdbId: number;
   mediaType: ContentMediaType;
@@ -27,7 +40,7 @@ interface RecordFormLinkInput {
 export function recordFormHref({ tmdbId, mediaType, title, posterPath }: RecordFormLinkInput): string {
   const params = new URLSearchParams({ tmdbId: String(tmdbId), mediaType, title });
   if (posterPath) params.set('posterPath', posterPath);
-  return `/records/new?${params.toString()}`;
+  return `${NEW_RECORD_HREF}?${params.toString()}`;
 }
 
 /** 로그인 화면으로 가되, 로그인 뒤 지금 화면(경로 + 쿼리)으로 돌아오게 한다. 서버 렌더링 화면의 loginUrl 과 같다. */

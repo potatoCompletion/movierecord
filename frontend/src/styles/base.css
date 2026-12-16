@@ -78,11 +78,4 @@
     white-space: nowrap;
     border: 0;
   }
-
-  /* 움직임 자체는 각 컴포넌트가 prefers-reduced-motion 에서 줄인다. 여기서는 부드러운 스크롤만 끈다. */
-  @media (prefers-reduced-motion: no-preference) {
-    html {
-      scroll-behavior: smooth;
-    }
-  }
 }

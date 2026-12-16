@@ -7,7 +7,7 @@ import styles from './SiteHeader.module.css';
 /**
  * 서버 렌더링 화면 공통 헤더(backend 의 templates/fragments/layout.html `header`)와 같은 구성·문구를 둔다.
  * 로고, 검색, 메뉴 링크, 계정 영역(로그인 링크 또는 닉네임·마이페이지·관리자 페이지·로그아웃).
- * SPA 로 옮긴 화면(로고·홈)으로 가는 링크는 라우터 Link 라 페이지를 다시 받지 않는다. 아직 서버 렌더링인 화면(감상평·마이페이지)은
+ * SPA 로 옮긴 화면(로고·홈·감상평)으로 가는 링크는 라우터 Link 라 페이지를 다시 받지 않는다. 아직 서버 렌더링인 화면(마이페이지)은
  * nginx 가 Spring 으로 보내므로 일반 <a>(전체 페이지 이동)로 둔다.
  * 서버 헤더의 모바일 서랍 메뉴와 하단 탭 바는 옮기지 않았다. 메뉴 링크는 헤더 안에 그대로 둔다.
  */
@@ -21,7 +21,7 @@ export const BRAND_LOGO_SRC = '/images/murabel_logo.png';
  */
 export const SITE_NAV_LINKS = [
   { href: '/', label: '홈', spa: true },
-  { href: '/records', label: '감상평', spa: false },
+  { href: '/records', label: '감상평', spa: true },
   { href: '/my-page', label: '마이페이지', spa: false },
 ] as const;
 

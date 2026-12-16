@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import { useGetHomeRecentRecords, useGetHomeTopRatings } from '../../api/generated/home/home';
 import type { HomeRecentRecord, HomeTopRating } from '../../api/generated/model';
 import { Skeleton } from '../../components/Skeleton/Skeleton';
-import { detailHref } from '../../lib/contentLinks';
+import { detailHref, recordHref } from '../../lib/contentLinks';
 import { formatCount, formatDotMonthDay, formatRating } from '../../lib/format';
 import { safeImageUrl } from '../../lib/imageUrl';
 import { HomeSection, SectionNote } from './HomeSection';
@@ -71,7 +71,7 @@ function TopRatingRow({ item }: { item: HomeTopRating }) {
   );
 }
 
-/** 최근 감상평 4건. 감상평 상세(/records/{id})와 목록(/records)은 아직 서버 렌더링 화면이라 일반 링크다. */
+/** 최근 감상평 4건. */
 export function RecentRecordsSection() {
   const query = useGetHomeRecentRecords();
   return (
@@ -80,9 +80,9 @@ export function RecentRecordsSection() {
       title="최근 감상평"
       subtitle="방금 누군가의 마음을 통과한 영화들"
       action={
-        <a className={styles.moreLink} href="/records">
+        <Link className={styles.moreLink} to="/records">
           감상평 더 보기
-        </a>
+        </Link>
       }
       busy={query.isPending}
     >
@@ -111,7 +111,7 @@ function ReviewStub({ record }: { record: HomeRecentRecord }) {
   const date = formatDotMonthDay(record.createdDate);
   const initial = Array.from(record.nickname)[0] ?? '?';
   return (
-    <a className={styles.review} href={`/records/${String(record.id)}`}>
+    <Link className={styles.review} to={recordHref(record.id)}>
       <span className={styles.reviewPoster}>
         {src ? (
           <img src={src} alt="" loading="lazy" decoding="async" width={342} height={513} />
@@ -142,7 +142,7 @@ function ReviewStub({ record }: { record: HomeRecentRecord }) {
         {record.oneLiner && <span className={styles.reviewQuote}>{record.oneLiner}</span>}
         {record.goodPoints && <span className={styles.reviewGood}>{record.goodPoints}</span>}
       </span>
-    </a>
+    </Link>
   );
 }
 

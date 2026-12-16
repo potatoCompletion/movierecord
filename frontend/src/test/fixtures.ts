@@ -12,6 +12,9 @@ import type {
   MovieDetailResponse,
   NotFoundResponse,
   PersonDetail,
+  RecordPage,
+  RecordResponse,
+  RecordSummary,
   SearchResultItem,
   ServiceUnavailableResponse,
   TvDetailResponse,
@@ -231,3 +234,40 @@ export const homeRecentRecordsFixture: HomeRecentRecord[] = [
     goodPoints: null,
   },
 ];
+
+// ── 감상 기록(GET /api/records). 가상의 작품·닉네임이다. ─────────────────────
+export function recordSummary(overrides: Partial<RecordSummary> & { id: number }): RecordSummary {
+  return {
+    title: '겨울의 영사기사',
+    watchedDate: '2026-12-09',
+    thumbnailUrl: 'https://image.tmdb.org/t/p/w342/fixture-record.jpg',
+    rating: 4.5,
+    emotions: ['LINGERING'],
+    oneLiner: '필름이 끊기는 소리까지 따뜻했다.',
+    nickname: '영사기사',
+    editable: false,
+    ...overrides,
+  };
+}
+
+export function recordPage(content: RecordSummary[], overrides: Partial<RecordPage> = {}): RecordPage {
+  return { content, page: 0, size: 20, totalElements: content.length, totalPages: 1, first: true, last: true, ...overrides };
+}
+
+export const recordFixture: RecordResponse = {
+  id: 9_500_001,
+  title: '겨울의 영사기사',
+  watchedDate: '2026-12-09',
+  thumbnailUrl: 'https://image.tmdb.org/t/p/w342/fixture-record.jpg',
+  rating: 4.5,
+  oneLiner: '필름이 끊기는 소리까지 따뜻했다.',
+  goodPoints: '마지막 상영 장면.\n객석의 불이 켜지는 순간.',
+  badPoints: '중반이 조금 길다.',
+  immersion: 'GOOD',
+  story: 'CONVINCING',
+  emotions: ['SAD', 'LINGERING'],
+  taste: 'MATCH',
+  nickname: '영사기사',
+  editable: false,
+  content: { tmdbId: 9_300_001, mediaType: 'movie', posterPath: '/fixture-movie.jpg' },
+};

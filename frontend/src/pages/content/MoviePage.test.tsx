@@ -76,7 +76,7 @@ describe('MoviePage', () => {
       expect(externalBadges()).toEqual(['TMDB7.8/10(1,234)', 'IMDb7.5/10', '로튼 토마토91%']);
     });
 
-    // 감상평: 서버 렌더링 기록 상세로 가는 일반 링크
+    // 감상평: 기록 상세(SPA)로 가는 링크
     const records = screen.getByRole('region', { name: '감상평 (2)' });
     const recordLinks = within(records).getAllByRole('link');
     expect(recordLinks.map((link) => link.getAttribute('href'))).toEqual(['/records/9400001', '/records/9400002']);
@@ -92,6 +92,10 @@ describe('MoviePage', () => {
     const trigger = await screen.findByRole('button', { name: /예매하기/ });
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+
+    const firstRecord = recordLinks[0];
+    if (!firstRecord) throw new Error('감상평 링크가 없습니다');
+    expect(clickAndCheckPrevented(firstRecord)).toBe(true);
   });
 
   it('OMDb 평점이 늦어도 본문을 먼저 그리고, 평점 자리만 불러오는 중으로 잡아 둔다', async () => {
