@@ -131,7 +131,9 @@ int revokeIfActive(@Param("hash") String hash, @Param("now") LocalDateTime now);
 
 로그아웃도 그 로그인(family)을 끝냅니다. 제출된 리프레시 토큰과 같은 family 의 남은 토큰을 모두 폐기합니다. 액세스 토큰에는 그 로그인의 id(`sid` 클레임 = family id)가 들어 있어, 리프레시 쿠키가 실리지 않는 로그아웃 대체 경로(`POST /auth/logout`)도 같은 family 를 폐기할 수 있습니다(3장).
 
-관리자가 회원을 강제 탈퇴시키면 `TokenService.revokeAllForUser()`로 해당 사용자의 리프레시 토큰을 모두 폐기해 재발급을 차단합니다. 이미 발급된 액세스 토큰은 서버가 회수할 수 없으므로 최대 15분간 유효합니다. 액세스 토큰 TTL을 짧게 잡은 이유이며, 즉시 차단이 필요해지면 블랙리스트를 추가하는 선택지를 남겨 두었습니다.
+관리자가 회원을 강제 탈퇴시키면 `TokenService.revokeAllForUser()`로 해당 사용자의 리프레시 토큰을 모두 폐기해 재발급을 차단합니다. 이미 발급된 액세스 토큰은 서버가 회수할 수 없으므로 최대 15분간 유효합니다. 액세스 토큰 TTL을 짧게 잡은 이유이며, 즉시 차단이 필요해지면 블랙리스트를 추가하는 선택지를 남겨 두었습니다. 다만 현재 사용자, 기록 작성·수정·삭제, 마이페이지, 관리자 API 는 요청마다 DB 의 상태를 확인하므로(`ActiveUsers`) 남은 액세스 토큰으로도 401 입니다.
+
+관리자 API(`POST /api/admin/users/{id}/withdraw`)는 상태 변경과 토큰 폐기를 한 트랜잭션으로 묶습니다. 상태 변경은 지금 상태를 조건에 넣은 UPDATE 한 번이라(`UserRepository.changeStatusIfIn`), 동시에 온 다른 처리가 이미 바꾼 상태를 덮어쓰지 않습니다. `User`는 바뀐 컬럼만 저장합니다(`@DynamicUpdate`). 그러지 않으면 로그인 시각이나 닉네임을 저장하는 요청이 읽어 둔 `status`까지 다시 써서, 그사이 커밋된 탈퇴를 되돌립니다(`AdminUserStatusRaceTest`).
 
 **세션이 생기지 않도록 한 부수 작업**
 
@@ -158,13 +160,16 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 | `POST /api/auth/logout` | 204, 그 로그인(family)의 리프레시 토큰 폐기, 쿠키 삭제 | — |
 | `GET /api/me` | 200 `{id, username, nickname, role, provider}` | 401 `UNAUTHENTICATED` |
 | `PATCH /api/me/nickname`(태그 `my-page`) | 200 바뀐 현재 사용자. 토큰은 다시 발급하지 않음 | 400 `VALIDATION_FAILED`, 401 `UNAUTHENTICATED`, 403 `CSRF_INVALID`, 409 `NICKNAME_TAKEN`, 415 |
+| `GET /api/admin/users?status=`(태그 `admin`) | 200 회원 목록 | 400 `INVALID_PARAMETER`, 401 `UNAUTHENTICATED`, 403 `FORBIDDEN` |
+| `POST /api/admin/users/{id}/approve`·`withdraw`·`restore`(태그 `admin`) | 200 바뀐 회원. `withdraw`는 그 회원의 리프레시 토큰을 모두 폐기 | 400 `INVALID_PARAMETER`, 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`·`CSRF_INVALID`, 404 `USER_NOT_FOUND`, 409 `INVALID_STATUS_TRANSITION`·`CANNOT_WITHDRAW_SELF`(`withdraw`만) |
 
 - 회원가입 검증 규칙은 `SignupForm` 한곳에만 있습니다. API는 그 규칙·메시지를 쓰고, 스펙의 `SignupRequest`에는 필수 여부만 두고 길이·패턴은 설명으로만 적었습니다(생성된 모델의 Bean Validation 이 먼저 실패해 검증기 기본 문구·영어 메시지가 나가지 않게). 필수 필드가 빠져 생성 모델 검증이 실패해도 오류 목록은 `SignupForm` 규칙으로 다시 만듭니다. 그래서 `errors[].message`는 요청 언어와 관계없이 한국어 고정 문구이고, `code`는 제약 이름(`NotBlank`, `Size`, `Pattern`, `Utf8MaxBytes`) 또는 `mismatch`(비밀번호 확인 불일치)입니다. 로그인 API의 빈 값도 같은 방식으로 `NotBlank`와 고정 문구입니다.
 - 비밀번호는 글자 수(8~72자)와 함께 UTF-8 72바이트 이내여야 합니다(`@Utf8MaxBytes`). BCrypt 는 72바이트를 넘는 값을 해시하지 못하므로, 한글이 많은 비밀번호는 72자보다 먼저 걸립니다. API 는 필드 오류(400)로 돌려줍니다. 로그인할 때는 BCrypt 가 앞 72바이트만 비교하므로 길이로 실패하지 않습니다.
 - 아이디 중복은 먼저 조회로 거르고, 동시 가입으로 조회를 함께 통과한 경우는 저장 시 유니크 제약(`uk_users_username`) 위반을 같은 "아이디 중복"(화면은 필드 오류, API 는 409 `USERNAME_TAKEN`)으로 바꿉니다. 기본 닉네임은 일반·소셜 가입 모두 `관객_48213`처럼 아이디와 무관한 자동 닉네임(`관객_` + 무작위 숫자 5자리)이고, 이미 쓰는 값이면 다시 뽑습니다(`NewUserSaver`). 닉네임은 가입 후 마이페이지에서 바꿀 수 있습니다. 닉네임 확인과 저장 사이에 다른 가입이 같은 닉네임을 먼저 저장하면(`uk_users_nickname` 위반) 새로 뽑아 한 번 더 저장합니다. 그래서 가입 저장은 시도마다 별도 트랜잭션입니다(제약 위반으로 실패한 트랜잭션은 롤백 전용).
 - 기록 작성자처럼 다른 사람에게 보이는 이름은 `User#getPublicNickname()`입니다. 닉네임을 따로 정하지 않은 사용자는 `관객`으로 보입니다. 헤더·`GET /api/me`·마이페이지·관리자 화면처럼 본인과 관리자가 보는 곳은 `User#getDisplayNickname()`을 씁니다.
 - 사용자 조회 중 DB 장애 같은 서버 쪽 오류(`InternalAuthenticationServiceException`)는 401 이 아니라 500 `INTERNAL_ERROR`입니다.
-- `GET /api/me`는 액세스 토큰 클레임이 아니라 DB의 현재 값을 줍니다. 닉네임을 바꾼 직후에도 맞고, 토큰의 사용자가 없거나 `ACTIVE`가 아니면 401입니다.
+- `GET /api/me`는 액세스 토큰 클레임이 아니라 DB의 현재 값을 줍니다. 닉네임을 바꾼 직후에도 맞고, 토큰의 사용자가 없거나 `ACTIVE`가 아니면 401입니다. 이 확인은 `ActiveUsers` 한곳에 있고 기록·마이페이지·관리자 API 가 함께 씁니다(공개 기록 조회는 401 대신 비로그인으로 봅니다).
+- 관리자 API(`/api/admin/**`)는 `SecurityConfig`가 토큰의 역할을 먼저 거르고, 서비스가 DB 의 역할을 다시 확인합니다. 응답에는 비밀번호 해시와 소셜 계정 식별자(`providerId`)를 싣지 않습니다.
 - JSON 로그인 요청에 이전 `REFRESH_TOKEN`이 실려 오면 새 쌍을 발급하기 전에 폐기합니다.
 - 서버 렌더링 화면의 로그아웃 폼(헤더, 마이페이지 사이드 메뉴)은 모두 `data-api-logout`을 달고, `/js/logout.js`가 `POST /api/auth/logout`(폼의 `_csrf` 값을 함께 보냄)을 먼저 불러 리프레시 토큰을 서버에서 폐기한 뒤 홈으로 이동합니다. 리프레시 쿠키가 `/auth/logout`으로는 전송되지 않기 때문입니다. API 가 2xx 가 아니거나 네트워크 오류면 원래 폼(`POST /auth/logout`, 인증 쿠키 3개 삭제 후 `redirect:/`)을 제출합니다. 이 대체 경로에는 리프레시 쿠키가 실리지 않으므로, 액세스 토큰 쿠키(`Path=/`)의 `sid` 클레임으로 그 로그인의 리프레시 토큰을 서버에서 폐기합니다. 액세스 토큰이 만료됐어도 서명이 유효하고 만료된 지 리프레시 토큰 수명(14일) 이내면 받습니다(폐기에만 쓰고 인증에는 쓰지 않음). 폐기는 그 family 의 토큰 중 액세스 토큰의 사용자와 같은 사용자의 것만 합니다. `sid`가 없는 예전 액세스 토큰(이 변경 배포 전 발급)은 폐기하지 못하고 쿠키만 지웁니다. 폐기가 실패해도(DB 장애 등) 경고 로그만 남기고 쿠키 삭제와 이동은 합니다. `AuthApiIntegrationTest`가 이 경로 뒤 재발급이 401 인지 확인합니다. `LogoutFormTemplateTest`가 속성 누락을, `backend/src/test/js/logout.test.mjs`(CI `backend-js` 잡)가 대체 경로를 검증합니다.
 - 예전 `POST /auth/token/refresh`는 없앴습니다. 리프레시 쿠키가 그 경로로 더 이상 전송되지 않고, 서버 렌더링 화면에서 부르는 코드도 없었습니다.

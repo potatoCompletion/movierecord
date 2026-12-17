@@ -92,9 +92,11 @@ location / {
 com.my.movierecord
 ├── admin/       관리자 — 회원 승인·탈퇴·복구, 리프레시 토큰 일괄 폐기
 ├── auth/        인증·인가 — JWT 발급·검증, 리프레시 토큰 원장 (domain, security, handler, oauth, service, ...)
+├── booking/     영화관 예매 링크 — 롯데시네마·메가박스 상영 목록 조회와 제목 대조 (client, config, dto, service)
 ├── common/      홈 컨트롤러, 외부 API 예외 분류·전역 예외 처리, 쿠키 기반 FlashMapManager
 ├── config/      Security, JPA, Web, 스케줄링, Cache, TMDB RestClient, 운영 데이터 시딩 설정
 ├── content/     영화·TV 상세 페이지 컨트롤러
+├── home/        홈 섹션 API 와 섹션 규칙 값 (api, service)
 ├── kobis/       KOBIS 박스오피스 API 연동 (client, config, dto, service)
 ├── movie/       로컬 콘텐츠 레지스트리 — Content 엔티티 (domain, repository, service)
 ├── mypage/      마이페이지 통계 컨트롤러

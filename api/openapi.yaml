@@ -36,6 +36,8 @@ tags:
     description: 감상 기록 목록, 상세, 작성, 수정, 삭제
   - name: my-page
     description: 마이페이지(감상 통계, 닉네임 변경·확인). 대상은 항상 로그인한 사용자다
+  - name: admin
+    description: 관리자 회원 관리(목록, 승인, 탈퇴, 복구). 모두 관리자만 호출할 수 있다
 paths:
   /auth/csrf:
     get:
@@ -917,6 +919,159 @@ paths:
           $ref: '#/components/responses/RecordNotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /admin/users:
+    get:
+      tags: [admin]
+      operationId: listAdminUsers
+      summary: 회원 목록
+      description: |
+        조건에 맞는 회원을 모두 반환한다(페이지 없음). 순서는 관리자, 승인 대기, 활성, 탈퇴 순이고 같은 묶음 안에서는 가입이 늦은
+        순이다(가입 시각까지 같으면 `id`가 큰 순). 탈퇴한 관리자는 탈퇴 묶음에 넣는다.
+
+        개인정보가 들어 있으므로 응답은 캐시하지 않는다(`no-store`).
+      security:
+        - accessTokenCookie: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: |
+            가져올 회원 상태. 여러 개면 `status=PENDING&status=ACTIVE`처럼 되풀이한다. 파라미터가 없으면 탈퇴하지 않은 회원
+            (`PENDING`, `ACTIVE`) 전체. 빈 값과 모르는 값은 400
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/components/schemas/AdminUserStatus'
+      responses:
+        '200':
+          description: 회원 목록. 없으면 빈 목록
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminUser'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: 관리자가 아님 (`code`=`FORBIDDEN`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/users/{userId}/approve:
+    post:
+      tags: [admin]
+      operationId: approveUser
+      summary: 가입 승인
+      description: |
+        승인 대기(`PENDING`) 회원을 `ACTIVE`로 바꾼다. 탈퇴한 회원을 되살리는 것은 복구(`restore`)다.
+      security:
+        - accessTokenCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: 상태를 바꾼 회원
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '409':
+          description: 승인 대기 상태가 아님 (`code`=`INVALID_STATUS_TRANSITION`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/users/{userId}/withdraw:
+    post:
+      tags: [admin]
+      operationId: withdrawUser
+      summary: 강제 탈퇴
+      description: |
+        승인 대기나 활성 회원을 `WITHDRAWN`으로 바꾸고, 그 회원의 리프레시 토큰을 모두 폐기한다(둘 다 반영되거나 둘 다 반영되지
+        않는다). 이미 발급된 액세스 토큰은 만료(최대 15분)까지 남는다. 기록 등 회원의 데이터는 지우지 않는다.
+      security:
+        - accessTokenCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: 상태를 바꾼 회원
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '409':
+          description: 본인 계정(`code`=`CANNOT_WITHDRAW_SELF`) 또는 이미 탈퇴한 회원(`code`=`INVALID_STATUS_TRANSITION`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/users/{userId}/restore:
+    post:
+      tags: [admin]
+      operationId: restoreUser
+      summary: 탈퇴 회원 복구
+      description: |
+        탈퇴(`WITHDRAWN`) 회원을 `ACTIVE`로 바꾼다. 폐기된 토큰은 되살리지 않으므로 그 회원은 다시 로그인해야 한다.
+      security:
+        - accessTokenCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: 상태를 바꾼 회원
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '409':
+          description: 탈퇴 상태가 아님 (`code`=`INVALID_STATUS_TRANSITION`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     accessTokenCookie:
@@ -958,6 +1113,15 @@ components:
       in: path
       required: true
       description: 감상 기록 ID
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    UserId:
+      name: userId
+      in: path
+      required: true
+      description: 회원 ID
       schema:
         type: integer
         format: int64
@@ -1044,6 +1208,19 @@ components:
     RecordForbidden:
       description: |
         작성자도 관리자도 아님(`code`=`RECORD_FORBIDDEN`) 또는 CSRF 토큰이 없거나 틀림(`code`=`CSRF_INVALID`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    AdminForbidden:
+      description: |
+        관리자가 아님(`code`=`FORBIDDEN`) 또는 CSRF 토큰이 없거나 틀림(`code`=`CSRF_INVALID`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UserNotFound:
+      description: 회원이 없음 (`code`=`USER_NOT_FOUND`)
       content:
         application/problem+json:
           schema:
@@ -1876,6 +2053,50 @@ components:
           nullable: true
           description: 소셜 로그인 계정이면 `GOOGLE` 또는 `NAVER`, 아이디·비밀번호 계정이면 null
           example: GOOGLE
+    AdminUserStatus:
+      type: string
+      description: 회원 상태. `PENDING` 승인 대기, `ACTIVE` 활성, `WITHDRAWN` 탈퇴. 표시 이름은 화면이 정한다
+      enum: [PENDING, ACTIVE, WITHDRAWN]
+    AdminUser:
+      type: object
+      description: 관리자에게만 주는 회원 정보. 비밀번호와 소셜 계정 식별자는 싣지 않는다
+      required: [id, username, nickname, name, status, role, provider, createdAt, lastLoginAt, self]
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        nickname:
+          type: string
+          description: 저장된 닉네임. 없으면 아이디와 같다
+        name:
+          type: string
+          description: 이름(개인정보)
+        status:
+          $ref: '#/components/schemas/AdminUserStatus'
+        role:
+          type: string
+          enum: [USER, ADMIN]
+        provider:
+          type: string
+          nullable: true
+          enum: [GOOGLE, NAVER, null]
+          description: 소셜 로그인 계정의 제공자. 아이디·비밀번호 계정이면 null
+        createdAt:
+          type: string
+          format: date-time
+          description: 가입 일시(Asia/Seoul 오프셋 포함)
+          example: '2026-12-09T21:30:00+09:00'
+        lastLoginAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 최근 로그인 일시(Asia/Seoul 오프셋 포함). 로그인한 적이 없으면 null
+          example: '2026-12-09T21:30:00+09:00'
+        self:
+          type: boolean
+          description: 요청한 관리자 본인인지. 본인은 탈퇴시킬 수 없다
     NicknameUpdateRequest:
       type: object
       description: |

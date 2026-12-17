@@ -6,15 +6,23 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.LocalDateTime;
 import java.util.regex.Pattern;
 
+/**
+ * 회원.
+ *
+ * <p>{@link DynamicUpdate}로 바뀐 컬럼만 저장한다. 기본값은 읽어 둔 모든 컬럼을 다시 쓰는 것이라, 로그인 시각이나 닉네임을 저장하는
+ * 요청이 그사이 커밋된 탈퇴를 예전 {@code status}로 되돌린다.
+ */
 @Entity
 @Table(name = "users", uniqueConstraints = @UniqueConstraint(name = "uk_user_provider", columnNames = {"provider", "provider_id"}))
 @EntityListeners(AuditingEntityListener.class)
+@DynamicUpdate
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User {

@@ -394,29 +394,34 @@ MyStats:                       # MyPageStatsService 의 집계를 옮긴 것
 
 ### 2.8 tag: admin (4) — 전부 `ROLE_ADMIN`
 
+API 를 구현했다(2026-12-17). 화면은 아직 서버 렌더링(`/admin/members`)이고 SPA 화면과 nginx 전환은 다음 작업이다.
+
 | # | 메서드 경로 | 요청 | 응답 | 상태 코드 |
 |---|---|---|---|---|
-| D1 | GET `/api/admin/users` | `status`: enum[ACTIVE, PENDING, WITHDRAWN] 배열(선택. 없으면 현행 화면처럼 비탈퇴 전체) | `AdminUser[]` | 200; 401; 403 |
-| D2 | POST `/api/admin/users/{id}/approve` | — | `AdminUser` | 200; 404 `USER_NOT_FOUND`(현행 조용한 no-op 대체); 409 `INVALID_STATUS_TRANSITION`(PENDING이 아님) |
-| D3 | POST `/api/admin/users/{id}/withdraw` | — | `AdminUser` | 200; 404(현행은 IllegalStateException으로 500); 409 `CANNOT_WITHDRAW_SELF`(현행 flash errorMessage. 표시되지 않던 버그 해소); 409 이미 WITHDRAWN |
-| D4 | POST `/api/admin/users/{id}/restore` | — | `AdminUser` | 200; 404; 409(WITHDRAWN이 아님) |
+| D1 | GET `/api/admin/users?status=` | `status`: enum[PENDING, ACTIVE, WITHDRAWN] 배열(선택, `status=PENDING&status=ACTIVE`처럼 되풀이). 없으면 탈퇴하지 않은 회원 전체 | `AdminUser[]` | 200; 400 `INVALID_PARAMETER`(빈 값, 모르는 값); 401; 403 `FORBIDDEN` |
+| D2 | POST `/api/admin/users/{id}/approve` | — | `AdminUser`(바뀐 값) | 200; 400; 401; 403 `FORBIDDEN`·`CSRF_INVALID`; 404 `USER_NOT_FOUND`; 409 `INVALID_STATUS_TRANSITION`(`PENDING`이 아님) |
+| D3 | POST `/api/admin/users/{id}/withdraw` | — | `AdminUser`(바뀐 값) | D2 와 같고 409 는 `CANNOT_WITHDRAW_SELF`(본인) 또는 `INVALID_STATUS_TRANSITION`(이미 `WITHDRAWN`) |
+| D4 | POST `/api/admin/users/{id}/restore` | — | `AdminUser`(바뀐 값) | D2 와 같고 409 는 `INVALID_STATUS_TRANSITION`(`WITHDRAWN`이 아님) |
 
 ```yaml
 AdminUser:                    # User 엔티티 노출 대체 — password, providerId 절대 미포함
   id: int64
   username: string
-  nickname: string            # displayNickname
+  nickname: string            # User#getDisplayNickname
   name: string                # full_name (개인정보 → 관리자 전용 응답에만)
   status: enum [PENDING, ACTIVE, WITHDRAWN]
-  role: enum [ROLE_USER, ROLE_ADMIN]
-  provider: enum [GOOGLE, NAVER]?   # null = 폼 가입 (현 템플릿의 '-')
-  createdAt: date-time
+  role: enum [USER, ADMIN]    # CurrentUser 와 같은 표기
+  provider: enum [GOOGLE, NAVER]?   # null = 아이디·비밀번호 가입
+  createdAt: date-time        # 오프셋 포함(+09:00)
   lastLoginAt: date-time?
-  self: boolean               # currentUsername 비교 대체 → 버튼 숨김
+  self: boolean               # 요청한 관리자 본인. 본인은 탈퇴시킬 수 없으므로 화면이 버튼을 두지 않는다
 ```
 
-- 상태 전이를 동사형 액션 엔드포인트로 둔 이유: withdraw에는 refresh 토큰 전체 폐기라는 부수효과가 있다. 대안으로 `PATCH /api/admin/users/{id} {status}` 하나로 묶을 수 있다.
-- 페이지네이션은 현행에 없다. 사용자 수가 적은 전제로 두되, D1에 `page/size`를 선택 파라미터로 예약해 둘 것을 권장한다.
+- **순서**: 관리자, 승인 대기, 활성, 탈퇴 순이고 같은 묶음 안에서는 최근 가입 순이다. 가입 시각까지 같으면 id 가 큰 쪽이 먼저라 순서가 항상 같다. 탈퇴하지 않은 회원의 순서는 서버 렌더링 화면(`findAllForAdmin`)과 같다. 탈퇴한 관리자는 탈퇴 묶음에 넣는다.
+- **권한**: 액세스 토큰의 역할은 `SecurityConfig`가, DB 의 현재 상태와 역할은 서비스가 확인한다. 토큰의 사용자가 없거나 `ACTIVE`가 아니면 401(`GET /api/me`와 같은 기준), 관리자가 아니면 403 이다.
+- **상태 변경**은 지금 상태를 조건에 넣은 UPDATE 한 번이다(`UserRepository.changeStatusIfIn`). 탈퇴는 리프레시 토큰 폐기와 한 트랜잭션이라 하나만 반영되지 않는다. 승인과 탈퇴가 동시에 오면 승인 → 탈퇴 순서로 처리된 경우에만 둘 다 200 이고, 마지막 상태는 항상 탈퇴다.
+- 상태 전이를 동사형 액션 엔드포인트로 둔 이유: withdraw 에는 리프레시 토큰 전체 폐기라는 부수효과가 있다.
+- 페이지 나누기는 하지 않는다(현재 화면에도 없다).
 - `/admin/users`에서 `/admin/members`로 가는 리다이렉트는 SPA 라우터에서 처리한다.
 
 ---
@@ -497,7 +502,7 @@ AdminUser:                    # User 엔티티 노출 대체 — password, provi
 - **엔티티 노출 3곳을 DTO로 바꿔야 한다.** `records: List<WatchRecord>`(content 상세) → `ContentRecordItem`. `users: List<User>`(admin, password 해시 포함) → `AdminUser`. `page: Page<WatchRecord>` → `PageResponse`.
 - **표현용 필드를 서버에서 빼야 한다.** `OmdbRating.cssClass`와 `emoji()`, `BookingLink.Kind.hint()`, `boxOfficeBaseDayText`, `UpcomingCard.releaseDateText`, TMDB 평점 count의 `"(1,234)"` 포맷. 원시값으로 보내고 프런트에서 포맷한다.
 - **Emotion 이중 코드**: enum name(`LINGERING`)과 CSS code(`linger`). API는 name으로 통일하고, CSS 키는 options의 `cssKey`로 준다.
-- **일시 타입**: `createdAt`, `lastLoginAt`은 `LocalDateTime`(오프셋 없음)이다. 둘 다 서비스 `Clock`(Asia/Seoul)으로 만든 서울 시각이고 JVM 시간대에 의존하지 않는다(`JpaAuditingConfig`, `UserService.recordLogin`). API 는 일시를 오프셋을 포함한 ISO 8601(예 `2026-12-09T21:30:00+09:00`)로 보낸다(2026-12-09 결정). 아직 일시를 싣는 API 는 없다(홈의 최근 감상평은 날짜만 준다).
+- **일시 타입**: `createdAt`, `lastLoginAt`은 `LocalDateTime`(오프셋 없음)이다. 둘 다 서비스 `Clock`(Asia/Seoul)으로 만든 서울 시각이고 JVM 시간대에 의존하지 않는다(`JpaAuditingConfig`, `UserService.recordLogin`). API 는 일시를 오프셋을 포함한 ISO 8601(예 `2026-12-09T21:30:00+09:00`)로 보낸다(2026-12-09 결정). 일시를 싣는 API 는 관리자 회원 관리(2.8)뿐이다(홈의 최근 감상평은 날짜만 준다).
 - **XSS**: 현행 템플릿은 `th:text`로 이스케이프한다. React도 기본적으로 이스케이프한다. 다만 `oneLiner`, `goodPoints`, `badPoints`, `biography`, `overview`를 `dangerouslySetInnerHTML`로 넣지 않는다. 외부 예매 URL(C3)은 서버가 만든 고정 호스트이므로 `href`에 그대로 써도 되지만, 프런트에서 `https:` 스킴 검사를 한 번 더 하기를 권장한다.
 
 ---
@@ -514,7 +519,7 @@ AdminUser:                    # User 엔티티 노출 대체 — password, provi
 | 3. records | R1~R6 | 핵심 CRUD다. 검증 오류(errors[]), 소유권 403, CSRF 상태 변경을 처음으로 실제로 쓰는 곳이다. 0단계 기반이 안정된 뒤에 한다. 목록 모달과 수정 폼 prefill을 정리하는 것도 이 단계다 |
 | 4. my-page | M1~M3 (+R1 `filter=mine` 재사용) | records 컴포넌트를 재사용한다. API 와 화면을 구현했다(2026-12-17) |
 | 5. auth 화면 | A3 login, A4 signup, A5/A6, OAuth2 리다이렉트 경로 정리 | 로그인 화면은 마지막까지 SSR로 두어도 쿠키 기반이라 SPA 화면과 공존할 수 있다. refresh 쿠키 Path 변경처럼 전 사용자에게 영향을 주는 결정은 나머지 화면이 안정된 뒤 한 번에 처리하는 편이 안전하다 |
-| 6. admin | D1~D4 | 사용자 수가 적고 영향 범위가 작다. User 엔티티 노출 제거가 필수다. 어느 단계에서든 할 수 있지만 우선순위는 낮다 |
+| 6. admin | D1~D4 | 사용자 수가 적고 영향 범위가 작다. User 엔티티 노출 제거가 필수다. 어느 단계에서든 할 수 있지만 우선순위는 낮다. API 를 구현했다(2026-12-17). 화면은 아직 |
 | 7. 정리 | Thymeleaf, thymeleaf-extras-springsecurity, `CookieFlashMapManager`, `ApiErrorResponse`, `isRestRequest` 분기, `/api/tmdb/*` alias, error 템플릿, static/js 제거. `RestAuthenticationEntryPoint`를 단순화 | 공존 기간의 이중 경로를 제거한다 |
 
 ---
