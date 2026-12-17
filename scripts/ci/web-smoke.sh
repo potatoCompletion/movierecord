@@ -341,6 +341,47 @@ for path in /my-page/profile /my-page /my-page/records '/my-page/profile?from=we
     reject_header my_page_post '^cache-control:'
 done
 
+# 1-0-4) 회원 관리는 정확히 /admin/members 의 GET·HEAD 만 SPA. 쿼리(?view=)는 SPA 가 읽는다.
+for path in /admin/members '/admin/members?view=withdrawn'; do
+    fetch "$path" admin_page
+    expect_status admin_page 200
+    expect_header admin_page '^content-type: text/html'
+    expect_body admin_page '<div id="root">'
+    expect_header admin_page '^cache-control: no-cache$'
+    expect_header admin_page '^x-frame-options: sameorigin$'
+    expect_header admin_page '^x-content-type-options: nosniff$'
+    expect_header admin_page '^strict-transport-security: max-age=31536000; includesubdomains$'
+    expect_header admin_page "^content-security-policy: .*img-src 'self' data: https://image.tmdb.org"
+    reject_header admin_page '^x-stub-method:'
+done
+fetch /admin/members admin_head HEAD -I
+expect_status admin_head 200
+expect_header admin_head '^content-type: text/html'
+expect_header admin_head '^cache-control: no-cache$'
+reject_header admin_head '^x-stub-method:'
+# 끝 / 는 쿼리를 살려 정규 경로로 301. 요청의 Host 는 Location 에 들어가지 않는다.
+fetch '/admin/members/?view=withdrawn' admin_slash GET -H 'Host: other.example'
+expect_status admin_slash 301
+expect_header admin_slash '^location: /admin/members?view=withdrawn$'
+reject_header admin_slash 'other.example'
+# 배포 전에 연 화면의 승인·탈퇴·복구(POST)는 메서드·본문·쿠키·URI 그대로 Spring 이다. 정확히 /admin/members 의 POST 도 같다.
+for path in /admin/members/1/approve /admin/members/1/withdraw /admin/members/1/restore /admin/members '/admin/members?from=web-smoke'; do
+    fetch "$path" admin_post POST --data '_csrf=csrf-smoke' -b 'ACCESS_TOKEN=web-smoke; XSRF-TOKEN=csrf-smoke' \
+        -H 'Host: www.mu-ra-bel.com' -H 'X-Forwarded-Host: other.example' -H 'X-Forwarded-For: 192.0.2.10'
+    expect_status admin_post 200
+    expect_body admin_post "^app-stub $path\$"
+    expect_header admin_post '^x-stub-method: post$'
+    expect_header admin_post '^x-stub-body: _csrf=csrf-smoke$'
+    expect_header admin_post '^x-stub-content-type: application/x-www-form-urlencoded$'
+    expect_header admin_post '^x-stub-cookie: access_token=web-smoke; xsrf-token=csrf-smoke$'
+    expect_header admin_post '^x-stub-host: www.mu-ra-bel.com$'
+    expect_header admin_post '^x-stub-forwarded-host: www.mu-ra-bel.com$'
+    expect_header admin_post '^x-stub-forwarded-proto: https$'
+    reject_header admin_post '192.0.2.10'
+    reject_header admin_post '^content-security-policy:'
+    reject_header admin_post '^cache-control:'
+done
+
 # 1-1) 로그인·회원가입 화면도 SPA index.html 과 같은 보안 헤더(정확히 그 두 경로만). 쿼리는 SPA 가 읽는다.
 for path in /auth/login /auth/signup '/auth/login?next=%2Fmy-page' '/auth/login?disabled'; do
     fetch "$path" auth_page
@@ -422,14 +463,15 @@ expect_header missing '^x-content-type-options: nosniff$'
 # 4) 나머지 경로는 Spring(app) 프록시 그대로. SPA 보안 헤더가 덧붙지 않는다.
 # /login 은 더 이상 폼 로그인 경로가 아니라 다른 경로처럼 Spring 으로 간다. 위 두 화면이 아닌 /auth/* 도 Spring 이다.
 # 새로 SPA 로 옮긴 화면의 API(/api/search, /api/movies/*, /api/tv/*)와 접두사만 비슷한 경로(/movie, /tvshow, /search/x),
-# 아직 서버 렌더링인 화면(/admin), SPA 경로가 아닌 기록 주소(숫자가 아닌 ID, 하위 경로)와 마이페이지의 다른 하위 경로(배포 전에 연 화면의
+# 정확히 /admin/members 가 아닌 관리자 경로(/admin/members 로 리다이렉트하는 /admin/users 등), SPA 경로가 아닌 기록 주소(숫자가 아닌 ID, 하위 경로)와 마이페이지의 다른 하위 경로(배포 전에 연 화면의
 # 중복 확인 /my-page/check-nickname 등)도 Spring 이다. /api/auth/csrf 는 CD 스모크 테스트 URL
 # (DEPLOY_HEALTHCHECK_URL, docs/deploy.md)이라 반드시 Spring 까지 가야 한다(정적 파일이면 앱이 죽어도 2xx). 홈은 정확히 / 만 SPA 라 홈 섹션 API(/api/home/*),
 # /index.html, 비슷한 경로(/home)는 Spring 이다.
 for path in /api/people/1 /api/me /api/auth/csrf /api/auth/refresh /person /index.html \
     '/api/search?q=test' '/api/search/titles?q=test' /api/movies/1 /api/movies/1/booking-links /api/tv/1 \
     /movie /tv /tvshow /search/x /records/abc /records/1x /records/abc/edit /records/1/edit/x /records/1/delete /records/new/x /records/newer \
-    /recordsx '/api/records?page=0' /api/records/1 /admin/members \
+    /recordsx '/api/records?page=0' /api/records/1 \
+    /admin /admin/ /admin/users /admin/members/1 /admin/members/1/approve /admin/membersx /api/admin/users '/api/admin/users?status=WITHDRAWN' \
     '/my-page/check-nickname?nickname=web_smoke' /my-page/records/1 /my-page/recordsx /my-page/profile/x /my-page/stats /my-pagex \
     /api/me/stats '/api/me/nickname-availability?nickname=web_smoke' \
     /api/home/spotlights /api/home/box-office /api/home/now-playing /api/home/upcoming /api/home/top-ratings \
@@ -447,13 +489,13 @@ expect_body ssr_logout '^app-stub /auth/logout$'
 reject_header ssr_logout '^content-security-policy:'
 
 # 4-1) Spring 으로 가는 전달 헤더는 nginx 가 정한 값이다. 클라이언트가 보낸 X-Forwarded-*·Forwarded 는 넘어가지 않는다.
-# 프록시하는 location(/api/auth/login|signup, /api/auth/refresh, /)이 같은 snippet 을 쓰는지(location / 는 /admin/members 로 본다.
-# 정확히 / 는 SPA 홈이다. /records·/my-page 의 POST 는 위 1-0-2, 1-0-3 에서 본다) 함께 본다(GET 은 인증 존이 세지 않는다).
+# 프록시하는 location(/api/auth/login|signup, /api/auth/refresh, /)이 같은 snippet 을 쓰는지(location / 는 /api/me 로 본다.
+# 정확히 / 는 SPA 홈이다. /records·/my-page·/admin/members 의 POST 는 위 1-0-2 ~ 1-0-4 에서 본다) 함께 본다(GET 은 인증 존이 세지 않는다).
 spoofed=(-H 'X-Forwarded-Host: other.example' -H 'X-Forwarded-Proto: http' -H 'X-Forwarded-For: 192.0.2.10'
     -H 'X-Real-IP: 192.0.2.10'
     -H 'X-Forwarded-Port: 8443' -H 'X-Forwarded-Prefix: /prefix' -H 'X-Forwarded-Ssl: off'
     -H 'Forwarded: for=192.0.2.10;host=other.example;proto=http')
-for path in /admin/members /api/auth/login /api/auth/refresh; do
+for path in /api/me /api/auth/login /api/auth/refresh; do
     fetch "$path" forwarded GET "${spoofed[@]}"
     expect_status forwarded 200
     expect_body forwarded "^app-stub $path\$"
@@ -471,12 +513,12 @@ for path in /admin/members /api/auth/login /api/auth/refresh; do
 done
 # server_name 의 도메인은 X-Forwarded-Host 로 그대로 넘긴다. Host 는 어떤 값이든 요청의 Host 그대로 넘긴다.
 for host in mu-ra-bel.com www.mu-ra-bel.com; do
-    fetch /admin/members forwarded_host GET -H "Host: $host" -H 'X-Forwarded-Host: other.example'
+    fetch /api/me forwarded_host GET -H "Host: $host" -H 'X-Forwarded-Host: other.example'
     expect_status forwarded_host 200
     expect_header forwarded_host "^x-stub-forwarded-host: $host\$"
     expect_header forwarded_host "^x-stub-host: $host\$"
 done
-fetch /admin/members forwarded_host GET -H 'Host: other.example'
+fetch /api/me forwarded_host GET -H 'Host: other.example'
 expect_status forwarded_host 200
 expect_header forwarded_host '^x-stub-host: other.example$'
 expect_header forwarded_host '^x-stub-forwarded-host: mu-ra-bel.com$'
