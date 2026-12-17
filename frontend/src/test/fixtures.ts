@@ -1,4 +1,5 @@
 import type {
+  AdminUser,
   BadGatewayResponse,
   BookingLink,
   ExternalRating,
@@ -307,3 +308,23 @@ export const myStatsFixture: MyStats = {
     { emotion: 'SAD', count: 5, percent: 34 },
   ],
 };
+
+// ── 관리자 회원 목록(GET /api/admin/users). 한눈에 가짜인 값만 쓴다. ──────────
+export function adminUser(overrides: Partial<AdminUser> & Pick<AdminUser, 'id'>): AdminUser {
+  const number = String(overrides.id);
+  return {
+    username: `fake_user_${number}`,
+    nickname: `가짜닉네임${number}`,
+    name: `가짜이름${number}`,
+    status: 'ACTIVE',
+    role: 'USER',
+    provider: null,
+    createdAt: '2026-11-02T09:05:00+09:00',
+    lastLoginAt: '2026-12-16T23:59:30+09:00',
+    self: false,
+    ...overrides,
+  };
+}
+
+/** 소셜 회원의 username 은 제공자 이름과 소셜 계정 번호로 만든 값이라 화면에 나오면 안 된다. */
+export const SOCIAL_USERNAMES = { google: 'google_000000000000001', naver: 'naver_FAKE-SOCIAL-ID' } as const;

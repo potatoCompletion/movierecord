@@ -2059,7 +2059,9 @@ components:
       enum: [PENDING, ACTIVE, WITHDRAWN]
     AdminUser:
       type: object
-      description: 관리자에게만 주는 회원 정보. 비밀번호와 소셜 계정 식별자는 싣지 않는다
+      description: |
+        관리자에게만 주는 회원 정보. 비밀번호와 `providerId` 필드는 싣지 않는다. 다만 소셜 회원의 `username`은 제공자 이름과
+        소셜 계정 번호로 만든 값이라 그 번호가 들어 있다. 화면은 소셜 회원의 `username`을 보이지 않는다
       required: [id, username, nickname, name, status, role, provider, createdAt, lastLoginAt, self]
       properties:
         id:
@@ -2067,9 +2069,10 @@ components:
           format: int64
         username:
           type: string
+          description: 아이디. 소셜 회원(`provider`가 있음)은 제공자 이름과 소셜 계정 번호로 만든 값이므로 화면에 보이지 않는다
         nickname:
           type: string
-          description: 저장된 닉네임. 없으면 아이디와 같다
+          description: 저장된 닉네임. 없으면 `username`과 같다(소셜 회원이면 화면에 보이지 않는다)
         name:
           type: string
           description: 이름(개인정보)

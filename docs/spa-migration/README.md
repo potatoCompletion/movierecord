@@ -8,8 +8,8 @@ Thymeleaf 서버 렌더링 화면을 React SPA로 옮기기 위한 설계 문서
 - 끝남: 2단계 홈(`/`). 섹션마다 API(`GET /api/home/spotlights`, `box-office`, `now-playing`, `upcoming`, `top-ratings`, `recent-records`)를 따로 불러 섹션별로 불러오는 중·빈 상태를 둡니다. nginx 는 정확히 `/`만 SPA 로 서빙하고, 서버 렌더링 `HomeController`는 정리 단계까지 남겨 둡니다
 - 끝남: 3단계 기록. API(`/api/records`)와 목록·상세·삭제(`/records`, `/records/{id}`), 작성·수정(`/records/new`, `/records/{id}/edit`) 화면을 옮겼습니다. nginx 가 같은 경로를 메서드로 나눠 GET·HEAD 는 SPA 로, POST 는 Spring 으로 보냅니다. 남은 POST 는 배포 전에 열어 둔 서버 렌더링 화면의 저장(`/records`, `/records/{id}`)과 삭제(`/records/{id}/delete`)이고, 서버 렌더링 `RecordController`·템플릿과 함께 정리 단계에서 지웁니다
 - 끝남: 4단계 마이페이지. API(`GET /api/me/stats`, `PATCH /api/me/nickname`, `GET /api/me/nickname-availability`)와 통계(`/my-page`), 내 기록(`/my-page/records`), 내 정보 수정(`/my-page/profile`) 화면을 옮겼습니다. nginx 는 정확히 이 세 경로를 감상평처럼 메서드로 나눠 GET·HEAD 는 SPA 로, POST 는 Spring 으로 보냅니다. 남은 POST 는 배포 전에 열어 둔 서버 렌더링 폼의 닉네임 저장(`/my-page/profile`)이고, 그 폼의 중복 확인(`/my-page/check-nickname`)도 Spring 으로 갑니다. 서버 렌더링 `MyPageController`·템플릿과 함께 정리 단계에서 지웁니다
-- 진행 중: 관리자. API(`GET /api/admin/users`, `POST /api/admin/users/{id}/approve`·`withdraw`·`restore`)만 있습니다. 화면(`/admin/members`)은 아직 서버 렌더링이고 nginx 도 그대로입니다
-- 남음: 관리자 화면 → 정리(Thymeleaf·`/api/tmdb/*` 제거)
+- 끝남: 관리자. API(`GET /api/admin/users`, `POST /api/admin/users/{id}/approve`·`withdraw`·`restore`)와 회원 관리 화면(`/admin/members`)을 옮겼습니다. nginx 는 정확히 `/admin/members`의 GET·HEAD 만 SPA 로 보냅니다. 배포 전에 열어 둔 서버 렌더링 화면의 승인·탈퇴·복구(`POST /admin/members/{id}/approve` 등)와 `/admin/users` 리다이렉트는 Spring 이고, 서버 렌더링 `AdminController`·템플릿과 함께 정리 단계에서 지웁니다
+- 남음: 정리(Thymeleaf·`/api/tmdb/*` 제거). 화면은 모두 옮겼습니다
 
 ## 문서
 
@@ -78,10 +78,12 @@ api/        openapi.yaml
 | 감정 분포의 비율 | 화면이 `count` 로 계산한다. API 의 `percent` 는 합을 100 으로 맞추려고 나머지를 마지막 항목에 몰아줘 건수가 같아도 다를 수 있다 (2026-12-17) | 결정, 구현 |
 | 상세에서 돌아갈 목록 | 감상평 목록과 마이페이지의 내 기록 중 온 곳으로 같은 조건으로 돌아간다. history state 에는 주소가 아니라 목록 이름과 쿼리만 싣고, 읽을 때 정해진 두 목록과 허용된 조건으로만 해석한다 (2026-12-17) | 결정, 구현 |
 | 닉네임 변경 화면 | 중복 확인은 안내이고 저장의 조건이 아니다. 로그인이 만료되면 화면을 옮기지 않고 새 탭 로그인 링크를 보이며, 그사이 다른 사용자가 로그인했으면 저장하지 않는다 (2026-12-17) | 결정, 구현 |
-| 관리자 API 경로 | `/api/admin/users`. 화면 URL 은 `/admin/members` 유지 (2026-12-09) | 결정, API 구현 |
-| 관리자 회원 상태 변경 | 허용되는 전이만 받는다: 승인은 승인 대기에서, 탈퇴는 승인 대기·활성에서, 복구는 탈퇴에서. 그 밖은 409 `INVALID_STATUS_TRANSITION`, 본인 탈퇴는 409 `CANNOT_WITHDRAW_SELF`. 바꾼 뒤의 회원을 200 으로 준다 (2026-12-17) | 결정, API 구현. 서버 렌더링 화면은 그대로 |
-| 관리자 회원 목록의 순서 | 관리자, 승인 대기, 활성, 탈퇴 순이고 같은 묶음은 최근 가입 순. 페이지는 나누지 않는다 (2026-12-17) | 결정, API 구현 |
-| 관리자 화면의 승인 대기 회원 | 회원 목록 위에 "승인 대기 N명" 구역으로 따로 모으고, 승인 대기 회원이 없으면 구역을 두지 않는다 (2026-12-17) | 결정, 화면은 아직 |
+| 관리자 API 경로 | `/api/admin/users`. 화면 URL 은 `/admin/members` 유지 (2026-12-09) | 결정, 구현 |
+| 관리자 회원 상태 변경 | 허용되는 전이만 받는다: 승인은 승인 대기에서, 탈퇴는 승인 대기·활성에서, 복구는 탈퇴에서. 그 밖은 409 `INVALID_STATUS_TRANSITION`, 본인 탈퇴는 409 `CANNOT_WITHDRAW_SELF`. 바꾼 뒤의 회원을 200 으로 준다 (2026-12-17) | 결정, 구현. 서버 렌더링 화면은 그대로 |
+| 관리자 회원 목록의 순서 | 관리자, 승인 대기, 활성, 탈퇴 순이고 같은 묶음은 최근 가입 순. 페이지는 나누지 않는다 (2026-12-17) | 결정, 구현 |
+| 관리자 화면의 승인 대기 회원 | 회원 목록 위에 "승인 대기 N명" 구역으로 따로 모으고, 승인 대기 회원이 없으면 구역을 두지 않는다 (2026-12-17) | 결정, 구현 |
+| 관리자 화면의 소셜 회원 | 소셜 회원의 `username`은 제공자 이름과 소셜 계정 번호로 만든 값이라 화면에 보이지 않는다. 아이디 대신 "구글 로그인"·"네이버 로그인"으로 적고, 닉네임이 없는 소셜 회원은 "닉네임 없음"과 이름으로 구분한다 (2026-12-17) | 결정, 구현 |
+| 관리자 화면의 처리 | 승인은 확인 창 없이 바로, 탈퇴는 행의 "관리" 메뉴 안에서 확인 창을 거쳐, 복구는 확인 창을 거쳐 한다. 미리 바꿔 그리지 않고 처리한 뒤 목록을 다시 받으며, 실패한 변경은 자동으로 다시 보내지 않는다 (2026-12-17) | 결정, 구현 |
 
 ## 열린 질문
 

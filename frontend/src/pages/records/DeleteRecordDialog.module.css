@@ -1,60 +1,9 @@
 @layer components {
-  .dialog {
-    width: min(26rem, calc(100vw - 2 * var(--gutter)));
-    max-height: calc(100dvh - 2 * var(--gutter));
-    margin: auto;
-    padding: var(--space-6);
-    overflow-y: auto;
-    border: 1px solid var(--color-line-strong);
-    border-radius: var(--radius-sheet);
-    background: var(--color-surface-overlay);
-    color: var(--color-text);
-    box-shadow: var(--elev-3);
-  }
-
-  .dialog[open] {
-    display: grid;
-    gap: var(--space-4);
-    animation: appear var(--dur-base) var(--ease-out);
-  }
-
-  .dialog::backdrop {
-    /* ::backdrop 이 :root 의 변수를 물려받지 않는 브라우저가 있어 값을 함께 둔다. */
-    background: var(--color-scrim, rgb(8 7 15 / 0.72));
-  }
-
-  .title {
-    font-size: var(--text-h3);
-    font-weight: 700;
-    line-height: var(--leading-h3);
-  }
-
-  .description {
-    display: grid;
-    gap: var(--space-2);
-    color: var(--color-text-secondary);
-  }
-
   .recordTitle {
     font-family: var(--font-serif);
     font-size: var(--text-quote);
     font-weight: 600;
     line-height: 1.5;
     color: var(--color-text);
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--space-3);
-    margin-top: var(--space-2);
-  }
-
-  @keyframes appear {
-    from {
-      opacity: 0;
-      transform: translateY(var(--motion-distance));
-    }
   }
 }

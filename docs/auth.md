@@ -4,7 +4,7 @@
 
 아이디·비밀번호 로그인(JSON API)과 OAuth2 소셜 로그인을 하나의 필터 체인에서 처리하고, HTTP 세션 없이 JWT 액세스 토큰과 서버 보관 리프레시 토큰으로 인증 상태를 유지합니다. 관련 패키지는 `auth/`(api, security, handler, oauth, service, domain)와 `config/SecurityConfig`입니다.
 
-로그인·회원가입 화면은 React SPA(`/auth/login`, `/auth/signup`, nginx 가 서빙)이고 인증 API(`/api/auth/*`, `/api/me`)를 부릅니다. 예전 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면은 없앴습니다. 홈·검색·상세·감상평·마이페이지 화면도 SPA 이고, 관리자 화면은 아직 서버 렌더링이라 같은 쿠키로 로그인 상태를 읽습니다([SPA 전환 설계](spa-migration/README.md), SPA 쪽은 [4장](#4-spa-로그인회원가입-화면)).
+로그인·회원가입 화면은 React SPA(`/auth/login`, `/auth/signup`, nginx 가 서빙)이고 인증 API(`/api/auth/*`, `/api/me`)를 부릅니다. 예전 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면은 없앴습니다. 홈·검색·상세·감상평·마이페이지·관리자 화면도 SPA 입니다. 서버 렌더링 화면은 정리 단계까지 코드만 남아 있고, 배포 전에 열어 둔 화면의 폼이 같은 쿠키로 로그인 상태를 읽습니다([SPA 전환 설계](spa-migration/README.md), SPA 쪽은 [4장](#4-spa-로그인회원가입-화면)).
 
 ## 1. Spring Security — 아이디·비밀번호 로그인과 OAuth2 이중 인증 체계
 
@@ -169,7 +169,7 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 - 기록 작성자처럼 다른 사람에게 보이는 이름은 `User#getPublicNickname()`입니다. 닉네임을 따로 정하지 않은 사용자는 `관객`으로 보입니다. 헤더·`GET /api/me`·마이페이지·관리자 화면처럼 본인과 관리자가 보는 곳은 `User#getDisplayNickname()`을 씁니다.
 - 사용자 조회 중 DB 장애 같은 서버 쪽 오류(`InternalAuthenticationServiceException`)는 401 이 아니라 500 `INTERNAL_ERROR`입니다.
 - `GET /api/me`는 액세스 토큰 클레임이 아니라 DB의 현재 값을 줍니다. 닉네임을 바꾼 직후에도 맞고, 토큰의 사용자가 없거나 `ACTIVE`가 아니면 401입니다. 이 확인은 `ActiveUsers` 한곳에 있고 기록·마이페이지·관리자 API 가 함께 씁니다(공개 기록 조회는 401 대신 비로그인으로 봅니다).
-- 관리자 API(`/api/admin/**`)는 `SecurityConfig`가 토큰의 역할을 먼저 거르고, 서비스가 DB 의 역할을 다시 확인합니다. 응답에는 비밀번호 해시와 소셜 계정 식별자(`providerId`)를 싣지 않습니다.
+- 관리자 API(`/api/admin/**`)는 `SecurityConfig`가 토큰의 역할을 먼저 거르고, 서비스가 DB 의 역할을 다시 확인합니다. 응답에는 비밀번호 해시와 `providerId` 필드를 싣지 않습니다. 다만 소셜 회원의 `username`은 제공자 이름과 소셜 계정 번호로 만든 값(`CustomOAuth2UserService`)이라 그 번호가 들어 있습니다. 관리자 화면은 소셜 회원의 아이디를 보이지 않고 "구글 로그인"·"네이버 로그인"으로 적습니다. 닉네임이 없어 `nickname`이 `username`과 같은 소셜 회원도 "닉네임 없음"으로 보입니다.
 - JSON 로그인 요청에 이전 `REFRESH_TOKEN`이 실려 오면 새 쌍을 발급하기 전에 폐기합니다.
 - 서버 렌더링 화면의 로그아웃 폼(헤더, 마이페이지 사이드 메뉴)은 모두 `data-api-logout`을 달고, `/js/logout.js`가 `POST /api/auth/logout`(폼의 `_csrf` 값을 함께 보냄)을 먼저 불러 리프레시 토큰을 서버에서 폐기한 뒤 홈으로 이동합니다. 리프레시 쿠키가 `/auth/logout`으로는 전송되지 않기 때문입니다. API 가 2xx 가 아니거나 네트워크 오류면 원래 폼(`POST /auth/logout`, 인증 쿠키 3개 삭제 후 `redirect:/`)을 제출합니다. 이 대체 경로에는 리프레시 쿠키가 실리지 않으므로, 액세스 토큰 쿠키(`Path=/`)의 `sid` 클레임으로 그 로그인의 리프레시 토큰을 서버에서 폐기합니다. 액세스 토큰이 만료됐어도 서명이 유효하고 만료된 지 리프레시 토큰 수명(14일) 이내면 받습니다(폐기에만 쓰고 인증에는 쓰지 않음). 폐기는 그 family 의 토큰 중 액세스 토큰의 사용자와 같은 사용자의 것만 합니다. `sid`가 없는 예전 액세스 토큰(이 변경 배포 전 발급)은 폐기하지 못하고 쿠키만 지웁니다. 폐기가 실패해도(DB 장애 등) 경고 로그만 남기고 쿠키 삭제와 이동은 합니다. `AuthApiIntegrationTest`가 이 경로 뒤 재발급이 401 인지 확인합니다. `LogoutFormTemplateTest`가 속성 누락을, `backend/src/test/js/logout.test.mjs`(CI `backend-js` 잡)가 대체 경로를 검증합니다.
 - 예전 `POST /auth/token/refresh`는 없앴습니다. 리프레시 쿠키가 그 경로로 더 이상 전송되지 않고, 서버 렌더링 화면에서 부르는 코드도 없었습니다.
@@ -248,6 +248,8 @@ nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`
 `/records/new`, `/records/{id}/edit`와 `/records?filter=mine`은 비로그인이면 지금 주소(쿼리 포함)를 `next`로 붙여 로그인 화면으로 보냅니다. 작성·수정 화면은 로그인 확인이 실패하면(429·5xx·네트워크) 로그인 화면으로 보내지 않고 다시 시도하게 합니다. 폼을 연 뒤 로그인이 만료되면 화면을 옮기지 않고 임시 저장을 남긴 채 로그인 링크를 보이며, 돌아오면 이어 쓸지 묻습니다. 소셜 로그인은 `next`를 쓰지 않아 `/records`로 돌아오므로, 작성 화면을 다시 열면 이어 쓸 수 있습니다.
 
 마이페이지(`/my-page`, `/my-page/records`, `/my-page/profile`)도 같은 규칙입니다. 작성·수정 화면과 함께 `RequireUser`(`frontend/src/auth/RequireUser.tsx`)를 씁니다. 통계와 내 기록은 보는 중에 로그인이 만료돼도 로그인 화면으로 보내고, 내 정보 수정은 화면을 옮기지 않고 새 탭으로 여는 로그인 링크를 보입니다(임시 저장이 없으므로 입력을 잃지 않게). 만료된 사이 다른 탭에서 다른 사용자가 로그인했으면 저장 요청을 보내지 않습니다(`confirmSameUser`, 감상평 저장과 같음). 닉네임을 바꾸면 응답으로 `GET /api/me` 캐시를 바꿔 헤더에 바로 반영합니다.
+
+관리자 회원 관리(`/admin/members`)도 `RequireUser`를 씁니다. 로그인했지만 관리자가 아니면(`GET /api/me`의 `role`) 회원 API 를 부르지 않고 "관리자만 볼 수 있는 화면" 안내를 `noindex`로 보입니다. 목록이나 처리가 403 `FORBIDDEN`이면(그사이 역할이 바뀜) 같은 안내로 바꾸고 로그인 상태를 다시 확인합니다. 화면의 판단은 편의일 뿐이고 권한은 서버가 정합니다. 보는 중에 로그인이 만료되면 화면을 옮기지 않고 로그인 링크를 보이며, 만료된 사이 다른 사용자가 로그인했으면 승인·탈퇴·복구 요청을 보내지 않습니다(`confirmSameUser`). 회원 목록은 쿼리 키에 관리자 id 를 넣고 화면을 떠나면 캐시에서 바로 지웁니다(`gcTime: 0`).
 
 서버 렌더링 화면도 로그인 뒤 돌아오도록 `next`를 붙입니다(`LoginRedirects`): 미인증 리다이렉트, `/records?filter=mine`, 헤더 로그인 링크와 영화·TV 상세의 "감상평 남기기"(`LoginLinkAdvice`의 `loginUrl` 모델 속성). GET 의 경로+쿼리만, `SameOriginPaths`를 지키는 값만, 홈과 로그인 화면 자신(`/auth`, `/auth/*`, `/login`, `/login/*`)과 오류 화면(`/error`, `/error/*`)은 넣지 않습니다(SPA 와 같은 규칙).
 

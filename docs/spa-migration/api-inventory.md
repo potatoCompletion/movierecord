@@ -394,7 +394,7 @@ MyStats:                       # MyPageStatsService 의 집계를 옮긴 것
 
 ### 2.8 tag: admin (4) — 전부 `ROLE_ADMIN`
 
-API 를 구현했다(2026-12-17). 화면은 아직 서버 렌더링(`/admin/members`)이고 SPA 화면과 nginx 전환은 다음 작업이다.
+API 와 화면을 구현했다(2026-12-17). 화면은 `/admin/members`(탈퇴 회원은 `?view=withdrawn`)이고, nginx 는 이 경로의 GET·HEAD 만 SPA 로 보낸다.
 
 | # | 메서드 경로 | 요청 | 응답 | 상태 코드 |
 |---|---|---|---|---|
@@ -404,9 +404,9 @@ API 를 구현했다(2026-12-17). 화면은 아직 서버 렌더링(`/admin/memb
 | D4 | POST `/api/admin/users/{id}/restore` | — | `AdminUser`(바뀐 값) | D2 와 같고 409 는 `INVALID_STATUS_TRANSITION`(`WITHDRAWN`이 아님) |
 
 ```yaml
-AdminUser:                    # User 엔티티 노출 대체 — password, providerId 절대 미포함
+AdminUser:                    # User 엔티티 노출 대체 — password, providerId 필드 절대 미포함
   id: int64
-  username: string
+  username: string            # 소셜 회원은 제공자 이름 + providerId 로 만든 값. 화면은 보이지 않는다
   nickname: string            # User#getDisplayNickname
   name: string                # full_name (개인정보 → 관리자 전용 응답에만)
   status: enum [PENDING, ACTIVE, WITHDRAWN]
@@ -422,7 +422,8 @@ AdminUser:                    # User 엔티티 노출 대체 — password, provi
 - **상태 변경**은 지금 상태를 조건에 넣은 UPDATE 한 번이다(`UserRepository.changeStatusIfIn`). 탈퇴는 리프레시 토큰 폐기와 한 트랜잭션이라 하나만 반영되지 않는다. 승인과 탈퇴가 동시에 오면 승인 → 탈퇴 순서로 처리된 경우에만 둘 다 200 이고, 마지막 상태는 항상 탈퇴다.
 - 상태 전이를 동사형 액션 엔드포인트로 둔 이유: withdraw 에는 리프레시 토큰 전체 폐기라는 부수효과가 있다.
 - 페이지 나누기는 하지 않는다(현재 화면에도 없다).
-- `/admin/users`에서 `/admin/members`로 가는 리다이렉트는 SPA 라우터에서 처리한다.
+- 회원 목록 화면은 `status` 없이 한 번 조회해 승인 대기와 활성으로 나누고, 탈퇴 회원은 `status=WITHDRAWN`으로 조회한다.
+- `/admin/users`에서 `/admin/members`로 가는 리다이렉트는 Spring(`AdminController`)이 그대로 한다. SPA 에는 이 주소로 가는 링크가 없다. 정리 단계에서 없앨지 nginx 로 옮길지 정한다.
 
 ---
 
@@ -519,7 +520,7 @@ AdminUser:                    # User 엔티티 노출 대체 — password, provi
 | 3. records | R1~R6 | 핵심 CRUD다. 검증 오류(errors[]), 소유권 403, CSRF 상태 변경을 처음으로 실제로 쓰는 곳이다. 0단계 기반이 안정된 뒤에 한다. 목록 모달과 수정 폼 prefill을 정리하는 것도 이 단계다 |
 | 4. my-page | M1~M3 (+R1 `filter=mine` 재사용) | records 컴포넌트를 재사용한다. API 와 화면을 구현했다(2026-12-17) |
 | 5. auth 화면 | A3 login, A4 signup, A5/A6, OAuth2 리다이렉트 경로 정리 | 로그인 화면은 마지막까지 SSR로 두어도 쿠키 기반이라 SPA 화면과 공존할 수 있다. refresh 쿠키 Path 변경처럼 전 사용자에게 영향을 주는 결정은 나머지 화면이 안정된 뒤 한 번에 처리하는 편이 안전하다 |
-| 6. admin | D1~D4 | 사용자 수가 적고 영향 범위가 작다. User 엔티티 노출 제거가 필수다. 어느 단계에서든 할 수 있지만 우선순위는 낮다. API 를 구현했다(2026-12-17). 화면은 아직 |
+| 6. admin | D1~D4 | 사용자 수가 적고 영향 범위가 작다. User 엔티티 노출 제거가 필수다. 어느 단계에서든 할 수 있지만 우선순위는 낮다. API 와 화면을 구현했다(2026-12-17) |
 | 7. 정리 | Thymeleaf, thymeleaf-extras-springsecurity, `CookieFlashMapManager`, `ApiErrorResponse`, `isRestRequest` 분기, `/api/tmdb/*` alias, error 템플릿, static/js 제거. `RestAuthenticationEntryPoint`를 단순화 | 공존 기간의 이중 경로를 제거한다 |
 
 ---

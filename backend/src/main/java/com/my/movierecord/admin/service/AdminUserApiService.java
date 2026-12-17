@@ -96,7 +96,10 @@ public class AdminUserApiService {
         return requester.getId();
     }
 
-    /** 엔티티에는 비밀번호 해시와 소셜 계정 식별자가 있다. 응답에 실을 값만 하나씩 옮긴다. */
+    /**
+     * 엔티티에는 비밀번호 해시와 {@code providerId}가 있다. 응답에 실을 값만 하나씩 옮긴다. 다만 소셜 회원의 {@code username}은
+     * 제공자 이름과 {@code providerId}로 만든 값이라({@code CustomOAuth2UserService}) 그 번호가 들어 있다. 화면은 보이지 않는다.
+     */
     private static AdminUser toAdminUser(User user, Long adminId) {
         return new AdminUser(user.getId(), user.getUsername(), user.getDisplayNickname(), user.getName(),
                 AdminUserStatus.fromValue(user.getStatus().name()),

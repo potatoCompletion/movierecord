@@ -13,7 +13,7 @@ import styles from './SiteHeader.module.css';
  * 헤더의 계정 영역. 서버 헤더와 같은 항목을 둔다.
  *
  * - 비로그인: 로그인 링크(SPA 로그인 화면, 라우터 이동).
- * - 로그인: 닉네임, 마이페이지, 관리자 페이지(ADMIN 만), 로그아웃. 관리자 페이지는 서버 렌더링이라 일반 <a> 다.
+ * - 로그인: 닉네임, 마이페이지, 관리자 페이지(ADMIN 만), 로그아웃.
  * - 확인 중: 자리만 잡아 둔다(로그인 사용자에게 "로그인" 링크가 잠깐 보이지 않게).
  * - /api/me 가 실패하면(429·5xx 등) 로그인 상태를 모르므로 아무것도 두지 않는다. 로그인한 사용자에게 "로그인" 링크를 보이면
  *   로그아웃된 것처럼 보이기 때문이다. 포커스를 돌려받으면 다시 확인한다.
@@ -40,9 +40,9 @@ export function HeaderAccount() {
         마이페이지
       </Link>
       {user.role === 'ADMIN' && (
-        <a className={styles.accountLink} href="/admin/members">
+        <Link className={styles.accountLink} to="/admin/members">
           관리자 페이지
-        </a>
+        </Link>
       )}
       <LogoutButton />
     </div>
