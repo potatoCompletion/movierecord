@@ -39,7 +39,7 @@ CD는 CI 워크플로 전체의 성공을 조건으로 하므로, 같은 워크�
 
 롤백한 뒤 서버에서 `IMAGE_TAG` 없이 `docker compose pull`을 실행하면 GHCR의 `:latest`(master 최신)를 받아 롤백이 풀립니다. `docker compose up -d`만 실행하는 것은 안전합니다. 배포 스크립트가 배포와 nginx 확인이 성공한 뒤 로컬 앱·웹 `:latest`를 배포한 이미지로 맞춰 두기 때문입니다. 배포가 중간에 실패하면 로컬 `:latest`는 직전에 성공한 배포의 이미지를 가리킨 채로 남습니다.
 
-**DB 마이그레이션이 포함된 배포**는 CD가 백업을 하지 않으므로, 머지하기 전에 아래 [수동 배포](#수동-배포)의 백업 단계를 먼저 실행합니다.
+**DB 마이그레이션이 포함된 배포**는 CD가 백업을 하지 않으므로, 매일 도는 정기 백업([backup.md](backup.md))과 별도로 머지하기 직전에 아래 [수동 배포](#수동-배포)의 백업 단계를 먼저 실행합니다.
 
 ### 빌드 대상 결정 (경로 필터)
 
@@ -127,7 +127,13 @@ compose가 앱 이미지는 `backend/`, 웹 이미지는 `frontend/`를 빌드 �
 
 마이그레이션이 포함된 배포는 다음 순서로 진행합니다.
 
-1. 배포 전 전체 백업: `docker compose exec mysql sh -c 'mysqldump --single-transaction -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' > backup.sql`
+1. 배포 직전 전체 백업: 정기 백업이 있어도 그 뒤의 변경까지 남도록 따로 실행합니다. 서버의 저장소 디렉터리에서, 백업 디렉터리를 소유한 배포 계정(Docker를 쓸 수 있는 계정)으로 실행하고 출력이 `done`으로 끝나는지 확인합니다.
+
+   ```bash
+   BACKUP_KEEP=1000 bash scripts/mysql-backup.sh /srv/movierecord-backup
+   ```
+
+   회원 데이터가 든 파일이므로 저장소 디렉터리가 아니라 백업 디렉터리에 권한 600으로 남깁니다. `BACKUP_KEEP`를 크게 주는 것은 이 실행이 기존 백업을 지우지 않게 하기 위해서입니다. 이 파일도 다음 정기 백업의 보관 개수 정리 대상이므로, 오래 두려면 다른 이름으로 옮겨 둡니다. `BACKUP_S3_BUCKET`을 주지 않으면 로컬에만 남습니다. 백업 디렉터리 준비는 [backup.md의 설치 절차](backup.md#1-백업-디렉터리), 복구는 [장애 복구](backup.md#장애-복구)를 따릅니다.
 2. CD 또는 `scripts/deploy.sh`로 기동. Flyway가 새 버전을 적용한 뒤 Hibernate가 검증합니다.
 3. 적용 결과 확인: `docker compose exec mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "SELECT version, description, type, success FROM flyway_schema_history"'`
 4. 홈, 로그인, 감상 기록 페이지 스모크 테스트
