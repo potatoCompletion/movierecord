@@ -27,19 +27,4 @@
   .main:focus {
     outline: none;
   }
-
-  .footer {
-    margin-top: var(--section-gap);
-    padding: var(--space-8) var(--gutter);
-    border-top: 1px solid var(--color-line);
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: var(--color-text-tertiary);
-  }
-
-  /* footer 는 바깥 요소가 거터를 가지므로 안쪽은 --content-max 로 맞춘다. */
-  .footerInner {
-    max-width: var(--content-max);
-    margin-inline: auto;
-  }
 }

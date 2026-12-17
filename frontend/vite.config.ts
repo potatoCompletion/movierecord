@@ -21,7 +21,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    // tokens.css 는 대비 검사(stubPaper.test.ts)가 ?raw 로 읽는다. 나머지 전역 CSS 는 빈 값으로 둔다.
-    css: { include: [/tokens\.css/], modules: { classNameStrategy: 'non-scoped' } },
+    // tokens.css 는 대비 검사(stubPaper.test.ts)가, Rail.module.css 는 가로 넘침 검사(Rail.test.tsx)가 ?raw 로 읽는다. 나머지 CSS 는 빈 값으로 둔다.
+    css: { include: [/tokens\.css/, /Rail\.module\.css\?raw$/], modules: { classNameStrategy: 'non-scoped' } },
   },
 });
