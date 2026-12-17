@@ -19,6 +19,8 @@ public enum ApiErrorCode {
     /** 비밀번호는 맞지만 탈퇴한 계정. */
     ACCOUNT_WITHDRAWN,
     USERNAME_TAKEN,
+    /** 다른 사용자가 쓰는 닉네임으로 변경. 409. */
+    NICKNAME_TAKEN,
     /** 리프레시 토큰 없음, 모르는 토큰, 재사용, 사용자 비활성. */
     REFRESH_INVALID,
     REFRESH_EXPIRED,

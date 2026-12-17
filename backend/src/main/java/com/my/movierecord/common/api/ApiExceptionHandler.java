@@ -1,5 +1,6 @@
 package com.my.movierecord.common.api;
 
+import com.my.movierecord.auth.exception.NicknameAlreadyExistsException;
 import com.my.movierecord.auth.exception.UserAlreadyExistsException;
 import com.my.movierecord.common.exception.ExternalApiClientException;
 import com.my.movierecord.common.exception.ExternalApiTransientException;
@@ -220,6 +221,13 @@ public class ApiExceptionHandler {
     public ResponseEntity<ProblemDetail> handleUsernameTaken(UserAlreadyExistsException ex, HttpServletRequest request) {
         log.warn("409 Conflict at {}: username taken", request.getRequestURI());
         return problem(HttpStatus.CONFLICT, ApiErrorCode.USERNAME_TAKEN, "이미 사용 중인 아이디입니다.", null);
+    }
+
+    @ExceptionHandler(NicknameAlreadyExistsException.class)
+    public ResponseEntity<ProblemDetail> handleNicknameTaken(NicknameAlreadyExistsException ex,
+                                                             HttpServletRequest request) {
+        log.warn("409 Conflict at {}: nickname taken", request.getRequestURI());
+        return problem(HttpStatus.CONFLICT, ApiErrorCode.NICKNAME_TAKEN, "이미 사용 중인 닉네임입니다.", null);
     }
 
     @ExceptionHandler(UnauthenticatedException.class)
