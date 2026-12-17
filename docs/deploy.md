@@ -9,7 +9,7 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 ## CI와 Docker 빌드의 역할 분담
 
 - 테스트는 GitHub Actions([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))에서 실행합니다. master push, PR, 수동 실행 시 temurin 21에서 `backend/` 기준으로 `./gradlew test` → 테스트 리포트 업로드(실패 시에도) → `./gradlew bootJar` → `docker build`(push 없음) 순으로 돌며, 시크릿 없이 H2와 목만으로 완주합니다.
-- master는 브랜치 보호 규칙으로 직접 push가 막혀 있고, PR은 CI의 `build` job이 통과해야 머지할 수 있습니다.
+- master는 브랜치 보호 규칙으로 직접 push가 막혀 있고, PR은 CI의 필수 잡([testing.md](testing.md#ci))이 모두 통과해야 머지할 수 있습니다.
 - `backend/Dockerfile`은 `backend/`를 빌드 컨텍스트로 `./gradlew clean bootJar -x test`를 실행해 이미지를 만듭니다. 테스트는 CI에서 이미 끝났다는 전제이므로 CD가 이미지를 빌드할 때 반복하지 않습니다.
 - `backend/Dockerfile`은 소스를 복사하기 전에 빌드 스크립트·wrapper만으로 의존성 레이어를 만들고([이미지 빌드](#이미지-빌드)), CI·CD는 BuildKit 레이어 캐시를 GitHub Actions 캐시(`type=gha`)에 남깁니다. 빌드 스크립트(`build.gradle`, `settings.gradle`, `gradle.properties`, `gradle/`, `gradlew`)가 그대로면 Docker 빌드가 Maven Central에서 의존성을 다시 받지 않습니다. CI 캐시(`scope=ci-app`)는 setup-gradle 캐시처럼 master에서만 쓰고 PR은 읽기만 하며, CD 앱 이미지(기본 scope)·웹 이미지(`scope=web`) 캐시와 나눠 둡니다.
 - `build` 잡은 이어서 그 앱 이미지를 운영 `docker-compose.yml`의 app·mysql·redis 정의로 띄워, app의 [healthcheck](#컨테이너-시작-순서)가 healthy가 되는지, 앱 프로세스가 root가 아닌 UID/GID 10001로 돌고 `/tmp`에 GC 로그를 쓰는지 확인합니다([`scripts/ci/app-smoke.sh`](../scripts/ci/app-smoke.sh)). 시크릿은 실행마다 만든 임의 값이고, override로 awslogs 대신 json-file 로깅을 쓰며 호스트 포트는 열지 않습니다.
@@ -39,7 +39,7 @@ CD는 CI 워크플로 전체의 성공을 조건으로 하므로, 같은 워크�
 
 롤백한 뒤 서버에서 `IMAGE_TAG` 없이 `docker compose pull`을 실행하면 GHCR의 `:latest`(master 최신)를 받아 롤백이 풀립니다. `docker compose up -d`만 실행하는 것은 안전합니다. 배포 스크립트가 배포와 nginx 확인이 성공한 뒤 로컬 앱·웹 `:latest`를 배포한 이미지로 맞춰 두기 때문입니다. 배포가 중간에 실패하면 로컬 `:latest`는 직전에 성공한 배포의 이미지를 가리킨 채로 남습니다.
 
-**DB 마이그레이션이 포함된 배포**는 CD가 백업을 하지 않으므로, 머지하기 전에 아래 [수동 배포](#수동-배포)의 백업 단계를 먼저 실행합니다.
+**DB 마이그레이션이 포함된 배포**는 CD가 백업을 하지 않으므로, 매일 도는 정기 백업([backup.md](backup.md))과 별도로 머지하기 직전에 아래 [수동 배포](#수동-배포)의 백업 단계를 먼저 실행합니다.
 
 ### 빌드 대상 결정 (경로 필터)
 
@@ -127,7 +127,13 @@ compose가 앱 이미지는 `backend/`, 웹 이미지는 `frontend/`를 빌드 �
 
 마이그레이션이 포함된 배포는 다음 순서로 진행합니다.
 
-1. 배포 전 전체 백업: `docker compose exec mysql sh -c 'mysqldump --single-transaction -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' > backup.sql`
+1. 배포 직전 전체 백업: 정기 백업이 있어도 그 뒤의 변경까지 남도록 따로 실행합니다. 서버의 저장소 디렉터리에서, 백업 디렉터리를 소유한 배포 계정(Docker를 쓸 수 있는 계정)으로 실행하고 출력이 `done`으로 끝나는지 확인합니다.
+
+   ```bash
+   BACKUP_KEEP=1000 bash scripts/mysql-backup.sh /srv/movierecord-backup
+   ```
+
+   회원 데이터가 든 파일이므로 저장소 디렉터리가 아니라 백업 디렉터리에 권한 600으로 남깁니다. `BACKUP_KEEP`를 크게 주는 것은 이 실행이 기존 백업을 지우지 않게 하기 위해서입니다. 이 파일도 다음 정기 백업의 보관 개수 정리 대상이므로, 오래 두려면 다른 이름으로 옮겨 둡니다. `BACKUP_S3_BUCKET`을 주지 않으면 로컬에만 남습니다. 백업 디렉터리 준비는 [backup.md의 설치 절차](backup.md#1-백업-디렉터리), 복구는 [장애 복구](backup.md#장애-복구)를 따릅니다.
 2. CD 또는 `scripts/deploy.sh`로 기동. Flyway가 새 버전을 적용한 뒤 Hibernate가 검증합니다.
 3. 적용 결과 확인: `docker compose exec mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "SELECT version, description, type, success FROM flyway_schema_history"'`
 4. 홈, 로그인, 감상 기록 페이지 스모크 테스트

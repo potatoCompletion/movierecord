@@ -75,6 +75,8 @@ OAuth2 성공·실패 후처리는 `OAuth2LoginSuccessHandler`, `OAuth2LoginFail
 
 운영에서는 `.env`의 `DEMO_PASSWORD`가 설정되어 있을 때만 기동 시 `ProdDataInitializer`가 `demo` 계정(ROLE_USER, ACTIVE)을 시딩합니다. 값이 없으면 경고 로그만 남기고 건너뛰며, 이미 존재하면 다시 만들지 않습니다. 반면 관리자 계정은 `ADMIN_PASSWORD`가 없으면 기동 자체를 실패시킵니다. 데모는 있으면 좋은 것이고 관리자는 없으면 운영이 불가능하기 때문입니다. 승인 절차 없이 감상 기록과 마이페이지 통계를 바로 체험하기 위한 계정입니다.
 
+로컬(`local` 프로필)에서는 환경변수나 `.env.properties`에 `LOCAL_ADMIN_PASSWORD`가 있을 때만 기동 시 `DataInitializer`가 `admin` 계정(ROLE_ADMIN, ACTIVE)을 시딩합니다. 값이 없으면 경고 로그만 남기고 건너뛰며, 이미 존재하면 다시 만들지 않습니다.
+
 ## 2. 토큰 기반 stateless 인증 — JWT 액세스 토큰 + 서버 보관 리프레시 토큰
 
 **설계 목표**

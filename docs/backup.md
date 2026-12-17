@@ -257,6 +257,6 @@ gzip -dc /srv/movierecord-backup/<백업 파일> \
 - 로컬 백업은 같은 서버 디스크에 있어 인스턴스·디스크 장애에는 쓸모가 없습니다. S3 복사가 실패하는 날이 이어지지 않는지 실행 결과를 봅니다.
 - 보관 정리는 수동 실행에도 적용됩니다. 수동 백업을 오래 두려면 `BACKUP_KEEP` 를 크게 주거나 다른 이름으로 옮겨 둡니다(`movierecord-<UTC 시각>.sql.gz` 형식이 아니면 정리 대상이 아닙니다).
 - `--single-transaction` 은 덤프 중 DDL(테이블 변경)에 대해 일관성을 보장하지 않습니다. 04:30 전후에는 마이그레이션이 든 배포를 하지 않습니다.
-- 마이그레이션이 든 배포 전에는 지금처럼 수동 백업을 합니다([운영 배포](deploy.md)). 이 스크립트를 쓰면 같은 방식으로 남습니다: `BACKUP_KEEP=1000 bash scripts/mysql-backup.sh /srv/movierecord-backup`.
+- 마이그레이션이 든 배포 직전에는 정기 백업과 별도로 이 스크립트로 수동 백업을 합니다([운영 배포](deploy.md#수동-배포)): `BACKUP_KEEP=1000 bash scripts/mysql-backup.sh /srv/movierecord-backup`.
 - 운영 DB 에 대한 `DROP`·볼륨 삭제는 대상 이름을 두 번 확인하고, 복원할 파일의 리허설을 통과한 뒤에만 합니다.
 - MySQL 이미지 버전을 올리면 그 뒤 첫 백업으로 복구 리허설을 다시 합니다.

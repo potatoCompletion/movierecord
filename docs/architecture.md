@@ -53,6 +53,10 @@ Actuator는 서비스 포트(8080)가 아닌 9090에만 노출합니다. 9090은
 
 앱 컨테이너는 root가 아닌 고정 UID/GID 10001 사용자로 실행합니다. 앱이 쓰는 곳은 컨테이너 안 `/tmp`(GC 로그, 힙 덤프)뿐이고 볼륨 마운트가 없어 호스트 쪽 권한 조정이 필요 없습니다. Nginx 컨테이너도 마스터 프로세스까지 root가 아닌 고정 UID/GID 10002로 실행하고, 컨테이너 안에서는 8080·8443으로 들어 호스트 80·443에서 매핑합니다. 호스트의 Let's Encrypt 인증서는 이 GID에 읽기 권한을 줍니다([deploy.md](deploy.md#웹-컨테이너-실행-사용자와-인증서-권한)).
 
+**MySQL 백업**
+
+운영 DB는 [`scripts/mysql-backup.sh`](../scripts/mysql-backup.sh)로 매일 덤프해 서버 로컬 디렉터리에 최근 14개를 두고, S3 버킷을 설정하면 S3에도 복사합니다. 설치, 확인, 복구 리허설, 장애 복구 절차는 [backup.md](backup.md)에 있습니다.
+
 **HTTPS 강제 + SSL 종단**
 
 Nginx가 80포트의 모든 요청을 443으로 301 리다이렉트하고, Let's Encrypt 인증서로 SSL을 종단합니다. Spring Boot는 `server.forward-headers-strategy=framework`로 `X-Forwarded-Proto`·`X-Forwarded-Host` 헤더를 신뢰해 앱 레벨에서도 HTTPS 요청과 공개 도메인으로 인식하며(리다이렉트 주소, OAuth2 `redirect-uri`의 `{baseUrl}`), 인증 쿠키에 `Secure` 플래그를 강제합니다. Spring이 이 헤더들을 그대로 믿으므로 Nginx는 Spring으로 보내는 전달 헤더를 모두 직접 정합니다([`nginx/snippets/proxy-to-app.conf`](../nginx/snippets/proxy-to-app.conf), [deploy.md](deploy.md#웹-이미지-nginx--spa)).
