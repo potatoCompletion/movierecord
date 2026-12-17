@@ -146,9 +146,9 @@ compose가 앱 이미지는 `backend/`, 웹 이미지는 `frontend/`를 빌드 �
 
 | 경로 | 처리 |
 |------|------|
-| `/`(정확히), `/person/*`, `/movie/*`, `/tv/*`, `/search`(정확히), `/auth/login`, `/auth/signup`, `/records`·`/records/{숫자}`·`/records/new`·`/records/{숫자}/edit`와 `/my-page`·`/my-page/records`·`/my-page/profile`(정확히)의 GET·HEAD | SPA `index.html`(이미지 안 정적 파일, `Cache-Control: no-cache`) |
+| `/`(정확히), `/person/*`, `/movie/*`, `/tv/*`, `/search`(정확히), `/auth/login`, `/auth/signup`, `/records`·`/records/{숫자}`·`/records/new`·`/records/{숫자}/edit`, `/my-page`·`/my-page/records`·`/my-page/profile`, `/admin/members`(정확히)의 GET·HEAD | SPA `index.html`(이미지 안 정적 파일, `Cache-Control: no-cache`) |
 | `/spa-assets/*` | 빌드 자산(해시 파일명, 1년 `immutable` 캐시, JS·CSS gzip) |
-| 위 `/records` 네 경로와 `/my-page` 세 경로의 POST 등 나머지 메서드 | Spring으로 프록시(배포 전에 열어 둔 서버 렌더링 폼의 작성·수정·닉네임 저장). 그 화면들이 보내는 `/records/{id}/delete`와 `/my-page/check-nickname`은 아래 "그 밖의 모든 경로"에 든다 |
+| 위 `/records` 네 경로, `/my-page` 세 경로, `/admin/members`의 POST 등 나머지 메서드 | Spring으로 프록시(배포 전에 열어 둔 서버 렌더링 폼의 작성·수정·닉네임 저장). 그 화면들이 보내는 `/records/{id}/delete`, `/my-page/check-nickname`, `/admin/members/{id}/approve`·`withdraw`·`restore`와 `/admin/members`로 리다이렉트하는 `/admin/users`는 아래 "그 밖의 모든 경로"에 든다 |
 | 그 밖의 모든 경로(`/api/` 포함) | 지금처럼 Spring(app:8080)으로 프록시. 로그인·회원가입 POST 레이트리밋도 그대로. 서버 렌더링 화면의 정적 파일(`static/` 아래 모든 파일)은 Spring이 `no-cache, private` + `Last-Modified` 재검증으로 내준다 |
 
 nginx가 직접 주는 SPA 응답에는 [`nginx/snippets/spa-security-headers.conf`](../nginx/snippets/spa-security-headers.conf)의 보안 헤더가 붙습니다. Spring Security가 HTML 응답에 붙이는 것과 같은 값(`X-Content-Type-Options`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection: 0`, HSTS)에 `Referrer-Policy`와 CSP를 더했습니다. 자세한 규칙은 [frontend/README.md](../frontend/README.md#nginx-전환-체크리스트-적용됨)에 있습니다.
@@ -186,7 +186,8 @@ curl -sI https://<도메인>/person/<인물 ID>        # 200, content-type text/
 curl -sI https://<도메인>/records                 # 위와 같음(SPA 목록)
 curl -sI https://<도메인>/records/new             # 위와 같음(SPA 작성 화면. 로그인 확인은 화면이 한다)
 curl -sI https://<도메인>/my-page                 # 위와 같음(SPA 마이페이지. 로그인 확인은 화면이 한다)
-curl -sI https://<도메인>/admin/members           # 302, location 이 /auth/login 으로 시작(Spring. 비로그인)
+curl -sI https://<도메인>/admin/members           # 위와 같음(SPA 회원 관리. 관리자 확인은 화면과 API 가 한다)
+curl -sI https://<도메인>/admin/users             # 302, location 이 /auth/login 으로 시작(Spring. 비로그인)
 curl -sI https://<도메인>/spa-assets/<파일명>     # cache-control: public, max-age=31536000, immutable
 curl -sI https://<도메인>/                         # 200, text/html, cache-control: no-cache(SPA 홈)
 curl -sI https://<도메인>/css/style.css           # cache-control: no-cache, private, last-modified
