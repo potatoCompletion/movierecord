@@ -1,6 +1,6 @@
 # frontend — 무라벨 React SPA
 
-Thymeleaf 화면을 옮기고 있는 React SPA입니다. 지금은 홈(`/`), 검색(`/search?q=`), 영화·TV·인물 상세(`/movie/:movieId`, `/tv/:tvId`, `/person/:personId`), 감상평 목록·상세·작성·수정(`/records`, `/records/:recordId`, `/records/new`, `/records/:recordId/edit`)과 로그인·회원가입(`/auth/login`, `/auth/signup`)을 옮겼습니다. 마이페이지와 관리자는 아직 서버 렌더링입니다. 설계는 [docs/spa-migration](../docs/spa-migration/README.md)에 있고, 디자인 토큰은 [design-direction.md](../docs/spa-migration/design-direction.md)("영사실")를 따릅니다.
+Thymeleaf 화면을 옮기고 있는 React SPA입니다. 지금은 홈(`/`), 검색(`/search?q=`), 영화·TV·인물 상세(`/movie/:movieId`, `/tv/:tvId`, `/person/:personId`), 감상평 목록·상세·작성·수정(`/records`, `/records/:recordId`, `/records/new`, `/records/:recordId/edit`), 마이페이지(`/my-page`, `/my-page/records`, `/my-page/profile`)와 로그인·회원가입(`/auth/login`, `/auth/signup`)을 옮겼습니다. 관리자는 아직 서버 렌더링입니다. 설계는 [docs/spa-migration](../docs/spa-migration/README.md)에 있고, 디자인 토큰은 [design-direction.md](../docs/spa-migration/design-direction.md)("영사실")를 따릅니다.
 
 Vite, React, TypeScript(strict), React Router, TanStack Query를 씁니다. API 클라이언트는 [orval](https://orval.dev)로 `api/openapi.yaml`에서 생성합니다.
 
@@ -24,7 +24,7 @@ npm run dev
 
 http://localhost:5173/person/287, http://localhost:5173/auth/login 처럼 엽니다. Vite 개발 서버가 `/api`와 `/images`(헤더 로고 등 Spring 정적 이미지) 요청을 `http://localhost:8080`으로 넘기므로 CORS 설정이 필요 없습니다.
 
-- 로그인 쿠키는 5173 에서 받으므로 SPA 화면끼리는 로그인 상태가 이어집니다. `/my-page`, `/admin/members` 같은 서버 렌더링 화면은 Vite 가 넘기지 않으므로 http://localhost:8080 에서 따로 열어야 합니다(쿠키는 호스트 기준이라 같은 `localhost`면 공유됩니다).
+- 로그인 쿠키는 5173 에서 받으므로 SPA 화면끼리는 로그인 상태가 이어집니다. `/admin/members` 같은 서버 렌더링 화면은 Vite 가 넘기지 않으므로 http://localhost:8080 에서 따로 열어야 합니다(쿠키는 호스트 기준이라 같은 `localhost`면 공유됩니다).
 - 로컬 Spring 은 로그인·회원가입 화면을 그리지 않습니다(`/auth/login`은 404). 서버 렌더링 화면에서 로그인 링크를 누르면 8080 의 404 가 나오므로, 로그인은 5173 에서 합니다.
 - 소셜 로그인(`/oauth2/*`)은 Vite 가 넘기지 않습니다. 로컬에서 확인하려면 8080 에서 시작하고 IdP 콘솔 설정이 필요합니다(확인 필요).
 
@@ -55,7 +55,7 @@ http://localhost:5173/person/287, http://localhost:5173/auth/login 처럼 엽니
 src/
   api/          http.ts(fetch 래퍼: CSRF, silent refresh), generated/(생성물, 커밋 안 함)
   app/          라우터, AppShell(헤더·푸터), QueryClient 설정
-  auth/         로그인 상태(GET /api/me 쿼리, 세션 만료 시 캐시 비우기)
+  auth/         로그인 상태(GET /api/me 쿼리, 세션 만료 시 캐시 비우기), 로그인이 필요한 화면의 문(RequireUser)
   components/   SiteHeader, AuthCard, FormField, FormMessage, DetailHero, PosterCard, ErrorState, Skeleton, Button ... (CSS Modules)
   pages/        라우트별 화면과 테스트
   styles/       tokens.css(디자인 토큰), base.css, index.css(@layer 순서와 서체)
@@ -65,7 +65,7 @@ src/
 - CSS는 `@layer reset, tokens, base, components, utilities` 순서를 고정합니다. 컴포넌트 CSS Module은 `@layer components` 안에 씁니다.
 - 서체(Pretendard, Hahmlet)는 npm 패키지로 셀프 호스팅합니다. 외부 CDN을 쓰지 않습니다.
 - 이미지는 API가 준 TMDB CDN URL을 그대로 씁니다. 예외는 포스터 경로만 있는 감상평 작성 화면(쿼리, 임시 저장)이고, `src/lib/imageUrl.ts`의 `posterUrlFromPath`가 고정된 TMDB 주소와 허용된 파일 이름으로만 만듭니다. `dangerouslySetInnerHTML`을 쓰지 않습니다.
-- 아직 SPA로 옮기지 않은 화면(마이페이지, 관리자)으로는 일반 `<a>` 링크로, SPA 화면으로는 라우터 `Link`(버튼 모양은 `ButtonRouterLink`)로 이동합니다.
+- 아직 SPA로 옮기지 않은 화면(관리자)으로는 일반 `<a>` 링크로, SPA 화면으로는 라우터 `Link`(버튼 모양은 `ButtonRouterLink`)로 이동합니다.
 - 감상평 임시 저장은 `src/lib/draftStorage.ts`가 맡습니다. 값의 모양(`RecordFormValues`)을 바꾸면 `DRAFT_VERSION`을 올리고, 키 이름을 바꾸면 `backend`의 `static/js/logout.js`도 함께 바꿉니다.
 - 홈의 가로 레일은 라이브러리 없이 CSS scroll-snap 으로 만들었습니다(`src/pages/home/Rail.tsx`). 스포트라이트는 8초마다 넘기고 정지 버튼이 있으며, 움직임 줄이기를 켜면 자동으로 넘기지 않습니다.
 
@@ -92,7 +92,7 @@ bash scripts/ci/web-smoke.sh movierecord-web:local
 
 [SiteHeader](src/components/SiteHeader/SiteHeader.tsx)는 서버 렌더링 화면의 공통 헤더(`backend/src/main/resources/templates/fragments/layout.html`)와 같은 구성·문구를 둡니다.
 
-- 로고(서버와 같은 `/images/murabel_logo.png`, alt `Murabel`, 높이 100px·좁은 화면 70px) → `/`, 메뉴 링크(홈 `/`, 감상평 `/records`, 마이페이지 `/my-page`). SPA 화면으로 가는 로고·홈·감상평은 라우터 `Link`라 페이지를 다시 받지 않고, 아직 서버 렌더링인 마이페이지는 일반 `<a>`(전체 페이지 이동)입니다. 화면을 SPA 로 옮기면 `SITE_NAV_LINKS`의 `spa`를 함께 바꿉니다. 로고는 Spring 정적 경로라 nginx가 Spring으로 넘기고, 같은 출처라 CSP `img-src 'self'`로 허용됩니다.
+- 로고(서버와 같은 `/images/murabel_logo.png`, alt `Murabel`, 높이 100px·좁은 화면 70px) → `/`, 메뉴 링크(홈 `/`, 감상평 `/records`, 마이페이지 `/my-page`). 모두 SPA 화면이라 라우터 `Link`로 이동하고 페이지를 다시 받지 않습니다. 로고는 Spring 정적 경로라 nginx가 Spring으로 넘기고, 같은 출처라 CSP `img-src 'self'`로 허용됩니다.
 - 검색은 SPA 검색 화면(`/search?q=`)으로 라우터 이동합니다(폼의 `action`·`method`는 스크립트가 없을 때를 위해 같은 주소로 둡니다). 서버 헤더처럼 앞뒤 공백을 지우고 빈 검색어는 보내지 않습니다. 자동완성 드롭다운은 아직 옮기지 않았습니다.
 - 좁은 화면(600px 미만)에서는 메뉴 줄에 같은 링크가 있으므로 계정 영역의 마이페이지를 숨기고, 로고 칸이 먼저 폭을 잡은 뒤 계정 영역이 남은 폭에서 줄바꿈합니다.
 - 계정 영역은 `GET /api/me`로 정합니다([HeaderAccount](src/components/SiteHeader/HeaderAccount.tsx)). 로그인하면 닉네임, 마이페이지, 관리자 페이지(ADMIN 만, `/admin/members`), 로그아웃 버튼. 아니면 로그인 링크(`/auth/login?next=<지금 화면>`, SPA 로그인 화면으로 라우터 이동, 로그인 화면에서는 숨김). 확인 중이거나 확인이 실패했으면(429·5xx) 자리만 잡아 둡니다(로그인 상태를 모르므로 로그인 링크도 두지 않음).
@@ -108,8 +108,8 @@ bash scripts/ci/web-smoke.sh movierecord-web:local
 
 운영 nginx(`nginx/default.conf`)를 이 이미지로 바꾸면서 아래를 모두 적용했습니다. SPA로 옮기는 화면을 늘릴 때도 같은 규칙을 따릅니다.
 
-- **`add_header` 상속**: `location`에 `add_header`가 하나라도 있으면 바깥(server) 블록의 `add_header`를 물려받지 않습니다. 보안 헤더를 [nginx/snippets/spa-security-headers.conf](../nginx/snippets/spa-security-headers.conf)로 빼고 `add_header`를 쓰는 SPA `location`(`= /`, `/person/`, `/movie/`, `/tv/`, `= /search`, `= /records`, `~ ^/records/(?:new|[0-9]+(?:/edit)?)$`, `= /auth/login`, `= /auth/signup`, `/spa-assets/`)마다 include합니다. Spring으로 프록시하는 `location`에는 넣지 않습니다(Spring Security가 붙이므로 중복).
+- **`add_header` 상속**: `location`에 `add_header`가 하나라도 있으면 바깥(server) 블록의 `add_header`를 물려받지 않습니다. 보안 헤더를 [nginx/snippets/spa-security-headers.conf](../nginx/snippets/spa-security-headers.conf)로 빼고 `add_header`를 쓰는 SPA `location`(`= /`, `/person/`, `/movie/`, `/tv/`, `= /search`, `= /records`, `~ ^/records/(?:new|[0-9]+(?:/edit)?)$`, `~ ^/my-page(?:/records|/profile)?$`, `= /auth/login`, `= /auth/signup`, `/spa-assets/`)마다 include합니다. Spring으로 프록시하는 `location`에는 넣지 않습니다(Spring Security가 붙이므로 중복).
 - **보안 헤더**: SPA HTML은 nginx가 직접 주므로 Spring Security가 지금 붙이는 것과 같은 값(`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection: 0`, `Strict-Transport-Security`)을 nginx에서 붙입니다. 여기에 `Referrer-Policy`와 CSP를 더합니다.
-- **SPA fallback 범위**: `location /`에는 `try_files`를 두지 않습니다. 옮긴 접두사에만 둡니다(`location ^~ /person/`, `^~ /movie/`, `^~ /tv/`, `try_files $uri /index.html =404`). 다른 경로와 섞인 `/`, `/auth/*`, `/search`는 정확히 일치하는 경로만 둡니다(`location = /`, `= /auth/login`, `= /search`, `try_files /index.html =404`, `/search/`는 `/search`로 301). 감상평은 같은 경로로 서버 렌더링 폼의 POST 가 오므로 `try_files $records_spa_file @records_app`으로 GET·HEAD 만 `index.html`을 주고 나머지 메서드는 Spring 으로 보냅니다(`map $request_method`). `/api/search`·`/api/movies/*` 같은 API 는 접두사가 달라 Spring 으로 갑니다. `POST /auth/logout` 등 나머지 `/auth/*`는 Spring 입니다. `=404`를 마지막에 둬서 `/index.html`이 location 안에서 바로 서빙되고 Spring 프록시로 내부 리다이렉트되지 않습니다. `index.html`은 `Cache-Control: no-cache`입니다. 나머지 경로와 `/api/`는 계속 Spring으로 보냅니다.
+- **SPA fallback 범위**: `location /`에는 `try_files`를 두지 않습니다. 옮긴 접두사에만 둡니다(`location ^~ /person/`, `^~ /movie/`, `^~ /tv/`, `try_files $uri /index.html =404`). 다른 경로와 섞인 `/`, `/auth/*`, `/search`는 정확히 일치하는 경로만 둡니다(`location = /`, `= /auth/login`, `= /search`, `try_files /index.html =404`, `/search/`는 `/search`로 301). 감상평과 마이페이지는 같은 경로로 서버 렌더링 폼의 POST 가 오므로 `try_files $spa_file_for_get @spring_app`으로 GET·HEAD 만 `index.html`을 주고 나머지 메서드는 Spring 으로 보냅니다(`map $request_method`). `/api/search`·`/api/movies/*` 같은 API 는 접두사가 달라 Spring 으로 갑니다. `POST /auth/logout` 등 나머지 `/auth/*`는 Spring 입니다. `=404`를 마지막에 둬서 `/index.html`이 location 안에서 바로 서빙되고 Spring 프록시로 내부 리다이렉트되지 않습니다. `index.html`은 `Cache-Control: no-cache`입니다. 나머지 경로와 `/api/`는 계속 Spring으로 보냅니다.
 - **자산 경로**: `location ^~ /spa-assets/`를 이미지의 정적 파일로 보내고 `Cache-Control: public, max-age=31536000, immutable`로 캐시합니다(해시 파일명). 없는 파일은 404이고 오래 캐시하지 않습니다. JS·CSS는 gzip으로 보냅니다. Spring 정적 경로(`/css/`, `/js/`, `/images/`)와 겹치지 않습니다.
 - **CSP**: `img-src`에 `https://image.tmdb.org`를 넣었습니다. 클라이언트도 이 출처의 이미지만 그립니다(`src/lib/imageUrl.ts`). 빌드가 작은 서체 조각을 `data:` URI로 인라인하므로 `font-src`에 `data:`가 있습니다. 새 외부 출처(이미지·API·서체)를 쓰게 되면 이 파일의 CSP를 같이 고칩니다.
