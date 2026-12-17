@@ -20,6 +20,9 @@ export interface ListState {
   filter: ListRecordsFilter;
 }
 
+/** 두 목록 화면(감상평, 마이페이지의 내 기록)에 모두 있는 조건. */
+export type PageState = Pick<ListState, 'page' | 'sort'>;
+
 /**
  * URL 쿼리를 목록 조건으로 읽는다. API 는 허용 밖 값을 400 으로 거절하므로 여기서 기본값으로 바꿔 예전 링크도 열리게 한다.
  * 정렬은 서버 렌더링 목록처럼 대소문자를 구분하지 않는다.
@@ -37,12 +40,26 @@ export function parseListState(params: URLSearchParams): ListState {
 
 /** 목록 조건의 주소. 기본값은 쿼리에서 뺀다. */
 export function recordsHref({ page, sort, filter }: ListState): string {
+  const params = pageParams({ page, sort });
+  if (filter !== 'all') params.set('filter', filter);
+  return withQuery('/records', params);
+}
+
+/** 마이페이지 "내 기록"의 주소. 항상 내 기록이라 filter 가 없다. */
+export function myRecordsHref(state: PageState): string {
+  return withQuery('/my-page/records', pageParams(state));
+}
+
+function pageParams({ page, sort }: PageState): URLSearchParams {
   const params = new URLSearchParams();
   if (page > 0) params.set('page', String(page));
   if (sort !== 'latest') params.set('sort', sort);
-  if (filter !== 'all') params.set('filter', filter);
+  return params;
+}
+
+function withQuery(path: string, params: URLSearchParams): string {
   const query = params.toString();
-  return query === '' ? '/records' : `/records?${query}`;
+  return query === '' ? path : `${path}?${query}`;
 }
 
 export interface MonthGroup {

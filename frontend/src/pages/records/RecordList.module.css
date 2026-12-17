@@ -1,0 +1,107 @@
+@layer components {
+  .segments {
+    display: flex;
+    gap: var(--space-1);
+    padding: 0;
+    list-style: none;
+  }
+
+  .segment {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-control) var(--radius-control) 0 0;
+    font-size: var(--text-control);
+    font-weight: 600;
+    line-height: var(--leading-control);
+    color: var(--color-text-secondary);
+    text-decoration: none;
+  }
+
+  .segment:hover {
+    color: var(--color-text);
+    background: var(--color-surface);
+  }
+
+  .segment[aria-current] {
+    color: var(--color-text);
+    box-shadow: inset 0 -2px 0 var(--color-accent);
+  }
+
+  .segment:focus-visible {
+    border-radius: var(--radius-control);
+    box-shadow: var(--focus-ring);
+  }
+
+  /* 페이지를 넘긴 뒤 포커스를 받는 자리. 영역 전체에 링을 두르지 않는다. */
+  .results:focus,
+  .results:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+
+  .month + .month {
+    margin-top: var(--space-10);
+  }
+
+  .monthTitle {
+    margin-bottom: var(--space-4);
+    font-size: var(--text-h3);
+    font-weight: 600;
+    line-height: var(--leading-h3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stubs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+    gap: var(--space-4) var(--space-6);
+    padding: 0;
+    list-style: none;
+  }
+
+  .stubs > * {
+    min-width: 0;
+  }
+
+  .empty {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-3);
+    padding-block: var(--space-16);
+    text-align: center;
+    color: var(--color-text-secondary);
+  }
+
+  .emptyTitle {
+    font-size: var(--text-h3);
+    font-weight: 600;
+    line-height: var(--leading-h3);
+    color: var(--color-text);
+  }
+
+  .emptyActions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+  }
+
+  /* 넓은 화면: 월 제목을 왼쪽 여백에 두고, 그 달의 스텁을 지나는 동안 고정 헤더 아래에 따라오게 한다. */
+  @media (min-width: 900px) {
+    .month {
+      display: grid;
+      grid-template-columns: 8rem minmax(0, 1fr);
+      gap: var(--space-6);
+    }
+
+    .monthTitle {
+      position: sticky;
+      top: calc(var(--brand-logo-size) + var(--space-10));
+      align-self: start;
+      margin: 0;
+    }
+  }
+}

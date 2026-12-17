@@ -1,16 +1,13 @@
-import { useEffect, useRef } from 'react';
-import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
-import type { RecordPage, RecordSummary } from '../../api/generated/model';
+import { Navigate, useLocation, useSearchParams } from 'react-router';
 import { useSession } from '../../auth/session';
 import { ButtonRouterLink } from '../../components/Button/Button';
-import { RecordStub, RecordStubSkeleton } from '../../components/RecordStub/RecordStub';
 import { Skeleton } from '../../components/Skeleton/Skeleton';
 import { loginHrefReturningTo, NEW_RECORD_HREF } from '../../lib/contentLinks';
 import { formatCount } from '../../lib/format';
 import { detailStateFrom } from './historyState';
-import { groupByMonth, PAGE_SIZE, parseListState, recordsHref, SORT_OPTIONS, type ListState } from './listState';
-import { Pagination } from './Pagination';
+import { parseListState, recordsHref, type ListState } from './listState';
 import { RecordsLoadError } from './RecordErrors';
+import { EmptyRecords, RecordList, SegmentLink, SegmentNav, SortLinks } from './RecordList';
 import { RecordNoticeMessage } from './RecordNoticeMessage';
 import { useRecordList } from './recordQueries';
 import styles from './RecordsPage.module.css';
@@ -25,7 +22,6 @@ export function RecordsPage() {
   const session = useSession();
   const state = parseListState(params);
   const query = useRecordList(state, session);
-  const resultsRef = useFocusOnPageChange(state.page);
 
   if (state.filter === 'mine' && session.user === null) {
     return <Navigate to={loginHrefReturningTo(location.pathname + location.search)} replace />;
@@ -61,31 +57,17 @@ export function RecordsPage() {
         )}
       </header>
       <ListControls state={state} loggedIn={loggedIn} />
-      {/* 항상 있는 라이브 영역. 페이지·조건을 바꾸면 불러오는 중과 끝난 것을 읽어 준다. */}
-      <p role="status" className="visually-hidden">
-        {query.isPending ? '감상평을 불러오는 중이에요' : `감상평 ${String(state.page + 1)}페이지를 불러왔어요`}
-      </p>
-      <section ref={resultsRef} className={styles.results} tabIndex={-1} aria-label="감상평 목록" aria-busy={query.isPending || undefined}>
-        {query.isPending ? (
-          <ListSkeleton grouped={state.sort === 'latest'} />
-        ) : (
-          <Results data={query.data} state={state} loggedIn={loggedIn} listSearch={location.search} />
-        )}
-      </section>
+      <RecordList
+        label="감상평 목록"
+        data={query.data}
+        state={state}
+        showAuthor={state.filter === 'all'}
+        linkState={detailStateFrom(location.search)}
+        hrefFor={(page) => recordsHref({ ...state, page })}
+        empty={<EmptyList state={state} loggedIn={loggedIn} />}
+      />
     </div>
   );
-}
-
-/** 페이지를 넘기면 누른 링크가 사라지므로 포커스를 결과 영역의 처음으로 옮긴다. 처음 열 때는 옮기지 않는다. */
-function useFocusOnPageChange(page: number) {
-  const ref = useRef<HTMLElement>(null);
-  const previous = useRef(page);
-  useEffect(() => {
-    if (previous.current === page) return;
-    previous.current = page;
-    ref.current?.focus({ preventScroll: true });
-  }, [page]);
-  return ref;
 }
 
 function CountText({ state, total }: { state: ListState; total: number }) {
@@ -104,127 +86,31 @@ function CountText({ state, total }: { state: ListState; total: number }) {
 function ListControls({ state, loggedIn }: { state: ListState; loggedIn: boolean }) {
   return (
     <div className={styles.controls}>
-      <nav aria-label="보기">
-        <ul className={styles.segments}>
+      <SegmentNav label="보기">
+        <li>
+          <SegmentLink to={recordsHref({ ...state, page: 0, filter: 'all' })} current={state.filter === 'all'}>
+            전체
+          </SegmentLink>
+        </li>
+        {loggedIn && (
           <li>
-            <SegmentLink to={recordsHref({ ...state, page: 0, filter: 'all' })} current={state.filter === 'all'}>
-              전체
+            <SegmentLink to={recordsHref({ ...state, page: 0, filter: 'mine' })} current={state.filter === 'mine'}>
+              내 감상평
             </SegmentLink>
           </li>
-          {loggedIn && (
-            <li>
-              <SegmentLink to={recordsHref({ ...state, page: 0, filter: 'mine' })} current={state.filter === 'mine'}>
-                내 감상평
-              </SegmentLink>
-            </li>
-          )}
-        </ul>
-      </nav>
-      <nav aria-label="정렬">
-        <ul className={styles.segments}>
-          {SORT_OPTIONS.map(({ value, label }) => (
-            <li key={value}>
-              <SegmentLink to={recordsHref({ ...state, page: 0, sort: value })} current={state.sort === value}>
-                {label}
-              </SegmentLink>
-            </li>
-          ))}
-        </ul>
-      </nav>
+        )}
+      </SegmentNav>
+      <SortLinks sort={state.sort} hrefFor={(sort) => recordsHref({ ...state, page: 0, sort })} />
     </div>
-  );
-}
-
-function SegmentLink({ to, current, children }: { to: string; current: boolean; children: string }) {
-  return (
-    <Link className={styles.segment} to={to} aria-current={current ? 'true' : undefined}>
-      {children}
-    </Link>
-  );
-}
-
-interface ResultsProps {
-  data: RecordPage;
-  state: ListState;
-  loggedIn: boolean;
-  listSearch: string;
-}
-
-function Results({ data, state, loggedIn, listSearch }: ResultsProps) {
-  if (data.totalElements === 0) return <EmptyList state={state} loggedIn={loggedIn} />;
-  if (data.content.length === 0) return <PastLastPage state={state} totalPages={data.totalPages} />;
-
-  const stubs = (records: readonly RecordSummary[]) => (
-    <ul className={styles.stubs}>
-      {records.map((record) => (
-        <li key={record.id}>
-          <RecordStub record={record} showAuthor={state.filter === 'all'} linkState={detailStateFrom(listSearch)} />
-        </li>
-      ))}
-    </ul>
-  );
-
-  return (
-    <>
-      {state.sort === 'latest'
-        ? groupByMonth(data.content).map((group) => (
-            <section key={group.key} className={styles.month} aria-labelledby={`month-${group.key}`}>
-              <h2 id={`month-${group.key}`} className={styles.monthTitle}>
-                {group.label}
-              </h2>
-              {stubs(group.records)}
-            </section>
-          ))
-        : stubs(data.content)}
-      <Pagination page={state.page} totalPages={data.totalPages} hrefFor={(page) => recordsHref({ ...state, page })} />
-    </>
   );
 }
 
 function EmptyList({ state, loggedIn }: { state: ListState; loggedIn: boolean }) {
   const mine = state.filter === 'mine';
   return (
-    <div className={styles.empty}>
-      <h2 className={styles.emptyTitle}>{mine ? '아직 내가 남긴 감상평이 없어요' : '아직 기록된 감상평이 없어요'}</h2>
-      <p>방금 본 영화의 첫 한 줄을 남겨보세요.</p>
-      <div className={styles.emptyActions}>
-        {loggedIn && <ButtonRouterLink to={NEW_RECORD_HREF}>첫 감상평 등록하기</ButtonRouterLink>}
-        {mine && <ButtonRouterLink to={recordsHref({ ...state, page: 0, filter: 'all' })}>전체 감상평 보기</ButtonRouterLink>}
-      </div>
-    </div>
-  );
-}
-
-/** 마지막 페이지를 넘는 주소(오래된 링크, 그사이 지워진 기록). */
-function PastLastPage({ state, totalPages }: { state: ListState; totalPages: number }) {
-  return (
-    <div className={styles.empty}>
-      <h2 className={styles.emptyTitle}>이 페이지에는 감상평이 없어요</h2>
-      <p>감상평은 {formatCount(totalPages)}페이지까지 있어요.</p>
-      <div className={styles.emptyActions}>
-        <ButtonRouterLink to={recordsHref({ ...state, page: totalPages - 1 })}>마지막 페이지로</ButtonRouterLink>
-        <ButtonRouterLink to={recordsHref({ ...state, page: 0 })}>첫 페이지로</ButtonRouterLink>
-      </div>
-    </div>
-  );
-}
-
-/** 스텁과 같은 높이·배치의 자리 예약. 첫 화면에 보이는 것보다 많이 둬서 푸터가 튀지 않게 한 페이지만큼 그린다. */
-function ListSkeleton({ grouped }: { grouped: boolean }) {
-  const stubs = (
-    <div className={styles.stubs}>
-      {Array.from({ length: PAGE_SIZE }, (_, index) => (
-        <RecordStubSkeleton key={index} />
-      ))}
-    </div>
-  );
-  if (!grouped) return stubs;
-  return (
-    <div className={styles.month}>
-      <div className={styles.monthTitle}>
-        <Skeleton shape="text" style={{ width: '6rem' }} />
-      </div>
-      {stubs}
-    </div>
+    <EmptyRecords title={mine ? '아직 내가 남긴 감상평이 없어요' : '아직 기록된 감상평이 없어요'}>
+      {loggedIn && <ButtonRouterLink to={NEW_RECORD_HREF}>첫 감상평 등록하기</ButtonRouterLink>}
+      {mine && <ButtonRouterLink to={recordsHref({ ...state, page: 0, filter: 'all' })}>전체 감상평 보기</ButtonRouterLink>}
+    </EmptyRecords>
   );
 }
