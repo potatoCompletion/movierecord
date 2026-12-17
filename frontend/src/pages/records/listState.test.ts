@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { recordSummary } from '../../test/fixtures';
-import { groupByMonth, pageItems, parseListState, recordsHref } from './listState';
+import { groupByMonth, myRecordsHref, pageItems, parseListState, recordsHref } from './listState';
 
 describe('parseListState', () => {
   it.each([
@@ -22,6 +22,11 @@ describe('recordsHref', () => {
   it('기본값은 쿼리에서 뺀다', () => {
     expect(recordsHref({ page: 0, sort: 'latest', filter: 'all' })).toBe('/records');
     expect(recordsHref({ page: 3, sort: 'title', filter: 'mine' })).toBe('/records?page=3&sort=title&filter=mine');
+  });
+
+  it('마이페이지의 내 기록은 filter 없이 page·sort 만 쓴다', () => {
+    expect(myRecordsHref({ page: 0, sort: 'latest' })).toBe('/my-page/records');
+    expect(myRecordsHref({ page: 3, sort: 'title' })).toBe('/my-page/records?page=3&sort=title');
   });
 });
 

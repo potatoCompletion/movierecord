@@ -1,7 +1,5 @@
 import { isApiError, problemCode } from '../../../api/http';
-
-/** 저장 요청을 보내기 전에 실패했다. 응답이 없는 오류와 달리 저장되지 않은 것이 확실하다. */
-export class NotSentError extends Error {}
+import { NotSentError } from '../../../auth/confirmSameUser';
 
 export interface SaveFailure {
   /**

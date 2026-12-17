@@ -4,7 +4,7 @@
 
 아이디·비밀번호 로그인(JSON API)과 OAuth2 소셜 로그인을 하나의 필터 체인에서 처리하고, HTTP 세션 없이 JWT 액세스 토큰과 서버 보관 리프레시 토큰으로 인증 상태를 유지합니다. 관련 패키지는 `auth/`(api, security, handler, oauth, service, domain)와 `config/SecurityConfig`입니다.
 
-로그인·회원가입 화면은 React SPA(`/auth/login`, `/auth/signup`, nginx 가 서빙)이고 인증 API(`/api/auth/*`, `/api/me`)를 부릅니다. 예전 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면은 없앴습니다. 홈·검색·상세·감상평 화면도 SPA 이고, 마이페이지와 관리자 화면은 아직 서버 렌더링이라 같은 쿠키로 로그인 상태를 읽습니다([SPA 전환 설계](spa-migration/README.md), SPA 쪽은 [4장](#4-spa-로그인회원가입-화면)).
+로그인·회원가입 화면은 React SPA(`/auth/login`, `/auth/signup`, nginx 가 서빙)이고 인증 API(`/api/auth/*`, `/api/me`)를 부릅니다. 예전 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면은 없앴습니다. 홈·검색·상세·감상평·마이페이지 화면도 SPA 이고, 관리자 화면은 아직 서버 렌더링이라 같은 쿠키로 로그인 상태를 읽습니다([SPA 전환 설계](spa-migration/README.md), SPA 쪽은 [4장](#4-spa-로그인회원가입-화면)).
 
 ## 1. Spring Security — 아이디·비밀번호 로그인과 OAuth2 이중 인증 체계
 
@@ -157,6 +157,7 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 | `POST /api/auth/refresh` | 204 + 새 토큰 쿠키 | 401 `REFRESH_INVALID`·`REFRESH_EXPIRED`(죽은 `REFRESH_TOKEN` 쿠키도 지움), 429 `RATE_LIMITED` |
 | `POST /api/auth/logout` | 204, 그 로그인(family)의 리프레시 토큰 폐기, 쿠키 삭제 | — |
 | `GET /api/me` | 200 `{id, username, nickname, role, provider}` | 401 `UNAUTHENTICATED` |
+| `PATCH /api/me/nickname`(태그 `my-page`) | 200 바뀐 현재 사용자. 토큰은 다시 발급하지 않음 | 400 `VALIDATION_FAILED`, 401 `UNAUTHENTICATED`, 403 `CSRF_INVALID`, 409 `NICKNAME_TAKEN`, 415 |
 
 - 회원가입 검증 규칙은 `SignupForm` 한곳에만 있습니다. API는 그 규칙·메시지를 쓰고, 스펙의 `SignupRequest`에는 필수 여부만 두고 길이·패턴은 설명으로만 적었습니다(생성된 모델의 Bean Validation 이 먼저 실패해 검증기 기본 문구·영어 메시지가 나가지 않게). 필수 필드가 빠져 생성 모델 검증이 실패해도 오류 목록은 `SignupForm` 규칙으로 다시 만듭니다. 그래서 `errors[].message`는 요청 언어와 관계없이 한국어 고정 문구이고, `code`는 제약 이름(`NotBlank`, `Size`, `Pattern`, `Utf8MaxBytes`) 또는 `mismatch`(비밀번호 확인 불일치)입니다. 로그인 API의 빈 값도 같은 방식으로 `NotBlank`와 고정 문구입니다.
 - 비밀번호는 글자 수(8~72자)와 함께 UTF-8 72바이트 이내여야 합니다(`@Utf8MaxBytes`). BCrypt 는 72바이트를 넘는 값을 해시하지 못하므로, 한글이 많은 비밀번호는 72자보다 먼저 걸립니다. API 는 필드 오류(400)로 돌려줍니다. 로그인할 때는 BCrypt 가 앞 72바이트만 비교하므로 길이로 실패하지 않습니다.
@@ -240,6 +241,8 @@ nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`
 **로그인이 필요한 SPA 화면**
 
 `/records/new`, `/records/{id}/edit`와 `/records?filter=mine`은 비로그인이면 지금 주소(쿼리 포함)를 `next`로 붙여 로그인 화면으로 보냅니다. 작성·수정 화면은 로그인 확인이 실패하면(429·5xx·네트워크) 로그인 화면으로 보내지 않고 다시 시도하게 합니다. 폼을 연 뒤 로그인이 만료되면 화면을 옮기지 않고 임시 저장을 남긴 채 로그인 링크를 보이며, 돌아오면 이어 쓸지 묻습니다. 소셜 로그인은 `next`를 쓰지 않아 `/records`로 돌아오므로, 작성 화면을 다시 열면 이어 쓸 수 있습니다.
+
+마이페이지(`/my-page`, `/my-page/records`, `/my-page/profile`)도 같은 규칙입니다. 작성·수정 화면과 함께 `RequireUser`(`frontend/src/auth/RequireUser.tsx`)를 씁니다. 통계와 내 기록은 보는 중에 로그인이 만료돼도 로그인 화면으로 보내고, 내 정보 수정은 화면을 옮기지 않고 새 탭으로 여는 로그인 링크를 보입니다(임시 저장이 없으므로 입력을 잃지 않게). 만료된 사이 다른 탭에서 다른 사용자가 로그인했으면 저장 요청을 보내지 않습니다(`confirmSameUser`, 감상평 저장과 같음). 닉네임을 바꾸면 응답으로 `GET /api/me` 캐시를 바꿔 헤더에 바로 반영합니다.
 
 서버 렌더링 화면도 로그인 뒤 돌아오도록 `next`를 붙입니다(`LoginRedirects`): 미인증 리다이렉트, `/records?filter=mine`, 헤더 로그인 링크와 영화·TV 상세의 "감상평 남기기"(`LoginLinkAdvice`의 `loginUrl` 모델 속성). GET 의 경로+쿼리만, `SameOriginPaths`를 지키는 값만, 홈과 로그인 화면 자신(`/auth`, `/auth/*`, `/login`, `/login/*`)과 오류 화면(`/error`, `/error/*`)은 넣지 않습니다(SPA 와 같은 규칙).
 

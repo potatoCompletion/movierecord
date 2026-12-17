@@ -367,7 +367,7 @@ RecordResponse:                # RecordDetail 확장 — 상세 화면 + 수정 
 
 ### 2.7 tag: my-page (3)
 
-API 는 구현했다(2026-12-17). 화면과 nginx 전환은 아직이라 `/my-page/**`는 서버 렌더링 그대로다.
+API 와 화면을 모두 구현했다(2026-12-17). nginx 는 `/my-page`, `/my-page/records`, `/my-page/profile`의 GET·HEAD 를 SPA 로, POST 를 Spring 으로 보낸다. 서버 렌더링 컨트롤러는 정리 단계까지 남는다.
 
 | # | 메서드 경로 | 요청 | 응답 | 상태 코드 |
 |---|---|---|---|---|
@@ -390,6 +390,7 @@ MyStats:                       # MyPageStatsService 의 집계를 옮긴 것
 - `maxMonthlyCount`, 도넛 조각의 `offset`, 감정의 표시 라벨과 CSS code 는 싣지 않는다. 화면이 계산하거나 상수로 갖는다.
 - "내 기록" 탭은 별도 엔드포인트를 두지 않고 `GET /api/records?filter=mine`(R1)을 재사용한다(현행 `/my-page/records`와 모델이 같음).
 - 프로필 탭의 `currentNickname`은 `GET /api/me`의 nickname을 쓴다.
+- 화면은 `percent`를 쓰지 않고 `count`로 비율을 계산한다. 취향에 맞은 편수는 `tasteMatchRate * totalCount`를 반올림해 구한다.
 
 ### 2.8 tag: admin (4) — 전부 `ROLE_ADMIN`
 
@@ -511,7 +512,7 @@ AdminUser:                    # User 엔티티 노출 대체 — password, provi
 | 1. 읽기 전용 공개 화면 | search(S1, S2), person(P1), content(C1, C2, C3 booking-links) | 부작용이 없고 인증 분기도 거의 없다. 외부 API 장애 계약(404/503/degrade)을 가장 먼저 검증할 수 있다. 응답 모델이 기존 DTO 재사용 위주라 작업량이 적다. C3 분리로 상세 페이지 지연(최대 약 6초)을 바로 개선할 수 있다 |
 | 2. home | H1~H6 | 공개 화면이고 읽기 전용이다. 섹션 분리와 degrade 패턴이 1단계에서 검증된 상태다. 첫 화면이라 체감 효과가 크다. Swiper 등 UI 이식 비용이 있으므로 1단계 다음에 둔다 |
 | 3. records | R1~R6 | 핵심 CRUD다. 검증 오류(errors[]), 소유권 403, CSRF 상태 변경을 처음으로 실제로 쓰는 곳이다. 0단계 기반이 안정된 뒤에 한다. 목록 모달과 수정 폼 prefill을 정리하는 것도 이 단계다 |
-| 4. my-page | M1~M3 (+R1 `filter=mine` 재사용) | records 컴포넌트를 재사용한다. M1~M3 API 는 구현했고 화면은 아직이다 |
+| 4. my-page | M1~M3 (+R1 `filter=mine` 재사용) | records 컴포넌트를 재사용한다. API 와 화면을 구현했다(2026-12-17) |
 | 5. auth 화면 | A3 login, A4 signup, A5/A6, OAuth2 리다이렉트 경로 정리 | 로그인 화면은 마지막까지 SSR로 두어도 쿠키 기반이라 SPA 화면과 공존할 수 있다. refresh 쿠키 Path 변경처럼 전 사용자에게 영향을 주는 결정은 나머지 화면이 안정된 뒤 한 번에 처리하는 편이 안전하다 |
 | 6. admin | D1~D4 | 사용자 수가 적고 영향 범위가 작다. User 엔티티 노출 제거가 필수다. 어느 단계에서든 할 수 있지만 우선순위는 낮다 |
 | 7. 정리 | Thymeleaf, thymeleaf-extras-springsecurity, `CookieFlashMapManager`, `ApiErrorResponse`, `isRestRequest` 분기, `/api/tmdb/*` alias, error 템플릿, static/js 제거. `RestAuthenticationEntryPoint`를 단순화 | 공존 기간의 이중 경로를 제거한다 |

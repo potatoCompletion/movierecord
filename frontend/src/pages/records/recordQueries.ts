@@ -2,6 +2,7 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { getGetMovieQueryKey, getGetTvQueryKey } from '../../api/generated/content/content';
 import { getGetHomeRecentRecordsQueryKey, getGetHomeTopRatingsQueryKey } from '../../api/generated/home/home';
 import type { RecordResponse } from '../../api/generated/model';
+import { getGetMyStatsQueryKey } from '../../api/generated/my-page/my-page';
 import {
   getGetRecordQueryKey,
   getListRecordsQueryKey,
@@ -65,7 +66,7 @@ export function useRecordToEdit(recordId: number, viewerId: number) {
 }
 
 /**
- * 기록이 바뀌거나 사라진 뒤 그 기록을 보이던 다른 화면의 캐시를 낡은 것으로 표시한다(다음에 열 때 다시 받는다).
+ * 기록이 생기거나 바뀌거나 사라진 뒤 그 기록을 보이거나 세던 다른 화면의 캐시를 낡은 것으로 표시한다(다음에 열 때 다시 받는다).
  * contents 는 그 기록이 연결된 작품이다. 수정으로 작품이 바뀌면 이전 작품과 새 작품을 모두 준다.
  */
 export function invalidateRecordViews(queryClient: QueryClient, contents: readonly RecordResponse['content'][]): void {
@@ -73,11 +74,22 @@ export function invalidateRecordViews(queryClient: QueryClient, contents: readon
     getListRecordsQueryKey(),
     getGetHomeRecentRecordsQueryKey(),
     getGetHomeTopRatingsQueryKey(),
+    getGetMyStatsQueryKey(),
     ...contents.flatMap((content) =>
       content ? [content.mediaType === 'movie' ? getGetMovieQueryKey(content.tmdbId) : getGetTvQueryKey(content.tmdbId)] : [],
     ),
   ];
   for (const queryKey of keys) void queryClient.invalidateQueries({ queryKey });
+}
+
+/** 작성자 닉네임이 실리는 응답: 기록 목록·상세, 홈의 최근 감상평, 영화·TV 상세의 감상평(평점·예매 링크는 아니다). */
+const AUTHOR_NAME_PATHS = /^\/api\/(?:records(?:\/\d+)?|home\/recent-records|(?:movies|tv)\/\d+)$/;
+
+/** 닉네임을 바꾼 뒤 예전 닉네임이 실린 응답을 낡은 것으로 표시한다. 어느 화면에 실렸는지 모르므로 모두 표시한다. */
+export function invalidateAuthorNames(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({
+    predicate: ({ queryKey: [path] }) => typeof path === 'string' && AUTHOR_NAME_PATHS.test(path),
+  });
 }
 
 /** 저장한 뒤의 캐시. 상세는 저장 응답으로 바로 채워, 저장한 사용자가 상세에서 다시 기다리지 않게 한다. */

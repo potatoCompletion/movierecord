@@ -6,8 +6,8 @@ Thymeleaf 서버 렌더링 화면을 React SPA로 옮기기 위한 설계 문서
 
 - 끝남: 기반(spec-first `api/openapi.yaml`과 코드 생성, RFC 9457 `Problem` 오류, CSRF·silent refresh 래퍼), 인증 화면(`/auth/login`, `/auth/signup`), 1단계 읽기 전용 공개 화면 — 인물 상세(`/person/{id}`), 검색(`/search`), 영화·TV 상세(`/movie/{id}`, `/tv/{id}`, 예매 링크는 `GET /api/movies/{id}/booking-links`, OMDb 평점은 `GET /api/movies/{id}/ratings`·`GET /api/tv/{id}/ratings`로 따로 불러옴). nginx 가 이 경로들을 SPA 로 서빙하고, 같은 화면의 서버 렌더링 컨트롤러는 정리 단계까지 남겨 둡니다
 - 끝남: 2단계 홈(`/`). 섹션마다 API(`GET /api/home/spotlights`, `box-office`, `now-playing`, `upcoming`, `top-ratings`, `recent-records`)를 따로 불러 섹션별로 불러오는 중·빈 상태를 둡니다. nginx 는 정확히 `/`만 SPA 로 서빙하고, 서버 렌더링 `HomeController`는 정리 단계까지 남겨 둡니다
-- 끝남: 3단계 기록. API(`/api/records`)와 목록·상세·삭제(`/records`, `/records/{id}`), 작성·수정(`/records/new`, `/records/{id}/edit`) 화면을 옮겼습니다. nginx 가 같은 경로를 메서드로 나눠 GET·HEAD 는 SPA 로, POST 는 Spring 으로 보냅니다. 남은 POST 는 배포 전에 열어 둔 서버 렌더링 폼의 저장(`/records`, `/records/{id}`)과 마이페이지의 삭제(`/records/{id}/delete`)이고, 서버 렌더링 `RecordController`·템플릿과 함께 정리 단계에서 지웁니다
-- 진행 중: 4단계 마이페이지. API(`GET /api/me/stats`, `PATCH /api/me/nickname`, `GET /api/me/nickname-availability`)만 추가했습니다. 화면은 아직 옮기지 않아 `/my-page/**`는 nginx 설정도 동작도 그대로이고 서버 렌더링 화면이 맡습니다. 남은 일은 SPA 화면과 nginx 전환입니다
+- 끝남: 3단계 기록. API(`/api/records`)와 목록·상세·삭제(`/records`, `/records/{id}`), 작성·수정(`/records/new`, `/records/{id}/edit`) 화면을 옮겼습니다. nginx 가 같은 경로를 메서드로 나눠 GET·HEAD 는 SPA 로, POST 는 Spring 으로 보냅니다. 남은 POST 는 배포 전에 열어 둔 서버 렌더링 화면의 저장(`/records`, `/records/{id}`)과 삭제(`/records/{id}/delete`)이고, 서버 렌더링 `RecordController`·템플릿과 함께 정리 단계에서 지웁니다
+- 끝남: 4단계 마이페이지. API(`GET /api/me/stats`, `PATCH /api/me/nickname`, `GET /api/me/nickname-availability`)와 통계(`/my-page`), 내 기록(`/my-page/records`), 내 정보 수정(`/my-page/profile`) 화면을 옮겼습니다. nginx 는 정확히 이 세 경로를 감상평처럼 메서드로 나눠 GET·HEAD 는 SPA 로, POST 는 Spring 으로 보냅니다. 남은 POST 는 배포 전에 열어 둔 서버 렌더링 폼의 닉네임 저장(`/my-page/profile`)이고, 그 폼의 중복 확인(`/my-page/check-nickname`)도 Spring 으로 갑니다. 서버 렌더링 `MyPageController`·템플릿과 함께 정리 단계에서 지웁니다
 - 남음: 관리자 → 정리(Thymeleaf·`/api/tmdb/*` 제거)
 
 ## 문서
@@ -70,8 +70,13 @@ api/        openapi.yaml
 | 작성 화면의 작품 연결 | 작품은 목록에서 고를 때만 연결하고, 고른 뒤 제목을 바꾸면 연결을 푼다(화면에 알리고 되돌릴 수 있다). 검색에 없으면 제목만 저장한다. 쿼리로 미리 채우는 규칙은 서버 렌더링 화면과 같고, 작품 종류가 movie·tv 가 아니면 포스터도 함께 버린다 (2026-12-16) | 결정, 구현 |
 | 감상평 임시 저장 | 이 기기의 `localStorage` 에 사용자 id 와 화면(작성 / 수정할 기록)별로 하나씩 둔다. 저장 성공·"새로 쓰기"·로그아웃(서버 렌더링 화면 포함) 때 지우고 7일이 지나면 버린다. 형식 버전이 다르거나 모양이 깨졌으면 버린다. 임시 저장이 있으면 폼보다 먼저 이어 쓸지 묻고, 다른 작품의 "감상평 남기기"로 들어와도 먼저 묻는다(새로 쓰기를 고르면 그 작품으로 시작) (2026-12-16) | 결정, 구현 |
 | 응답 없는 작성 | 작성은 되풀이하면 기록이 두 개 생기므로 자동으로 다시 보내지 않는다. 앱의 응답을 받지 못하면(네트워크 오류, Problem 본문 없는 5xx 등) 저장됐을 수 있다고 알리고 내 감상평에서 확인하게 한다. 중복을 막는 서버 장치(멱등 키)는 두지 않았다 (2026-12-16) | 결정, 구현 |
-| 마이페이지 통계 API | 서버 렌더링 화면과 같은 집계를 쓰되 화면용 파생값(월별 최댓값, 도넛 시작 위치, 감정 라벨·CSS code)은 싣지 않는다. 기록이 없으면 평균 별점과 취향 적중률은 null 이다 (2026-12-17) | 결정, API 구현(화면은 아직) |
-| 닉네임 중복 응답 | 변경은 409 `NICKNAME_TAKEN`(사전 검사와 저장할 때의 UNIQUE 제약 위반 모두), 사용 가능 여부 확인은 항상 200 과 `reason` (2026-12-17) | 결정, API 구현(화면은 아직) |
+| 마이페이지 통계 API | 서버 렌더링 화면과 같은 집계를 쓰되 화면용 파생값(월별 최댓값, 도넛 시작 위치, 감정 라벨·CSS code)은 싣지 않는다. 기록이 없으면 평균 별점과 취향 적중률은 null 이다 (2026-12-17) | 결정, 구현 |
+| 닉네임 중복 응답 | 변경은 409 `NICKNAME_TAKEN`(사전 검사와 저장할 때의 UNIQUE 제약 위반 모두), 사용 가능 여부 확인은 항상 200 과 `reason` (2026-12-17) | 결정, 구현 |
+| 마이페이지 화면 구성 | 주소 세 개를 그대로 두고, 사이드 메뉴 대신 위쪽의 탭 모양 링크(`nav` + `aria-current`)로 오간다. 관리자 링크와 로그아웃은 헤더에만 둔다 (2026-12-17) | 결정, 구현 |
+| 마이페이지 월별 기록 | 건수를 적은 막대로 그리고 0건인 달은 막대를 두지 않는다. 월별 포스터 컨택트 시트(design-direction 4-3)는 API 에 월별 포스터가 없어 이번에 하지 않는다 (2026-12-17) | 결정, 구현 |
+| 감정 분포의 비율 | 화면이 `count` 로 계산한다. API 의 `percent` 는 합을 100 으로 맞추려고 나머지를 마지막 항목에 몰아줘 건수가 같아도 다를 수 있다 (2026-12-17) | 결정, 구현 |
+| 상세에서 돌아갈 목록 | 감상평 목록과 마이페이지의 내 기록 중 온 곳으로 같은 조건으로 돌아간다. history state 에는 주소가 아니라 목록 이름과 쿼리만 싣고, 읽을 때 정해진 두 목록과 허용된 조건으로만 해석한다 (2026-12-17) | 결정, 구현 |
+| 닉네임 변경 화면 | 중복 확인은 안내이고 저장의 조건이 아니다. 로그인이 만료되면 화면을 옮기지 않고 새 탭 로그인 링크를 보이며, 그사이 다른 사용자가 로그인했으면 저장하지 않는다 (2026-12-17) | 결정, 구현 |
 | 관리자 API 경로 | `/api/admin/users`. 화면 URL 은 `/admin/members` 유지 (2026-12-09) | 결정, 관리자 단계에서 구현 |
 
 ## 열린 질문

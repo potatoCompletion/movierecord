@@ -28,6 +28,22 @@
       background-color var(--dur-fast) var(--ease-out);
   }
 
+  /* 입력란과 버튼 한 줄. 버튼 글자는 줄바꿈하지 않고 입력란이 줄어든다. */
+  .inputRow {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .inputRow .input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .inputRow > button {
+    flex: none;
+    white-space: nowrap;
+  }
+
   .input::placeholder {
     color: var(--color-text-tertiary);
   }
@@ -91,6 +107,10 @@
 
   .hint {
     color: var(--color-text-tertiary);
+  }
+
+  .hint[data-success] {
+    color: var(--color-success);
   }
 
   @media (prefers-reduced-motion: reduce) {

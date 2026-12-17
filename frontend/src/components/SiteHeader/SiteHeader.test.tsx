@@ -1,5 +1,5 @@
 import { focusManager, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '../../app/queryClient';
@@ -75,6 +75,7 @@ describe('SiteHeader 공통 구성', () => {
     ['Murabel', '/'],
     ['홈', '/'],
     ['감상평', '/records'],
+    ['마이페이지', '/my-page'],
   ])('%s 링크는 라우터로 %s 에 간다(기본 동작을 막아 페이지를 다시 받지 않는다)', async (name, href) => {
     mockAuthApi();
     const { header, router } = renderHeader('/person/1');
@@ -86,14 +87,19 @@ describe('SiteHeader 공통 구성', () => {
     });
   });
 
-  it.each([['마이페이지', '/my-page']])('아직 서버 렌더링인 %s(%s) 메뉴는 일반 링크로 둔다(라우터가 가로채지 않는다)', (name, href) => {
-    mockAuthApi();
+  it('로그인했을 때의 마이페이지 링크 두 곳도 라우터로 간다', async () => {
+    mockAuthApi({ user: userFixture });
     const { header, router } = renderHeader('/person/1');
-    const nav = within(header).getByRole('navigation', { name: '사이트 탐색' });
-    const link = within(nav).getByRole('link', { name });
-    expect(link.getAttribute('href')).toBe(href);
-    expect(clickAndCheckPrevented(link)).toBe(false);
-    expect(router.state.location.pathname).toBe('/person/1');
+    await within(header).findByText(userFixture.nickname);
+    const links = within(header).getAllByRole('link', { name: '마이페이지' });
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      await act(() => router.navigate('/person/1'));
+      expect(clickAndCheckPrevented(link)).toBe(true);
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe('/my-page');
+      });
+    }
   });
 
   it('실제 라우트에서 로고를 누르면 헤더를 다시 그리지 않고 홈 화면으로 바뀐다', async () => {

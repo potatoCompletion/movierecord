@@ -1,0 +1,302 @@
+@layer components {
+  .headline {
+    font-size: var(--text-h3);
+    line-height: var(--leading-display);
+  }
+
+  .headlineNumber {
+    font-family: var(--font-serif);
+    font-size: var(--text-display);
+    font-weight: 600;
+    font-variant-numeric: proportional-nums;
+    margin-right: 0.04em;
+  }
+
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4) var(--space-8);
+    margin-top: var(--space-6);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--color-line);
+  }
+
+  .fact dt {
+    font-size: var(--text-caption);
+    font-weight: 500;
+    line-height: var(--leading-caption);
+    color: var(--color-text-secondary);
+  }
+
+  .fact dd {
+    font-size: var(--text-h3);
+    font-weight: 600;
+    line-height: var(--leading-h3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .unit {
+    margin-left: 0.1em;
+    font-size: var(--text-caption);
+    font-weight: 500;
+    color: var(--color-text-secondary);
+  }
+
+  .section {
+    min-width: 0;
+    margin-top: var(--space-16);
+  }
+
+  .sectionTitle {
+    font-size: var(--text-h3);
+    font-weight: 600;
+    line-height: var(--leading-h3);
+  }
+
+  /* ── 월별 기록 ─────────────────────────────────────── */
+  .months,
+  .years {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    max-width: 56rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .months {
+    margin-top: var(--space-2);
+  }
+
+  .month {
+    position: relative;
+    min-width: 0;
+    text-align: center;
+  }
+
+  /* 막대 높이(%)는 안쪽 여백을 뺀 높이가 기준이다. 위 여백은 가장 높은 막대의 숫자 자리다. */
+  .plot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    height: 184px;
+    padding-top: var(--space-6);
+    border-bottom: 1px solid var(--color-line-strong);
+  }
+
+  .barCount {
+    margin-bottom: var(--space-1);
+    font-size: var(--text-caption);
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .bar {
+    flex: none;
+    width: min(24px, 56%);
+    min-height: 3px;
+    border-radius: 4px 4px 0 0;
+    background: var(--color-accent);
+    forced-color-adjust: none;
+  }
+
+  .monthLabel {
+    display: block;
+    padding-block: var(--space-2);
+    font-size: var(--text-micro);
+    font-weight: 600;
+    line-height: var(--leading-micro);
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+  }
+
+  .month[data-empty] .monthLabel {
+    font-weight: 500;
+    color: var(--color-text-tertiary);
+  }
+
+  /* 해마다 이어진 달을 묶는 선. 한 달뿐인 해도 이름이 가운데에서 양옆으로 넘치게 한다. */
+  .year {
+    display: flex;
+    justify-content: center;
+    margin-inline: 3px;
+    padding-top: var(--space-1);
+    border-top: 1px solid var(--color-line-strong);
+    font-size: var(--text-micro);
+    font-weight: 500;
+    line-height: var(--leading-micro);
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+  }
+
+  /* ── 감정 분포 ─────────────────────────────────────── */
+  .spectrum {
+    display: flex;
+    gap: 2px;
+    margin-top: var(--space-4);
+  }
+
+  /* 너비는 건수(flex-grow)로만 정한다. 글자와 안쪽 여백이 너비를 바꾸지 않게 기준 너비를 0 으로, 여백은 들여쓰기로 둔다. */
+  .segment {
+    flex-basis: 0;
+    min-width: 0;
+    height: 28px;
+    text-indent: var(--space-2);
+    border-radius: 4px;
+    background: var(--emotion-color, var(--emo-none));
+    font-size: var(--text-micro);
+    font-weight: 600;
+    line-height: 28px;
+    color: var(--ink-0);
+    white-space: nowrap;
+    forced-color-adjust: none;
+  }
+
+  .emotions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-6);
+    margin-top: var(--space-3);
+    padding: 0;
+    list-style: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .emotion {
+    white-space: nowrap;
+  }
+
+  .emotion::before {
+    content: '';
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: var(--space-2);
+    border-radius: 2px;
+    background: var(--emotion-color, var(--emo-none));
+    forced-color-adjust: none;
+  }
+
+  .emotionName {
+    font-weight: 600;
+  }
+
+  .emotionPercent,
+  .note {
+    font-size: var(--text-caption);
+    color: var(--color-text-secondary);
+  }
+
+  .note {
+    margin-top: var(--space-2);
+    line-height: var(--leading-caption);
+  }
+
+  :is(.segment, .emotion)[data-emotion='FUNNY'] {
+    --emotion-color: var(--emo-funny);
+  }
+
+  :is(.segment, .emotion)[data-emotion='TENSE'] {
+    --emotion-color: var(--emo-tense);
+  }
+
+  :is(.segment, .emotion)[data-emotion='SAD'] {
+    --emotion-color: var(--emo-sad);
+  }
+
+  :is(.segment, .emotion)[data-emotion='LINGERING'] {
+    --emotion-color: var(--emo-linger);
+  }
+
+  :is(.segment, .emotion)[data-emotion='SCARY'] {
+    --emotion-color: var(--emo-scary);
+  }
+
+  /* ── 취향 적중률 ───────────────────────────────────── */
+  .tasteText {
+    margin-top: var(--space-4);
+  }
+
+  .tasteMeter {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+  }
+
+  .tasteTrack {
+    flex: 1;
+    max-width: 28rem;
+    height: 8px;
+    border-radius: var(--radius-pill);
+    background: var(--color-line-strong);
+    forced-color-adjust: none;
+  }
+
+  .tasteFill {
+    display: block;
+    height: 100%;
+    border-radius: var(--radius-pill);
+    background: var(--color-accent);
+  }
+
+  .tastePercent {
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-secondary);
+  }
+
+  /* ── 불러오는 중 ───────────────────────────────────── */
+  .headlineSkeleton {
+    width: min(22rem, 100%);
+    height: calc(var(--text-display) * var(--leading-display));
+  }
+
+  .factsSkeleton {
+    width: min(26rem, 100%);
+    height: 48px;
+    margin-top: var(--space-10);
+  }
+
+  .chartSkeleton {
+    max-width: 56rem;
+    height: 240px;
+    margin-top: var(--space-16);
+  }
+
+  @media (min-width: 900px) {
+    .pair {
+      display: grid;
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+      gap: var(--space-16);
+    }
+  }
+
+  @media (max-width: 599px) {
+    .section {
+      margin-top: var(--space-12);
+    }
+
+    /* 열이 좁아 "12월"이 들어가지 않는다. 읽어 주는 문장에는 그대로 있다. */
+    .monthUnit {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .bar {
+      transform-origin: bottom;
+      animation: rise var(--dur-slow) var(--ease-out) backwards;
+    }
+  }
+
+  @keyframes rise {
+    from {
+      transform: scaleY(0);
+    }
+  }
+}
