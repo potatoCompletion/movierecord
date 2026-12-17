@@ -1,0 +1,13 @@
+@layer components {
+  .member {
+    font-size: var(--text-body);
+    font-weight: 700;
+    color: var(--color-text);
+  }
+
+  .detail {
+    margin-bottom: var(--space-2);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+  }
+}

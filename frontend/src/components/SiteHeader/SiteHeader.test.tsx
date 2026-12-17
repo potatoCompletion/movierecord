@@ -221,11 +221,15 @@ describe('SiteHeader 로그인 상태', () => {
     expect(within(header).queryByRole('link', { name: '로그인' })).toBeNull();
   });
 
-  it('ADMIN 이면 관리자 페이지 링크(서버 화면)를 둔다', async () => {
+  it('ADMIN 이면 관리자 페이지 링크를 두고 라우터로 간다', async () => {
     mockAuthApi({ user: adminFixture });
-    const { header } = renderHeader();
+    const { header, router } = renderHeader();
     const admin = await within(header).findByRole('link', { name: '관리자 페이지' });
     expect(admin.getAttribute('href')).toBe('/admin/members');
+    expect(clickAndCheckPrevented(admin)).toBe(true);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/admin/members');
+    });
   });
 
   it('액세스 토큰이 만료됐어도 재발급에 성공하면 로그인 상태로 보인다', async () => {

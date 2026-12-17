@@ -5,6 +5,8 @@ import {
   formatBirthday,
   formatCount,
   formatDotDate,
+  formatDotDateOf,
+  formatDotDateTime,
   formatDotMonthDay,
   formatMonthDay,
   formatRating,
@@ -100,5 +102,15 @@ describe('홈 화면 날짜·D-day 표기', () => {
     expect(ddayLabel(0, false)).toBe('D-DAY');
     expect(ddayLabel(3, false)).toBe('D-3');
     expect(ddayLabel(3, true)).toBe('재개봉 · D-3');
+  });
+});
+
+describe('서버 일시', () => {
+  it('서버가 준 서울 시각을 그대로 쓰고 형식이 다르면 그대로 돌려준다', () => {
+    expect(formatDotDateTime('2026-12-09T00:05:59+09:00')).toBe('2026.12.09 00:05');
+    expect(formatDotDateTime('2026-12-09T21:30:00.123456+09:00')).toBe('2026.12.09 21:30');
+    expect(formatDotDateOf('2026-12-09T00:05:59+09:00')).toBe('2026.12.09');
+    expect(formatDotDateTime('어제')).toBe('어제');
+    expect(formatDotDateOf('어제')).toBe('어제');
   });
 });

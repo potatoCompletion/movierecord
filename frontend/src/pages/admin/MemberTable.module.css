@@ -1,0 +1,200 @@
+@layer components {
+  .section[data-prominent] {
+    padding: var(--space-6);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    box-shadow: var(--elev-1);
+  }
+
+  .heading {
+    margin-bottom: var(--space-4);
+    font-size: var(--text-h3);
+    font-weight: 700;
+    line-height: var(--leading-h3);
+    scroll-margin-top: calc(var(--brand-logo-size) + var(--space-6));
+  }
+
+  .count {
+    color: var(--color-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .section[data-prominent] .count {
+    color: var(--color-accent);
+  }
+
+  .empty {
+    color: var(--color-text-secondary);
+  }
+
+  .table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+  }
+
+  /* 두 표의 열이 같은 자리에 오게 날짜와 처리 열은 폭을 정하고, 나머지 폭은 이름이 긴 세 열이 나눈다. */
+  .dateColumn {
+    width: 7rem;
+  }
+
+  .dateTimeColumn {
+    width: 9.5rem;
+  }
+
+  .actionColumn {
+    width: 10.5rem;
+  }
+
+  .head th {
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--color-line-strong);
+    font-size: var(--text-caption);
+    font-weight: 600;
+    line-height: var(--leading-caption);
+    color: var(--color-text-secondary);
+    text-align: start;
+  }
+
+  .head .actionColumn {
+    text-align: end;
+  }
+
+  .row > * {
+    padding: var(--space-3);
+    border-bottom: 1px solid var(--color-line);
+    font-size: var(--text-control);
+    line-height: var(--leading-caption);
+    text-align: start;
+    vertical-align: middle;
+  }
+
+  .nickname {
+    font-weight: 600;
+  }
+
+  .missing,
+  .methodLabel {
+    font-weight: 400;
+    color: var(--color-text-secondary);
+  }
+
+  .date {
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-secondary);
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 2px var(--space-2);
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-pill);
+    font-size: var(--text-micro);
+    font-weight: 600;
+    line-height: var(--leading-micro);
+    color: var(--color-text-secondary);
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+
+  .selfBadge {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
+
+  .controls {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  @media (min-width: 900px) {
+    .row:hover > * {
+      background: var(--color-surface);
+    }
+
+    .section[data-prominent] .row:hover > * {
+      background: var(--color-surface-raised);
+    }
+
+    .section[data-prominent] .row:last-child > * {
+      border-bottom: 0;
+    }
+  }
+
+  /* 좁은 화면: 닉네임을 제목으로, 나머지 값을 이름표와 함께 쌓는다. */
+  @media (max-width: 899px) {
+    .section[data-prominent] {
+      padding: var(--space-4);
+    }
+
+    .table,
+    .body {
+      display: block;
+    }
+
+    /* 머리글은 읽기 프로그램에만 남긴다. */
+    .head {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .table {
+      position: relative;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-1);
+      padding-block: var(--space-4);
+      border-top: 1px solid var(--color-line);
+    }
+
+    .row > * {
+      padding: 0;
+      border: 0;
+    }
+
+    .nickname {
+      align-self: center;
+      margin-bottom: var(--space-1);
+      font-size: var(--text-body);
+    }
+
+    /* 버튼이 하나뿐인 목록은 닉네임 옆에 둬 줄을 줄인다. 승인 대기는 버튼이 둘이라 값 아래에 둔다. */
+    .section:not([data-prominent]) .row {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .section:not([data-prominent]) .actions {
+      grid-area: 1 / 2;
+    }
+
+    .row > [data-label] {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: 6rem minmax(0, 1fr);
+      gap: var(--space-3);
+    }
+
+    .row > [data-label]::before {
+      content: attr(data-label);
+      /* 열 머리글이 이미 읽히므로 대체 텍스트를 비운다(지원하지 않는 브라우저는 위 값을 쓴다). */
+      content: attr(data-label) / '';
+      color: var(--color-text-secondary);
+    }
+
+    .actions:empty {
+      display: none;
+    }
+
+    .section[data-prominent] .controls {
+      margin-top: var(--space-2);
+    }
+  }
+}

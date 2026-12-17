@@ -1,4 +1,5 @@
 import { createBrowserRouter, type RouteObject } from 'react-router';
+import { AdminMembersPage } from '../pages/admin/AdminMembersPage';
 import { LoginPage } from '../pages/auth/LoginPage';
 import { HomePage } from '../pages/home/HomePage';
 import { MoviePage } from '../pages/content/MoviePage';
@@ -43,6 +44,8 @@ export const routes: RouteObject[] = [
           { path: 'profile', element: <ProfilePage /> },
         ],
       },
+      // nginx 는 정확히 이 경로의 GET 만 SPA 로 보낸다. 배포 전에 연 화면의 승인·탈퇴·복구(POST)와 그 밖의 /admin/* 는 Spring 이다.
+      { path: 'admin/members', element: <AdminMembersPage /> },
       // nginx 는 이 두 경로만 정확히 SPA 로 보낸다(location = /auth/login 등). 그 밖의 /auth/* 는 Spring 이다.
       { path: 'auth/login', element: <LoginPage /> },
       { path: 'auth/signup', element: <SignupPage /> },

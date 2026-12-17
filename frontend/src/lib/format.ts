@@ -98,3 +98,20 @@ export function ddayLabel(ddays: number, reRelease: boolean): string {
   const dday = ddays === 0 ? 'D-DAY' : `D-${String(ddays)}`;
   return reRelease ? `재개봉 · ${dday}` : dday;
 }
+
+const ISO_DATE_TIME = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/;
+
+/**
+ * 서버 일시("2026-12-09T21:30:05+09:00") → "2026.12.09 21:30". 서버가 준 서울 시각을 그대로 쓴다(브라우저 시간대로 바꾸지 않는다).
+ * 형식이 다르면 그대로.
+ */
+export function formatDotDateTime(value: string): string {
+  const match = ISO_DATE_TIME.exec(value);
+  return match ? `${formatDotDate(match[1] ?? '')} ${match[2] ?? ''}` : value;
+}
+
+/** 서버 일시의 날짜만 "2026.12.09" 로. 나머지는 {@link formatDotDateTime} 과 같다. */
+export function formatDotDateOf(value: string): string {
+  const match = ISO_DATE_TIME.exec(value);
+  return match ? formatDotDate(match[1] ?? '') : value;
+}
