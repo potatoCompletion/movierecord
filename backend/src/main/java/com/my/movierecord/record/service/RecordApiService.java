@@ -9,9 +9,8 @@ import com.my.movierecord.api.generated.model.RecordResponseContent;
 import com.my.movierecord.api.generated.model.RecordStory;
 import com.my.movierecord.api.generated.model.RecordSummary;
 import com.my.movierecord.api.generated.model.RecordTaste;
+import com.my.movierecord.auth.api.ActiveUsers;
 import com.my.movierecord.auth.domain.User;
-import com.my.movierecord.auth.enums.UserStatus;
-import com.my.movierecord.auth.repository.UserRepository;
 import com.my.movierecord.common.api.UnauthenticatedException;
 import com.my.movierecord.movie.domain.Content;
 import com.my.movierecord.movie.domain.ContentMediaTypes;
@@ -22,7 +21,6 @@ import com.my.movierecord.tmdb.image.PosterSize;
 import com.my.movierecord.tmdb.image.TmdbImagePath;
 import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
 import java.util.List;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Page;
@@ -35,7 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 감상 기록 API({@code /api/records})의 조회·저장. 요청한 사용자를 확정하고 기록을 응답 모델로 바꾼다. 저장과 권한 검사는
  * {@link WatchRecordService}가 한다.
  *
- * <p>사용자는 아이디로 DB 에서 다시 읽고, 없거나 활성 상태가 아니면 비로그인으로 본다({@code GET /api/me}와 같은 기준).
+ * <p>사용자는 {@link ActiveUsers}로 확정한다({@code GET /api/me}와 같은 기준).
  */
 @Service
 @RequiredArgsConstructor
@@ -43,58 +41,47 @@ import org.springframework.transaction.annotation.Transactional;
 public class RecordApiService {
 
     private final WatchRecordService watchRecordService;
-    private final UserRepository userRepository;
+    private final ActiveUsers activeUsers;
     private final TmdbImageUrlProvider images;
 
     public RecordPage list(int page, int size, SortOption sort, @Nullable String username) {
-        User viewer = findActiveUser(username).orElse(null);
+        User viewer = activeUsers.find(username).orElse(null);
         Pageable pageable = PageRequest.of(page, size, sort.getSort());
         return toPage(watchRecordService.list(pageable).getPage(), viewer);
     }
 
     /** @throws UnauthenticatedException 로그인하지 않았을 때 */
     public RecordPage listMine(int page, int size, SortOption sort, @Nullable String username) {
-        User viewer = requireActiveUser(username);
+        User viewer = activeUsers.require(username);
         Pageable pageable = PageRequest.of(page, size, sort.getSort());
         return toPage(watchRecordService.listByUser(viewer.getId(), pageable).getPage(), viewer);
     }
 
     public RecordResponse get(Long id, @Nullable String username) {
-        User viewer = findActiveUser(username).orElse(null);
+        User viewer = activeUsers.find(username).orElse(null);
         return toResponse(watchRecordService.get(id), viewer);
     }
 
     @Transactional
     public RecordResponse create(RecordForm form, @Nullable String username) {
-        User author = requireActiveUser(username);
+        User author = activeUsers.require(username);
         return toResponse(watchRecordService.create(form.toCommand(author.getId())), author);
     }
 
     @Transactional
     public RecordResponse update(Long id, RecordForm form, @Nullable String username) {
-        User requester = requireActiveUser(username);
+        User requester = activeUsers.require(username);
         return toResponse(watchRecordService.update(id, requester.getId(), form.toCommand(null)), requester);
     }
 
     @Transactional
     public void delete(Long id, @Nullable String username) {
-        watchRecordService.delete(id, requireActiveUser(username).getId());
+        watchRecordService.delete(id, activeUsers.require(username).getId());
     }
 
     /** 입력 오류를 알리기 전에 부른다. 기록이 없거나 수정할 수 없으면 {@link #update}와 같은 예외를 던진다. */
     public void checkEditable(Long id, @Nullable String username) {
-        watchRecordService.getForEdit(id, requireActiveUser(username).getId());
-    }
-
-    private Optional<User> findActiveUser(@Nullable String username) {
-        return username == null
-                ? Optional.empty()
-                : userRepository.findByUsername(username).filter(user -> user.getStatus() == UserStatus.ACTIVE);
-    }
-
-    private User requireActiveUser(@Nullable String username) {
-        return findActiveUser(username)
-                .orElseThrow(() -> new UnauthenticatedException("no active user for this request"));
+        watchRecordService.getForEdit(id, activeUsers.require(username).getId());
     }
 
     private RecordPage toPage(Page<WatchRecord> page, @Nullable User viewer) {

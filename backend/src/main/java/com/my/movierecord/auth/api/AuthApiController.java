@@ -5,14 +5,11 @@ import com.my.movierecord.api.generated.model.CurrentUser;
 import com.my.movierecord.api.generated.model.LoginRequest;
 import com.my.movierecord.api.generated.model.SignupRequest;
 import com.my.movierecord.api.generated.model.SignupResponse;
-import com.my.movierecord.auth.domain.User;
 import com.my.movierecord.auth.dto.SignupForm;
 import com.my.movierecord.auth.dto.TokenPair;
-import com.my.movierecord.auth.enums.UserStatus;
 import com.my.movierecord.auth.exception.ExpiredRefreshTokenException;
 import com.my.movierecord.auth.exception.InvalidRefreshTokenException;
 import com.my.movierecord.auth.oauth.CustomUserPrincipal;
-import com.my.movierecord.auth.repository.UserRepository;
 import com.my.movierecord.auth.security.CookieUtil;
 import com.my.movierecord.auth.service.AuthSessionService;
 import com.my.movierecord.auth.service.TokenService;
@@ -22,7 +19,6 @@ import com.my.movierecord.common.api.ApiErrorCode;
 import com.my.movierecord.common.api.ApiProblems;
 import com.my.movierecord.common.api.ApiProblems.FieldViolation;
 import com.my.movierecord.common.api.FieldValidationException;
-import com.my.movierecord.common.api.UnauthenticatedException;
 import jakarta.validation.Validator;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
@@ -38,7 +34,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 
@@ -57,7 +52,7 @@ public class AuthApiController implements AuthApi {
     private final AuthenticationManager apiAuthenticationManager;
     private final AuthSessionService authSessionService;
     private final UserService userService;
-    private final UserRepository userRepository;
+    private final ActiveUsers activeUsers;
     private final TokenService tokenService;
     private final CookieUtil cookieUtil;
     private final Validator validator;
@@ -73,15 +68,8 @@ public class AuthApiController implements AuthApi {
 
     @Override
     public ResponseEntity<CurrentUser> getCurrentUser() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !(authentication.getPrincipal() instanceof CustomUserPrincipal principal)) {
-            throw new UnauthenticatedException("no authenticated principal");
-        }
         // 닉네임 등은 액세스 토큰 클레임이 아니라 DB의 현재 값을 준다(닉네임 변경 직후에도 맞도록).
-        User user = userRepository.findByUsername(principal.getUsername())
-                .filter(found -> found.getStatus() == UserStatus.ACTIVE)
-                .orElseThrow(() -> new UnauthenticatedException("token user is missing or not active"));
-        return ResponseEntity.ok(CurrentUsers.from(user));
+        return ResponseEntity.ok(CurrentUsers.from(activeUsers.require(ActiveUsers.currentUsername())));
     }
 
     /**

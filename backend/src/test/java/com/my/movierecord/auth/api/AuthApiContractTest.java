@@ -76,7 +76,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 저장소를 세션 기반 테스트 저장소로 바꿔 두므로, 같은 클래스의 다른 테스트에서 {@code XSRF-TOKEN} 쿠키가 더 이상 발급되지 않는다.
  */
 @WebMvcTest(AuthApiController.class)
-@Import({SecurityConfig.class, SecurityTestConfig.class})
+@Import({SecurityConfig.class, SecurityTestConfig.class, ActiveUsers.class})
 @ActiveProfiles("test")
 // XSRF-TOKEN 쿠키 발급을 단언하므로, csrf() 후처리기가 저장소를 바꿔 둔 컨텍스트를 이어 받지 않게 새로 시작한다(docs/testing.md).
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)

@@ -6,6 +6,7 @@ import com.my.movierecord.api.generated.model.MyStats;
 import com.my.movierecord.api.generated.model.NicknameAvailability;
 import com.my.movierecord.api.generated.model.NicknameAvailability.ReasonEnum;
 import com.my.movierecord.api.generated.model.NicknameUpdateRequest;
+import com.my.movierecord.auth.api.ActiveUsers;
 import com.my.movierecord.auth.dto.NicknameUpdateForm;
 import com.my.movierecord.common.api.ApiController;
 import com.my.movierecord.common.api.ApiProblems;
@@ -18,9 +19,6 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 
@@ -38,7 +36,7 @@ public class MyPageApiController implements MyPageApi {
 
     @Override
     public ResponseEntity<MyStats> getMyStats() {
-        return ResponseEntity.ok(myPageApiService.stats(currentUsername()));
+        return ResponseEntity.ok(myPageApiService.stats(ActiveUsers.currentUsername()));
     }
 
     /** 액세스 토큰은 다시 발급하지 않는다. 현재 사용자 API 가 닉네임을 DB 에서 읽으므로 토큰의 옛 클레임은 쓰이지 않는다. */
@@ -49,7 +47,7 @@ public class MyPageApiController implements MyPageApi {
         if (!errors.isEmpty()) {
             throw new FieldValidationException(errors);
         }
-        return ResponseEntity.ok(myPageApiService.changeNickname(currentUsername(), nickname));
+        return ResponseEntity.ok(myPageApiService.changeNickname(ActiveUsers.currentUsername(), nickname));
     }
 
     @Override
@@ -58,7 +56,7 @@ public class MyPageApiController implements MyPageApi {
             return ResponseEntity.ok(
                     new NicknameAvailability(false, ReasonEnum.INVALID_FORMAT, "유효하지 않은 닉네임 형식입니다."));
         }
-        return ResponseEntity.ok(myPageApiService.isNicknameAvailable(currentUsername(), nickname)
+        return ResponseEntity.ok(myPageApiService.isNicknameAvailable(ActiveUsers.currentUsername(), nickname)
                 ? new NicknameAvailability(true, ReasonEnum.OK, "사용 가능한 닉네임입니다.")
                 : new NicknameAvailability(false, ReasonEnum.TAKEN, "이미 사용 중인 닉네임입니다."));
     }
@@ -82,13 +80,5 @@ public class MyPageApiController implements MyPageApi {
         NicknameUpdateForm form = new NicknameUpdateForm();
         form.setNickname(nickname);
         return ApiProblems.violationsOf(validator.validate(form));
-    }
-
-    /** 로그인한 사용자의 아이디. 비로그인이면 null. */
-    private static @Nullable String currentUsername() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        return authentication != null && authentication.getPrincipal() instanceof UserDetails principal
-                ? principal.getUsername()
-                : null;
     }
 }

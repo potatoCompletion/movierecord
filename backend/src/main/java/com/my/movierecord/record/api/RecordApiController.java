@@ -5,6 +5,7 @@ import com.my.movierecord.api.generated.model.RecordEmotion;
 import com.my.movierecord.api.generated.model.RecordPage;
 import com.my.movierecord.api.generated.model.RecordRequest;
 import com.my.movierecord.api.generated.model.RecordResponse;
+import com.my.movierecord.auth.api.ActiveUsers;
 import com.my.movierecord.common.api.ApiController;
 import com.my.movierecord.common.api.ApiProblems;
 import com.my.movierecord.common.api.ApiProblems.FieldViolation;
@@ -27,9 +28,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -59,7 +57,7 @@ public class RecordApiController implements RecordsApi {
     public void checkEditableBeforeReadingBody(HttpMethod method,
                                                @PathVariable(name = "recordId", required = false) @Min(1) Long recordId) {
         if (HttpMethod.PUT.equals(method)) {
-            recordApiService.checkEditable(recordId, currentUsername());
+            recordApiService.checkEditable(recordId, ActiveUsers.currentUsername());
         }
     }
 
@@ -67,7 +65,7 @@ public class RecordApiController implements RecordsApi {
     @Override
     public ResponseEntity<RecordPage> listRecords(Integer page, Integer size, String sort, String filter) {
         SortOption sortOption = SortOption.from(sort);
-        String username = currentUsername();
+        String username = ActiveUsers.currentUsername();
         return ResponseEntity.ok(FILTER_MINE.equals(filter)
                 ? recordApiService.listMine(page, size, sortOption, username)
                 : recordApiService.list(page, size, sortOption, username));
@@ -75,23 +73,23 @@ public class RecordApiController implements RecordsApi {
 
     @Override
     public ResponseEntity<RecordResponse> getRecord(Long recordId) {
-        return ResponseEntity.ok(recordApiService.get(recordId, currentUsername()));
+        return ResponseEntity.ok(recordApiService.get(recordId, ActiveUsers.currentUsername()));
     }
 
     @Override
     public ResponseEntity<RecordResponse> createRecord(RecordRequest recordRequest) {
-        RecordResponse created = recordApiService.create(validForm(recordRequest), currentUsername());
+        RecordResponse created = recordApiService.create(validForm(recordRequest), ActiveUsers.currentUsername());
         return ResponseEntity.created(URI.create(LOCATION_PREFIX + created.getId())).body(created);
     }
 
     @Override
     public ResponseEntity<RecordResponse> updateRecord(Long recordId, RecordRequest recordRequest) {
-        return ResponseEntity.ok(recordApiService.update(recordId, validForm(recordRequest), currentUsername()));
+        return ResponseEntity.ok(recordApiService.update(recordId, validForm(recordRequest), ActiveUsers.currentUsername()));
     }
 
     @Override
     public ResponseEntity<Void> deleteRecord(Long recordId) {
-        recordApiService.delete(recordId, currentUsername());
+        recordApiService.delete(recordId, ActiveUsers.currentUsername());
         return ResponseEntity.noContent().build();
     }
 
@@ -156,13 +154,5 @@ public class RecordApiController implements RecordsApi {
             result.add(emotion == null ? null : Emotion.valueOf(emotion.getValue()));
         }
         return result;
-    }
-
-    /** 로그인한 사용자의 아이디. 비로그인이면 null. */
-    private static @Nullable String currentUsername() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        return authentication != null && authentication.getPrincipal() instanceof UserDetails principal
-                ? principal.getUsername()
-                : null;
     }
 }
