@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { Rail } from './Rail';
+import railCss from './Rail.module.css?raw';
 
 /** jsdom 은 레이아웃이 없어 스크롤 크기를 직접 정한다. */
 function layout(track: HTMLElement, { scrollWidth, clientWidth, scrollLeft }: Record<string, number>) {
@@ -65,5 +66,12 @@ describe('Rail', () => {
     expect(next.getAttribute('aria-hidden')).toBe('true');
     // 목록의 링크는 그대로 Tab 으로 닿는다.
     expect(screen.getAllByRole('link')).toHaveLength(8);
+  });
+
+  // jsdom 은 레이아웃이 없어 CSS 를 읽어 확인한다. static 이면 링크 없는 항목의 숨김 글(visually-hidden, absolute)이 잘리지 않고 문서 폭을 넓힌다.
+  it('스크롤 컨테이너(.track)가 절대 배치 자손의 컨테이닝 블록이다', () => {
+    const track = /^ {2}\.track \{([^}]*)\}/m.exec(railCss)?.[1];
+    expect(track).toMatch(/overflow-x:\s*auto;/);
+    expect(track).toMatch(/position:\s*relative;/);
   });
 });

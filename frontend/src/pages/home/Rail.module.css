@@ -5,6 +5,8 @@
 
   /* 거터 밖까지 스크롤되게 하고(포스터가 화면 끝에서 잘려 나가며 넘길 수 있음을 알림), 첫 항목은 본문 열에 맞춘다. */
   .track {
+    /* 안쪽의 숨김 글(visually-hidden, absolute)도 여기서 잘리게 한다. static 이면 레일 밖으로 나가 문서 폭을 넓힌다. */
+    position: relative;
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: var(--rail-item-width, clamp(132px, 30vw, 176px));
