@@ -46,14 +46,32 @@
 
 ## CI
 
-master push, PR, 수동 실행 시 GitHub Actions([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))가 다음을 실행합니다. Gradle 단계는 `backend/`에서 돌고, Docker 빌드는 `backend/`를 빌드 컨텍스트로 씁니다.
+master push, PR, 수동 실행 시 GitHub Actions([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))가 아래 잡들을 서로 독립적으로 실행합니다.
+
+`build` 잡의 단계는 다음과 같습니다. Gradle 단계는 `backend/`에서 돌고, Docker 빌드는 `backend/`를 빌드 컨텍스트로 씁니다.
 
 1. temurin 21 + Gradle 캐시 준비
-2. `./gradlew test` — 실패해도 `backend/build/reports/tests`, `backend/build/test-results`를 아티팩트로 업로드
+2. `./gradlew test` — 실패해도 `backend/build/reports/tests/test`, `backend/build/test-results/test`를 아티팩트로 업로드
 3. `./gradlew bootJar`
 4. `backend/Dockerfile` 이미지 빌드(push 없음, `docker/build-push-action`, named context `api=api`) — 현재 소스와 OpenAPI 스펙으로 빌드되는지 확인. Dockerfile의 의존성 레이어는 GitHub Actions 캐시(`scope=ci-app`, master만 쓰기)에서 재사용합니다([deploy.md](deploy.md#ci와-docker-빌드의-역할-분담))
 5. 앱 이미지 스모크 테스트([`scripts/ci/app-smoke.sh`](../scripts/ci/app-smoke.sh)) — 운영 `docker-compose.yml`의 app·mysql·redis 정의로 띄워 app healthcheck가 `healthy`가 되는지, 앱 프로세스(PID 1)가 UID/GID 10001로 도는지, `/tmp/gc.log`를 쓰는지 확인. 시크릿은 실행마다 만든 임의 값이고 운영 `.env`는 쓰지 않습니다
 
-별도 `spec-lint` 잡은 고정 버전 Redocly CLI로 `api/openapi.yaml`을 린트합니다(설정은 루트 `redocly.yaml`, 텔레메트리 끔). `backend-js` 잡은 서버 렌더링 화면의 정적 JS 테스트(`node --test backend/src/test/js/*.test.mjs`)를 돌립니다.
+`frontend` 잡은 `frontend/`에서 다음을 실행합니다. Node 버전은 `frontend/.nvmrc`를 따릅니다.
 
-시크릿은 필요 없습니다. master는 브랜치 보호 규칙으로 직접 push가 막혀 있고 `build` job 통과가 머지 조건입니다. CD가 배포용 이미지를 빌드할 때는 테스트가 CI에서 끝났다는 전제로 `-x test`를 씁니다([deploy.md](deploy.md#cd-자동-배포)).
+1. `npm ci` 후 OpenAPI 스펙에서 API 클라이언트 생성(`npm run generate`)
+2. `npm run lint` → `npm run typecheck` → `npm test` → `npm run build`
+3. `frontend/Dockerfile` 웹 이미지 빌드(push 없음, named context `api=api`). 레이어 캐시는 `scope=ci-web`이고 앱 이미지처럼 master만 씁니다
+4. 웹 이미지 스모크 테스트([`scripts/ci/web-smoke.sh`](../scripts/ci/web-smoke.sh)) — 운영 nginx 설정으로 띄워 nginx가 UID/GID 10002로 도는지, 그 사용자로 `nginx -t`와 reload가 되는지, SPA 경로와 Spring 프록시 경로의 라우팅, 보안·캐시·전달 헤더, 80 → 443 리다이렉트, 인증 API 레이트리밋을 확인. Spring 자리에는 고정 응답 스텁을 둡니다
+
+나머지 잡은 다음과 같습니다.
+
+| 잡 | 확인하는 것 |
+|----|-------------|
+| `nginx-config` | `nginx/default.conf`와 `nginx/snippets/`를 `nginx:stable` 컨테이너에 마운트해 `nginx -t` 실행. 인증서는 일회용 자체 서명 |
+| `compose-config` | 빈 `.env`로 `docker compose config --quiet` 실행(`docker-compose.yml` 단독, 수동 빌드용 `docker-compose.build.yml`을 더한 조합). 이어서 compose의 nginx 마운트와 `scripts/deploy.sh` 배포 전 검증의 마운트 목록이 같은지 비교([`scripts/ci/check-nginx-mounts.sh`](../scripts/ci/check-nginx-mounts.sh)) |
+| `deploy-scripts` | `scripts/*.sh`, `scripts/ci/*.sh`에 `bash -n`과 `shellcheck` 실행. 이어서 CD의 이미지 빌드 대상 판단을 임시 git 저장소와 가짜 레지스트리로 테스트([`scripts/ci/plan-images.test.sh`](../scripts/ci/plan-images.test.sh)) |
+| `mysql-backup` | 일회용 `mysql:8.4` 컨테이너로 백업과 복구 리허설 스크립트 테스트([`scripts/ci/mysql-backup.test.sh`](../scripts/ci/mysql-backup.test.sh)): 덤프→복원 왕복, 파일 권한, 보관 개수 정리, S3 복사 호출(가짜 aws cli), 실패 경로. 백업 절차는 [backup.md](backup.md) |
+| `spec-lint` | 고정 버전 Redocly CLI로 `api/openapi.yaml` 린트(설정은 루트 `redocly.yaml`, 텔레메트리 끔) |
+| `backend-js` | 서버 렌더링 화면의 정적 JS 테스트(`node --test backend/src/test/js/*.test.mjs`) |
+
+시크릿은 필요 없습니다. master는 브랜치 보호 규칙으로 직접 push가 막혀 있고 `build`, `frontend`, `nginx-config`, `compose-config`, `deploy-scripts`, `spec-lint`, `backend-js` 잡 통과가 머지 조건입니다. `mysql-backup`은 머지 조건이 아니지만, CD는 CI 전체가 성공해야 배포하므로 실패하면 배포되지 않습니다. CD가 배포용 이미지를 빌드할 때는 테스트가 CI에서 끝났다는 전제로 `-x test`를 씁니다([deploy.md](deploy.md#cd-자동-배포)).

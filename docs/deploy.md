@@ -9,7 +9,7 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 ## CI와 Docker 빌드의 역할 분담
 
 - 테스트는 GitHub Actions([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))에서 실행합니다. master push, PR, 수동 실행 시 temurin 21에서 `backend/` 기준으로 `./gradlew test` → 테스트 리포트 업로드(실패 시에도) → `./gradlew bootJar` → `docker build`(push 없음) 순으로 돌며, 시크릿 없이 H2와 목만으로 완주합니다.
-- master는 브랜치 보호 규칙으로 직접 push가 막혀 있고, PR은 CI의 `build` job이 통과해야 머지할 수 있습니다.
+- master는 브랜치 보호 규칙으로 직접 push가 막혀 있고, PR은 CI의 필수 잡([testing.md](testing.md#ci))이 모두 통과해야 머지할 수 있습니다.
 - `backend/Dockerfile`은 `backend/`를 빌드 컨텍스트로 `./gradlew clean bootJar -x test`를 실행해 이미지를 만듭니다. 테스트는 CI에서 이미 끝났다는 전제이므로 CD가 이미지를 빌드할 때 반복하지 않습니다.
 - `backend/Dockerfile`은 소스를 복사하기 전에 빌드 스크립트·wrapper만으로 의존성 레이어를 만들고([이미지 빌드](#이미지-빌드)), CI·CD는 BuildKit 레이어 캐시를 GitHub Actions 캐시(`type=gha`)에 남깁니다. 빌드 스크립트(`build.gradle`, `settings.gradle`, `gradle.properties`, `gradle/`, `gradlew`)가 그대로면 Docker 빌드가 Maven Central에서 의존성을 다시 받지 않습니다. CI 캐시(`scope=ci-app`)는 setup-gradle 캐시처럼 master에서만 쓰고 PR은 읽기만 하며, CD 앱 이미지(기본 scope)·웹 이미지(`scope=web`) 캐시와 나눠 둡니다.
 - `build` 잡은 이어서 그 앱 이미지를 운영 `docker-compose.yml`의 app·mysql·redis 정의로 띄워, app의 [healthcheck](#컨테이너-시작-순서)가 healthy가 되는지, 앱 프로세스가 root가 아닌 UID/GID 10001로 돌고 `/tmp`에 GC 로그를 쓰는지 확인합니다([`scripts/ci/app-smoke.sh`](../scripts/ci/app-smoke.sh)). 시크릿은 실행마다 만든 임의 값이고, override로 awslogs 대신 json-file 로깅을 쓰며 호스트 포트는 열지 않습니다.
