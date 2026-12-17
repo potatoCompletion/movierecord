@@ -43,6 +43,7 @@ public class EmotionDistributionCalculator {
             }
 
             segments.add(new EmotionSegment(
+                    emotion,
                     emotion.getCode(),
                     emotion.getDisplayName(),
                     count,

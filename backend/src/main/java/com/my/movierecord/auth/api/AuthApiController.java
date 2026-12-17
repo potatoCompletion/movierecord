@@ -81,7 +81,7 @@ public class AuthApiController implements AuthApi {
         User user = userRepository.findByUsername(principal.getUsername())
                 .filter(found -> found.getStatus() == UserStatus.ACTIVE)
                 .orElseThrow(() -> new UnauthenticatedException("token user is missing or not active"));
-        return ResponseEntity.ok(toCurrentUser(user));
+        return ResponseEntity.ok(CurrentUsers.from(user));
     }
 
     /**
@@ -100,7 +100,7 @@ public class AuthApiController implements AuthApi {
         AuthSessionService.AuthSession session = authSessionService.establish(username, refreshToken);
         return ResponseEntity.ok()
                 .headers(setCookies(cookieUtil.tokenCookies(session.tokens())))
-                .body(toCurrentUser(session.user()));
+                .body(CurrentUsers.from(session.user()));
     }
 
     /**
@@ -211,13 +211,6 @@ public class AuthApiController implements AuthApi {
         form.setPassword(request.getPassword());
         form.setPasswordConfirm(request.getPasswordConfirm());
         return form;
-    }
-
-    private static CurrentUser toCurrentUser(User user) {
-        CurrentUser.RoleEnum role = "ROLE_ADMIN".equals(user.getRole())
-                ? CurrentUser.RoleEnum.ADMIN : CurrentUser.RoleEnum.USER;
-        return new CurrentUser(user.getId(), user.getUsername(), user.getDisplayNickname(), role)
-                .provider(user.getProvider());
     }
 
     private static HttpHeaders setCookies(List<ResponseCookie> cookies) {
