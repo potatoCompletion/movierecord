@@ -330,7 +330,7 @@ Hahmlet 를 고른 이유: 한글·라틴이 한 디자이너 손에서 짝지�
 | `HeaderSearch` (콤보박스) | 헤더 축약형 / 검색 페이지 전체폭 | H F · 입력 중 · L(결과 로딩) · E("검색 결과가 없어요") · Err | 전체, `/search` | `header-search.js`, `.header-search*`. 결과 행: 포스터·제목·연도·`MediaTypeBadge` |
 | `SideDrawer` | — | 열림/닫힘, 포커스 트랩 | 모바일·태블릿 | `.side-drawer`, `drawer.js` |
 | `MobileTabBar` | 4탭 + 중앙 "기록" | S(현재 탭) F A | 모바일 | `.tab-bar`. 현행 "홈"·"감상평" 동시 active 버그 해소 |
-| `SiteFooter` | — | — | 전체 | TMDB 고지 필수 유지(TMDB 이용 조건 **확인 필요**) |
+| `SiteFooter` | — | — | 전체 | `layout :: footer`. TMDB 로고와 국·영문 고지·저작권 표시를 서버 화면과 같게 유지한다(문구를 바꾸지 않는다). TMDB 이용 조건 **확인 필요** |
 | `PageHeader` | 제목만 / 제목+보조 문구 / 제목+툴바 | — | 목록, 마이페이지, 관리자 | `.toolbar`, `.section-heading`(eyebrow 제거) |
 | `Toast` | success / error / info | 등장·퇴장, 자동 닫힘 5초, hover 시 유지 | 저장·삭제·닉네임 변경 | `layout :: flash` 대체 |
 
