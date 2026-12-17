@@ -10,6 +10,7 @@ import type {
   HomeUpcomingMovie,
   InternalErrorResponse,
   MovieDetailResponse,
+  MyStats,
   NotFoundResponse,
   PersonDetail,
   RecordPage,
@@ -277,3 +278,32 @@ export const titleResultsFixture: TitleSearchItem[] = [
   { id: 9_300_001, mediaType: 'movie', title: '겨울의 영사기사', posterPath: '/fixture-movie.jpg', posterUrl: 'https://image.tmdb.org/t/p/w185/fixture-movie.jpg', releaseDate: '2025-11-20' },
   { id: 9_300_101, mediaType: 'tv', title: '등대지기들', posterPath: null, posterUrl: null, releaseDate: '2024-03-02' },
 ];
+
+// ── 마이페이지 통계(GET /api/me/stats). 해가 바뀌는 12개월이고 기록이 없는 달이 섞여 있다. ──────────
+export const myStatsFixture: MyStats = {
+  totalCount: 12,
+  yearlyCount: 8,
+  monthlyCount: 2,
+  averageRating: 4,
+  tasteMatchRate: 0.75,
+  monthlyCounts: [
+    { yearMonth: '2025-07', count: 1 },
+    { yearMonth: '2025-08', count: 0 },
+    { yearMonth: '2025-09', count: 0 },
+    { yearMonth: '2025-10', count: 2 },
+    { yearMonth: '2025-11', count: 1 },
+    { yearMonth: '2025-12', count: 0 },
+    { yearMonth: '2026-01', count: 4 },
+    { yearMonth: '2026-02', count: 0 },
+    { yearMonth: '2026-03', count: 1 },
+    { yearMonth: '2026-04', count: 0 },
+    { yearMonth: '2026-05', count: 1 },
+    { yearMonth: '2026-06', count: 2 },
+  ],
+  // percent 는 서버가 나머지를 마지막 항목에 몰아준 값이라 건수가 같아도 다르다.
+  emotionDistribution: [
+    { emotion: 'LINGERING', count: 5, percent: 33 },
+    { emotion: 'FUNNY', count: 5, percent: 33 },
+    { emotion: 'SAD', count: 5, percent: 34 },
+  ],
+};

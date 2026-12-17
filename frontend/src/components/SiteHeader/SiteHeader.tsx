@@ -7,22 +7,18 @@ import styles from './SiteHeader.module.css';
 /**
  * 서버 렌더링 화면 공통 헤더(backend 의 templates/fragments/layout.html `header`)와 같은 구성·문구를 둔다.
  * 로고, 검색, 메뉴 링크, 계정 영역(로그인 링크 또는 닉네임·마이페이지·관리자 페이지·로그아웃).
- * SPA 로 옮긴 화면(로고·홈·감상평)으로 가는 링크는 라우터 Link 라 페이지를 다시 받지 않는다. 아직 서버 렌더링인 화면(마이페이지)은
- * nginx 가 Spring 으로 보내므로 일반 <a>(전체 페이지 이동)로 둔다.
+ * 로고와 메뉴 링크는 모두 SPA 화면으로 가는 라우터 Link 라 페이지를 다시 받지 않는다.
  * 서버 헤더의 모바일 서랍 메뉴와 하단 탭 바는 옮기지 않았다. 메뉴 링크는 헤더 안에 그대로 둔다.
  */
 
 /** 서버 헤더와 같은 로고. Spring 정적 경로라 nginx 가 Spring 으로 넘겨 그대로 나온다(같은 출처라 CSP img-src 'self'). */
 export const BRAND_LOGO_SRC = '/images/murabel_logo.png';
 
-/**
- * 서버 헤더의 탭 바(모바일)와 같은 순서·문구. 서랍 메뉴의 링크도 이 셋이다.
- * spa: 대상이 SPA 라우트(router.tsx, nginx 가 index.html 을 주는 경로)면 true. 화면을 SPA 로 옮기면 함께 바꾼다.
- */
+/** 서버 헤더의 탭 바(모바일)와 같은 순서·문구. 서랍 메뉴의 링크도 이 셋이다. */
 export const SITE_NAV_LINKS = [
-  { href: '/', label: '홈', spa: true },
-  { href: '/records', label: '감상평', spa: true },
-  { href: '/my-page', label: '마이페이지', spa: false },
+  { href: '/', label: '홈' },
+  { href: '/records', label: '감상평' },
+  { href: '/my-page', label: '마이페이지' },
 ] as const;
 
 export function SiteHeader() {
@@ -36,15 +32,9 @@ export function SiteHeader() {
           <ul className={styles.navList}>
             {SITE_NAV_LINKS.map((link) => (
               <li key={link.href}>
-                {link.spa ? (
-                  <Link className={styles.navLink} to={link.href}>
-                    {link.label}
-                  </Link>
-                ) : (
-                  <a className={styles.navLink} href={link.href}>
-                    {link.label}
-                  </a>
-                )}
+                <Link className={styles.navLink} to={link.href}>
+                  {link.label}
+                </Link>
               </li>
             ))}
           </ul>

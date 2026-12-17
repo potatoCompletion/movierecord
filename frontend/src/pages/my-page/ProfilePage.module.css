@@ -1,0 +1,38 @@
+@layer components {
+  .profile {
+    max-width: 34rem;
+  }
+
+  .current {
+    margin-top: var(--space-6);
+  }
+
+  .current dt {
+    font-size: var(--text-caption);
+    font-weight: 600;
+    line-height: var(--leading-caption);
+    color: var(--color-text-secondary);
+  }
+
+  .current dd {
+    font-size: var(--text-h3);
+    font-weight: 600;
+    line-height: var(--leading-h3);
+  }
+
+  .form {
+    display: grid;
+    gap: var(--space-5);
+    margin-top: var(--space-8);
+  }
+
+  .form > * {
+    min-width: 0;
+  }
+
+  .failure {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-3);
+  }
+}

@@ -4,6 +4,10 @@ import { HomePage } from '../pages/home/HomePage';
 import { MoviePage } from '../pages/content/MoviePage';
 import { TvPage } from '../pages/content/TvPage';
 import { SignupPage } from '../pages/auth/SignupPage';
+import { MyPageLayout } from '../pages/my-page/MyPageLayout';
+import { MyRecordsPage } from '../pages/my-page/MyRecordsPage';
+import { ProfilePage } from '../pages/my-page/ProfilePage';
+import { StatsPage } from '../pages/my-page/StatsPage';
 import { NotFoundPage } from '../pages/not-found/NotFoundPage';
 import { PersonPage } from '../pages/person/PersonPage';
 import { EditRecordPage, NewRecordPage } from '../pages/records/RecordFormPage';
@@ -29,6 +33,16 @@ export const routes: RouteObject[] = [
       { path: 'records/new', element: <NewRecordPage /> },
       { path: 'records/:recordId', element: <RecordPage /> },
       { path: 'records/:recordId/edit', element: <EditRecordPage /> },
+      // nginx 는 정확히 이 세 경로의 GET 만 SPA 로 보낸다. POST /my-page/profile 과 그 밖의 하위 경로는 Spring 이다.
+      {
+        path: 'my-page',
+        element: <MyPageLayout />,
+        children: [
+          { index: true, element: <StatsPage /> },
+          { path: 'records', element: <MyRecordsPage /> },
+          { path: 'profile', element: <ProfilePage /> },
+        ],
+      },
       // nginx 는 이 두 경로만 정확히 SPA 로 보낸다(location = /auth/login 등). 그 밖의 /auth/* 는 Spring 이다.
       { path: 'auth/login', element: <LoginPage /> },
       { path: 'auth/signup', element: <SignupPage /> },
