@@ -30,6 +30,12 @@ public enum ApiErrorCode {
     /** 감상 기록의 작성자도 관리자도 아님. 403. */
     RECORD_FORBIDDEN,
     CSRF_INVALID,
+    /** 관리자가 처리하려는 회원이 없음. 404. */
+    USER_NOT_FOUND,
+    /** 회원의 지금 상태에서 할 수 없는 승인·탈퇴·복구. 409. */
+    INVALID_STATUS_TRANSITION,
+    /** 관리자가 본인 계정을 탈퇴시키려 함. 409. */
+    CANNOT_WITHDRAW_SELF,
     /** 요청의 {@code Accept}로 줄 수 있는 응답 형식이 없음. 406. */
     NOT_ACCEPTABLE,
     /** 요청 본문의 {@code Content-Type}을 받지 않음. 415. */

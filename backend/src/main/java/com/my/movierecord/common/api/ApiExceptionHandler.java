@@ -1,5 +1,8 @@
 package com.my.movierecord.common.api;
 
+import com.my.movierecord.admin.exception.InvalidStatusTransitionException;
+import com.my.movierecord.admin.exception.SelfWithdrawalException;
+import com.my.movierecord.admin.exception.UserNotFoundException;
 import com.my.movierecord.auth.exception.NicknameAlreadyExistsException;
 import com.my.movierecord.auth.exception.UserAlreadyExistsException;
 import com.my.movierecord.common.exception.ExternalApiClientException;
@@ -228,6 +231,26 @@ public class ApiExceptionHandler {
                                                              HttpServletRequest request) {
         log.warn("409 Conflict at {}: nickname taken", request.getRequestURI());
         return problem(HttpStatus.CONFLICT, ApiErrorCode.NICKNAME_TAKEN, "이미 사용 중인 닉네임입니다.", null);
+    }
+
+    @ExceptionHandler(UserNotFoundException.class)
+    public ResponseEntity<ProblemDetail> handleUserNotFound(UserNotFoundException ex, HttpServletRequest request) {
+        log.warn("404 Not Found at {}: {}", request.getRequestURI(), ex.getMessage());
+        return problem(HttpStatus.NOT_FOUND, ApiErrorCode.USER_NOT_FOUND, "회원을 찾을 수 없습니다.", null);
+    }
+
+    @ExceptionHandler(InvalidStatusTransitionException.class)
+    public ResponseEntity<ProblemDetail> handleInvalidStatusTransition(InvalidStatusTransitionException ex,
+                                                                        HttpServletRequest request) {
+        log.warn("409 Conflict at {}: {}", request.getRequestURI(), ex.getMessage());
+        return problem(HttpStatus.CONFLICT, ApiErrorCode.INVALID_STATUS_TRANSITION,
+                "회원의 상태가 바뀌어 처리할 수 없습니다. 목록을 새로 확인해주세요.", null);
+    }
+
+    @ExceptionHandler(SelfWithdrawalException.class)
+    public ResponseEntity<ProblemDetail> handleSelfWithdrawal(SelfWithdrawalException ex, HttpServletRequest request) {
+        log.warn("409 Conflict at {}: {}", request.getRequestURI(), ex.getMessage());
+        return problem(HttpStatus.CONFLICT, ApiErrorCode.CANNOT_WITHDRAW_SELF, "본인 계정은 탈퇴 처리할 수 없습니다.", null);
     }
 
     @ExceptionHandler(UnauthenticatedException.class)
