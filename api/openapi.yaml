@@ -34,6 +34,8 @@ tags:
     description: 홈 화면 섹션(스포트라이트, 박스오피스, 현재 상영작, 개봉 예정작, 이 주의 명화, 최근 감상평)
   - name: records
     description: 감상 기록 목록, 상세, 작성, 수정, 삭제
+  - name: my-page
+    description: 마이페이지(감상 통계, 닉네임 변경·확인). 대상은 항상 로그인한 사용자다
 paths:
   /auth/csrf:
     get:
@@ -224,6 +226,100 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CurrentUser'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /me/stats:
+    get:
+      tags: [my-page]
+      operationId: getMyStats
+      summary: 내 감상 통계
+      description: |
+        로그인한 사용자의 기록만 집계한다. 올해·이번 달과 최근 12개월은 감상일(`watchedDate`) 기준이고 오늘은 Asia/Seoul 날짜다.
+        막대 높이에 쓰는 최댓값, 도넛 조각의 시작 위치, 감정의 표시 이름과 색은 화면이 정한다.
+      security:
+        - accessTokenCookie: []
+      responses:
+        '200':
+          description: 감상 통계
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyStats'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /me/nickname:
+    patch:
+      tags: [my-page]
+      operationId: updateMyNickname
+      summary: 내 닉네임 변경
+      description: |
+        지금과 같은 닉네임으로 저장해도 200이다. 액세스 토큰은 다시 발급하지 않는다(`Set-Cookie`로 토큰을 주지 않는다).
+        바뀐 닉네임은 이 응답과 `GET /api/me`로 확인한다.
+      security:
+        - accessTokenCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NicknameUpdateRequest'
+      responses:
+        '200':
+          description: 닉네임을 바꾼 현재 사용자
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/CsrfInvalid'
+        '409':
+          description: |
+            다른 사용자가 쓰는 닉네임 (`code`=`NICKNAME_TAKEN`). 사용 가능 여부를 확인한 뒤 다른 사용자가 먼저 저장한 경우도 같다
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /me/nickname-availability:
+    get:
+      tags: [my-page]
+      operationId: checkMyNicknameAvailability
+      summary: 닉네임 사용 가능 여부
+      description: |
+        형식이 틀리거나 이미 쓰는 닉네임도 오류가 아니라 200과 `available`=false로 알린다. 지금 내 닉네임은 `OK`다.
+        확인한 뒤 다른 사용자가 먼저 저장할 수 있으므로 최종 판단은 `PATCH /api/me/nickname`의 응답이다.
+      security:
+        - accessTokenCookie: []
+      parameters:
+        - name: nickname
+          in: query
+          required: true
+          description: |
+            확인할 닉네임. 규칙은 `NicknameUpdateRequest`와 같다. 빈 값은 `INVALID_FORMAT`이고, 파라미터 자체가 없으면 400
+          allowEmptyValue: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 확인 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NicknameAvailability'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '500':
@@ -1780,6 +1876,100 @@ components:
           nullable: true
           description: 소셜 로그인 계정이면 `GOOGLE` 또는 `NAVER`, 아이디·비밀번호 계정이면 null
           example: GOOGLE
+    NicknameUpdateRequest:
+      type: object
+      description: |
+        검증 규칙과 문구는 서버의 `NicknameUpdateForm` 한곳에만 있다. 그래서 규칙은 스키마 제약이 아니라 설명으로만 적는다.
+        위반하면 400 `VALIDATION_FAILED`이고, `errors[].code`는 제약 이름(`NotBlank`, `Size`, `Pattern`)이다.
+      required: [nickname]
+      properties:
+        nickname:
+          type: string
+          description: 필수, 2~50자. 한글(완성형), 영문, 숫자, 밑줄(_)만 쓸 수 있다
+          example: 영화광_01
+    NicknameAvailability:
+      type: object
+      required: [available, reason, message]
+      properties:
+        available:
+          type: boolean
+          description: '`reason`이 `OK`일 때만 true'
+        reason:
+          type: string
+          enum: [OK, INVALID_FORMAT, TAKEN]
+          description: '`INVALID_FORMAT`은 빈 값을 포함한 형식 위반, `TAKEN`은 다른 사용자가 쓰는 닉네임'
+        message:
+          type: string
+          description: 사용자에게 보여줄 한국어 문구
+          example: 사용 가능한 닉네임입니다.
+    MyStats:
+      type: object
+      required: [totalCount, yearlyCount, monthlyCount, averageRating, tasteMatchRate, monthlyCounts, emotionDistribution]
+      properties:
+        totalCount:
+          type: integer
+          format: int64
+          description: 전체 기록 수
+        yearlyCount:
+          type: integer
+          format: int64
+          description: 올해 본 기록 수
+        monthlyCount:
+          type: integer
+          format: int64
+          description: 이번 달에 본 기록 수
+        averageRating:
+          type: number
+          format: double
+          nullable: true
+          description: 평균 별점. 소수 1자리로 반올림. 기록이 없으면 null
+          example: 4.3
+        tasteMatchRate:
+          type: number
+          format: double
+          nullable: true
+          minimum: 0
+          maximum: 1
+          description: 내 취향(`MATCH`)인 기록의 비율(0~1, 반올림하지 않음). 기록이 없으면 null
+          example: 0.6
+        monthlyCounts:
+          type: array
+          description: 이번 달까지 최근 12개월. 항상 12개이고 오래된 달부터. 기록이 없는 달은 `count`가 0
+          items:
+            $ref: '#/components/schemas/MonthlyRecordCount'
+        emotionDistribution:
+          type: array
+          description: |
+            감정별 기록 수. 많은 순이고 같으면 `emotion` 이름 순. 기록이 없는 감정은 싣지 않으며, 기록이 없으면 빈 목록.
+            한 기록에 감정이 여러 개면 감정마다 하나씩 센다
+          items:
+            $ref: '#/components/schemas/EmotionShare'
+    MonthlyRecordCount:
+      type: object
+      required: [yearMonth, count]
+      properties:
+        yearMonth:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: 연월(yyyy-MM)
+          example: '2026-12'
+        count:
+          type: integer
+          format: int64
+    EmotionShare:
+      type: object
+      required: [emotion, count, percent]
+      properties:
+        emotion:
+          $ref: '#/components/schemas/RecordEmotion'
+        count:
+          type: integer
+          format: int64
+        percent:
+          type: integer
+          format: int32
+          description: 비율(%). 소수점을 버리고 마지막 항목이 나머지를 가져가므로 합은 항상 100
+          example: 60
     Problem:
       type: object
       description: RFC 9457 Problem Details에 기계 판독용 `code`를 더한 오류 본문

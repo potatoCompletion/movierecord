@@ -367,19 +367,29 @@ RecordResponse:                # RecordDetail 확장 — 상세 화면 + 수정 
 
 ### 2.7 tag: my-page (3)
 
+API 는 구현했다(2026-12-17). 화면과 nginx 전환은 아직이라 `/my-page/**`는 서버 렌더링 그대로다.
+
 | # | 메서드 경로 | 요청 | 응답 | 상태 코드 |
 |---|---|---|---|---|
-| M1 | GET `/api/me/stats` | — | `MyPageStats` 재사용(아래 직렬화 조정) | 200; 401 |
-| M2 | PATCH `/api/me/nickname` (또는 PUT `/api/me/profile`) | `{nickname: string(2..50, pattern ^[가-힣a-zA-Z0-9_]+$)}` | `CurrentUser`(갱신값) + **새 ACCESS_TOKEN 쿠키 재발급 권장** | 200; 400 `VALIDATION_FAILED`; 401; 409 `NICKNAME_TAKEN`(사전 검사와 DataIntegrityViolation 둘 다) |
-| M3 | GET `/api/me/nickname-availability?nickname=` | `nickname` | `NicknameAvailability{available: boolean, reason: enum[OK, INVALID_FORMAT, TAKEN], message: string}` | 200(형식 오류도 200 + available=false, 현행 유지); 401 |
+| M1 | GET `/api/me/stats` | — | `MyStats` | 200; 401 |
+| M2 | PATCH `/api/me/nickname` | `{nickname: string}` | `CurrentUser`(바뀐 값). 액세스 토큰은 다시 발급하지 않는다(README 결정 표 Q4) | 200; 400 `VALIDATION_FAILED`; 401; 403 `CSRF_INVALID`; 409 `NICKNAME_TAKEN`(사전 검사와 저장할 때의 UNIQUE 제약 위반 둘 다) |
+| M3 | GET `/api/me/nickname-availability?nickname=` | `nickname`(빈 값 허용) | `NicknameAvailability{available: boolean, reason: enum[OK, INVALID_FORMAT, TAKEN], message: string}` | 200(형식 오류도 200 + available=false); 400 `INVALID_PARAMETER`(파라미터 자체가 없음); 401 |
 
+```yaml
+MyStats:                       # MyPageStatsService 의 집계를 옮긴 것
+  totalCount, yearlyCount, monthlyCount: int64
+  averageRating: number?       # 소수 1자리. 기록이 없으면 null(서버 렌더링 화면이 받는 값은 0)
+  tasteMatchRate: number?      # 0~1. 기록이 없으면 null
+  monthlyCounts: [{yearMonth: "yyyy-MM", count: int64}]   # 최근 12개월, 오래된 달부터, 0건인 달 포함
+  emotionDistribution: [{emotion: RecordEmotion, count: int64, percent: int32}]   # 많은 순, percent 합은 100
+```
+
+- 대상은 항상 인증 정보의 사용자이고 요청에서 사용자 id 를 받지 않는다. 토큰의 사용자가 없거나 `ACTIVE`가 아니면 401 이다(`GET /api/me`와 같은 기준). 다만 M2·M3 의 닉네임 형식 오류는 이 확인보다 먼저 알린다(기록 작성과 같은 순서).
+- 닉네임 규칙(2~50자, `^[가-힣a-zA-Z0-9_]+$`)과 400 의 문구는 `NicknameUpdateForm` 한곳에 있고 M2·M3 이 함께 쓴다. 지금 내 닉네임은 M2 에서 200, M3 에서 `OK`다.
+- M3 은 안내용이다. 확인한 뒤 다른 사용자가 먼저 저장할 수 있으므로 최종 판단은 M2 의 응답이다.
+- `maxMonthlyCount`, 도넛 조각의 `offset`, 감정의 표시 라벨과 CSS code 는 싣지 않는다. 화면이 계산하거나 상수로 갖는다.
 - "내 기록" 탭은 별도 엔드포인트를 두지 않고 `GET /api/records?filter=mine`(R1)을 재사용한다(현행 `/my-page/records`와 모델이 같음).
-- 프로필 탭의 `currentNickname`은 `GET /api/auth/me`의 nickname을 쓴다.
-- `MyPageStats` 직렬화 조정:
-  - `monthlyCounts[].yearMonth`: `YearMonth`를 `"2026-12"` 문자열로 보낸다. Jackson 3(tools.jackson)의 기본 직렬화 형태는 확인 필요이며, 명시 DTO로 고정할 것을 권장한다.
-  - `averageRating`은 number. `tasteMatchRate`는 0~1 number?(null이면 표시 안 함).
-  - `emotionSegments[]{code, label, count, percent, offset}`: percent와 offset은 SVG 도넛 전용 계산값이다. 그대로 둘지 프런트로 옮길지 결정해야 한다. `maxMonthlyCount`는 파생값이라 제거해도 된다.
-  - `code`는 Emotion.code(CSS 키, 예: `linger`)인데 다른 API는 enum name을 쓰므로 `emotion: enum` + `cssKey`로 맞출 것을 권장한다.
+- 프로필 탭의 `currentNickname`은 `GET /api/me`의 nickname을 쓴다.
 
 ### 2.8 tag: admin (4) — 전부 `ROLE_ADMIN`
 
@@ -471,7 +481,7 @@ AdminUser:                    # User 엔티티 노출 대체 — password, provi
 - **401과 refresh**: 액세스 토큰 TTL은 15분인데 현재 프런트는 refresh를 호출하지 않는다. SPA에는 다음이 필요하다.
   - fetch 래퍼가 401을 받으면 `POST refresh`를 한 번 호출한 뒤 원 요청을 재시도한다. refresh도 실패하면 로그인 화면으로 보낸다.
   - **refresh는 반드시 single-flight(동시 1회)여야 한다.** 리프레시 토큰은 일회용이고 재사용을 탐지하면 family 전체를 폐기한다. 병렬 요청 여러 개가 동시에 401을 받아 같은 refresh 쿠키로 갱신을 시도하면, 두 번째 요청이 "재사용"으로 판정되어 **사용자가 강제 로그아웃된다.** 여러 탭에서도 같은 일이 생길 수 있다. 이 경우 BroadcastChannel/Web Locks로 조율하거나, 서버에 짧은 유예(grace) 창을 두는 것을 검토한다(확인 필요).
-- **nickname 클레임 지연**: 닉네임을 바꿔도 JWT 클레임은 다음 재발급 때까지 옛 값이다. M2에서 액세스 토큰을 재발급하거나 `/api/auth/me`가 DB를 조회하도록 한다.
+- **nickname 클레임 지연**: 닉네임을 바꿔도 JWT 클레임은 다음 재발급 때까지 옛 값이다. 그래서 `GET /api/me`가 DB를 조회해 최신 값을 준다. M2 는 토큰을 다시 발급하지 않는다(README 결정 표 Q4).
 - **refresh 쿠키 Path**: 2.1에서 다룬 `/auth`와 `/api/auth` 결정 사항.
 
 ### 3.5 브라우저 리다이렉트로 남아야 하는 것
@@ -486,7 +496,7 @@ AdminUser:                    # User 엔티티 노출 대체 — password, provi
 - **엔티티 노출 3곳을 DTO로 바꿔야 한다.** `records: List<WatchRecord>`(content 상세) → `ContentRecordItem`. `users: List<User>`(admin, password 해시 포함) → `AdminUser`. `page: Page<WatchRecord>` → `PageResponse`.
 - **표현용 필드를 서버에서 빼야 한다.** `OmdbRating.cssClass`와 `emoji()`, `BookingLink.Kind.hint()`, `boxOfficeBaseDayText`, `UpcomingCard.releaseDateText`, TMDB 평점 count의 `"(1,234)"` 포맷. 원시값으로 보내고 프런트에서 포맷한다.
 - **Emotion 이중 코드**: enum name(`LINGERING`)과 CSS code(`linger`). API는 name으로 통일하고, CSS 키는 options의 `cssKey`로 준다.
-- **일시 타입**: `createdAt`, `lastLoginAt`은 `LocalDateTime`(오프셋 없음)이고 JVM 시간대에 의존한다. API에서는 `OffsetDateTime`(+09:00)으로 보내거나 "KST 로컬"이라고 명시해야 한다(결정 필요).
+- **일시 타입**: `createdAt`, `lastLoginAt`은 `LocalDateTime`(오프셋 없음)이다. 둘 다 서비스 `Clock`(Asia/Seoul)으로 만든 서울 시각이고 JVM 시간대에 의존하지 않는다(`JpaAuditingConfig`, `UserService.recordLogin`). API 는 일시를 오프셋을 포함한 ISO 8601(예 `2026-12-09T21:30:00+09:00`)로 보낸다(2026-12-09 결정). 아직 일시를 싣는 API 는 없다(홈의 최근 감상평은 날짜만 준다).
 - **XSS**: 현행 템플릿은 `th:text`로 이스케이프한다. React도 기본적으로 이스케이프한다. 다만 `oneLiner`, `goodPoints`, `badPoints`, `biography`, `overview`를 `dangerouslySetInnerHTML`로 넣지 않는다. 외부 예매 URL(C3)은 서버가 만든 고정 호스트이므로 `href`에 그대로 써도 되지만, 프런트에서 `https:` 스킴 검사를 한 번 더 하기를 권장한다.
 
 ---
@@ -501,7 +511,7 @@ AdminUser:                    # User 엔티티 노출 대체 — password, provi
 | 1. 읽기 전용 공개 화면 | search(S1, S2), person(P1), content(C1, C2, C3 booking-links) | 부작용이 없고 인증 분기도 거의 없다. 외부 API 장애 계약(404/503/degrade)을 가장 먼저 검증할 수 있다. 응답 모델이 기존 DTO 재사용 위주라 작업량이 적다. C3 분리로 상세 페이지 지연(최대 약 6초)을 바로 개선할 수 있다 |
 | 2. home | H1~H6 | 공개 화면이고 읽기 전용이다. 섹션 분리와 degrade 패턴이 1단계에서 검증된 상태다. 첫 화면이라 체감 효과가 크다. Swiper 등 UI 이식 비용이 있으므로 1단계 다음에 둔다 |
 | 3. records | R1~R6 | 핵심 CRUD다. 검증 오류(errors[]), 소유권 403, CSRF 상태 변경을 처음으로 실제로 쓰는 곳이다. 0단계 기반이 안정된 뒤에 한다. 목록 모달과 수정 폼 prefill을 정리하는 것도 이 단계다 |
-| 4. my-page | M1~M3 (+R1 `filter=mine` 재사용) | records 컴포넌트를 재사용한다. 닉네임 변경과 JWT 재발급 이슈를 처리한다 |
+| 4. my-page | M1~M3 (+R1 `filter=mine` 재사용) | records 컴포넌트를 재사용한다. M1~M3 API 는 구현했고 화면은 아직이다 |
 | 5. auth 화면 | A3 login, A4 signup, A5/A6, OAuth2 리다이렉트 경로 정리 | 로그인 화면은 마지막까지 SSR로 두어도 쿠키 기반이라 SPA 화면과 공존할 수 있다. refresh 쿠키 Path 변경처럼 전 사용자에게 영향을 주는 결정은 나머지 화면이 안정된 뒤 한 번에 처리하는 편이 안전하다 |
 | 6. admin | D1~D4 | 사용자 수가 적고 영향 범위가 작다. User 엔티티 노출 제거가 필수다. 어느 단계에서든 할 수 있지만 우선순위는 낮다 |
 | 7. 정리 | Thymeleaf, thymeleaf-extras-springsecurity, `CookieFlashMapManager`, `ApiErrorResponse`, `isRestRequest` 분기, `/api/tmdb/*` alias, error 템플릿, static/js 제거. `RestAuthenticationEntryPoint`를 단순화 | 공존 기간의 이중 경로를 제거한다 |
