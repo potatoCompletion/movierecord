@@ -69,7 +69,7 @@ src/
 - 확인 창은 `ConfirmDialog`(포커스, Esc, 요청 중 닫기 방지), 탭 모양 링크는 `TabLinks`, 펼침 메뉴는 `lib/useDisclosure.ts`를 함께 씁니다.
 - 소셜 회원의 `username`에는 소셜 계정 번호가 들어 있어 관리자 화면에 보이지 않습니다. 회원의 아이디와 닉네임은 `pages/admin/memberModel.ts`의 함수로만 꺼냅니다.
 - 감상평 임시 저장은 `src/lib/draftStorage.ts`가 맡습니다. 값의 모양(`RecordFormValues`)을 바꾸면 `DRAFT_VERSION`을 올리고, 키 이름(`DRAFT_KEY_PREFIX`, `DRAFTS_CLEARED_AT_KEY`)은 이미 배포된 브라우저에 남아 있으므로 바꾸지 않습니다(바꾸면 예전 임시 저장을 읽지도 지우지도 못합니다. `draftStorage.test.ts`가 이름을 고정합니다).
-- 홈의 가로 레일은 라이브러리 없이 CSS scroll-snap 으로 만들었습니다(`src/pages/home/Rail.tsx`). 스포트라이트는 8초마다 넘기고 정지 버튼이 있으며, 움직임 줄이기를 켜면 자동으로 넘기지 않습니다.
+- 홈의 가로 레일은 라이브러리 없이 CSS scroll-snap 으로 만들었습니다(`src/pages/home/Rail.tsx`). 마우스를 쓰는 넓은 화면에서는 좌우 버튼이 늘 흐리게 보이고, 레일이 처음 화면에 들어올 때 한 번 포스터가 차례로 등장합니다(`useRailEntrance.ts`, 움직임 줄이기를 켜면 등장하지 않음). 스포트라이트는 8초마다 넘기고 정지 버튼이 있으며, 움직임 줄이기를 켜면 자동으로 넘기지 않습니다.
 
 ## Docker (웹 이미지)
 

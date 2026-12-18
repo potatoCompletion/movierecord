@@ -300,7 +300,9 @@ Hahmlet 를 고른 이유: 한글·라틴이 한 디자이너 손에서 짝지�
 - 구현: React Router 의 `viewTransition` prop 또는 React `<ViewTransition>` 컴포넌트. Context7 로 조회한 최신 React Router 문서는 `useViewTransitionState` 를 deprecated 로 표시하고 React `<ViewTransition>` 사용을 권한다. 채택할 React/React Router 버전에서의 안정성 **확인 필요**. View Transitions 미지원 브라우저는 애니메이션 없이 즉시 전환(점진적 향상).
 
 **캐러셀**
-- Swiper 대신 네이티브 `scroll-snap-type: x mandatory` + 작은 훅. 터치는 네이티브 관성, 데스크톱(pointer: fine)은 hover 시 좌우 버튼 노출, 키보드는 각 포스터 링크에 Tab.
+- Swiper 대신 네이티브 `scroll-snap-type: x mandatory` + 작은 훅. 터치는 네이티브 관성, 키보드는 각 포스터 링크에 Tab.
+- 좌우 버튼: 마우스를 쓰는 넓은 화면(`(hover: hover) and (pointer: fine) and (min-width: 600px)`)에서 늘 흐리게(opacity .7) 보이고, 레일이나 버튼에 마우스를 올리면 또렷해진다. 더 넘길 수 없는 쪽 버튼은 숨긴다. 터치·좁은 화면에서는 그리지 않는다. 한 번에 보이는 폭의 85% 를 넘기고, 키보드·스크린리더에는 숨긴다(`tabIndex=-1`, `aria-hidden`).
+- 등장: 레일이 처음 화면에 들어올 때(IntersectionObserver) 그때 보이는 포스터만 왼쪽부터 60ms 간격으로 24px 옆에서 밀려 들어온다(`--dur-slow`, `--ease-out`, 9번째부터는 같은 때 시작). 레일마다 한 번만, SPA 안에서 홈으로 돌아와도 반복하지 않는다. `transform`·`opacity` 만 쓰고, scroll-snap 기준인 `<li>` 가 아니라 그 안을 움직여 목록 스크롤 위치가 바뀌지 않게 한다. IntersectionObserver·Web Animations 가 없거나 reduced-motion 이면 처음부터 그대로 보이고, 기다리는 동안 키보드로 들어와도 바로 보인다.
 - 좌우 엣지 페이드(`mask-image`)는 그 방향으로 더 스크롤할 수 있을 때만 켠다. 현행처럼 항상 잘린 반투명 포스터를 두지 않는다.
 - 홈 히어로: 8초 자동 전환, crossfade 640ms + ambient 색 전환. hover·포커스·탭 비활성 시 정지, **정지 버튼 제공**(WCAG 2.2.2: 5초 넘게 자동으로 움직이는 콘텐츠). reduced-motion 이면 자동 전환 끔.
 
