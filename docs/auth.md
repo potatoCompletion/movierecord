@@ -10,17 +10,23 @@
 
 **설계 목표**
 
-폼 로그인 전용 계정과 소셜 로그인 전용 계정을 하나의 `users` 테이블에서 관리하면서, 계정 상태(PENDING / ACTIVE / WITHDRAWN)에 따른 접근 제어를 두 인증 경로 모두에 일관되게 적용합니다.
+폼 로그인 전용 계정과 소셜 로그인 전용 계정을 하나의 `users` 테이블에서 관리하면서, 계정 상태(PENDING / ACTIVE / SUSPENDED)에 따른 접근 제어를 두 인증 경로 모두에 일관되게 적용합니다.
 
 **상태 흐름**
 
 ```
-회원가입 → PENDING
-              ↓ 관리자 승인
-           ACTIVE ←── 복구
-              ↓ 탈퇴
-          WITHDRAWN
+회원가입 → PENDING ──┐
+              ↓ 관리자 승인 │ 관리자 이용 정지
+           ACTIVE ←── 복구 ─┤
+              ↓ 관리자 이용 정지
+          SUSPENDED
+
+ACTIVE ── 본인 탈퇴(POST /api/me/withdrawal) ──→ 계정·기록·토큰 즉시 파기(상태가 아니라 행 삭제)
 ```
+
+관리자의 이용 정지(`SUSPENDED`)는 데이터를 지우지 않고 복구할 수 있습니다. 회원이 스스로 하는 탈퇴는 상태를 바꾸지 않고 계정 행과 그 회원의 데이터를 바로 지웁니다(아래 "회원 탈퇴"). 예전에는 관리자 처리를 `WITHDRAWN`(탈퇴)이라 불렀고, `V4` 마이그레이션이 그 값을 모두 `SUSPENDED`로 바꿨습니다.
+
+실명은 받지 않습니다. 가입 폼에는 이름 입력이 없고 소셜 가입도 이름·이메일을 읽거나 저장하지 않습니다. `users.full_name`은 `V4`가 비우고 NULL 을 허용했으며 엔티티에 매핑하지 않습니다(컬럼 삭제는 후속 마이그레이션).
 
 **아이디·비밀번호 로그인 경로**
 
@@ -31,7 +37,7 @@ JSON 로그인(`POST /api/auth/login`)이 이 provider 를 씁니다. `FormLogin
 | 경우 | 응답 |
 |------|------|
 | 비밀번호가 맞은 `PENDING` (`DisabledException`) | 403 `ACCOUNT_PENDING` |
-| 비밀번호가 맞은 `WITHDRAWN` (`LockedException`) | 403 `ACCOUNT_WITHDRAWN` |
+| 비밀번호가 맞은 `SUSPENDED` (`LockedException`) | 403 `ACCOUNT_SUSPENDED` |
 | 그 밖의 실패(없는 아이디, 틀린 비밀번호, OAuth2 전용 계정) | 401 `INVALID_CREDENTIALS` |
 
 - 계정 상태는 비밀번호가 맞을 때만 드러납니다. 모든 실패 경로가 비밀번호 비교를 정확히 한 번 거쳐 응답 시간으로도 구분되지 않습니다(`PasswordLoginFailureTest`).
@@ -40,10 +46,20 @@ JSON 로그인(`POST /api/auth/login`)이 이 provider 를 씁니다. `FormLogin
 
 **OAuth2 경로**
 
-`CustomOAuth2UserService`가 `OAuth2UserService`를 구현합니다. `loadUser()`에서 소셜 사용자를 DB에 등록하거나 조회한 뒤, 상태가 PENDING·WITHDRAWN이면 커스텀 `errorCode`를 담은 `OAuth2AuthenticationException`을 던집니다.
+요청하는 범위와 읽는 값은 회원 식별자뿐입니다.
+
+| 제공자 | 경로 | 요청 범위 | 읽는 값 |
+|--------|------|-----------|---------|
+| Google | OIDC(`CustomOidcUserService`) | `GOOGLE_OAUTH_SCOPE`, 기본 `openid` | ID 토큰의 `sub`. userinfo 엔드포인트는 범위와 관계없이 부르지 않습니다(`OidcUserService.setRetrieveUserInfo(false)`) |
+| Naver | OAuth2(`CustomOAuth2UserService`) | 없음(Naver 는 인증 요청에 scope 를 받지 않고 개발자센터의 "제공 정보" 설정을 따릅니다) | 프로필 응답의 `response.id`(이용자 식별자, 설정과 관계없이 항상 옵니다) |
+
+- Google 공식 문서는 `sub`를 사용자 식별자로 쓰라고 합니다. 예전 userinfo 경로가 저장한 `provider_id`도 같은 `sub`라 기존 회원이 그대로 이어집니다(확인 필요: 운영 반영 전 실제 로그인으로 확인). 같은 문서가 scope 에 `openid`와 함께 `profile`·`email` 중 하나를 넣으라고 적고 있어, `openid`만으로 로그인이 안 되면 코드 수정 없이 `GOOGLE_OAUTH_SCOPE=openid,email`로 바꿉니다. 그때도 이메일은 읽거나 저장하지 않습니다(`CustomOidcUserServiceTest`가 `openid`, `openid,email`, `openid,profile,email`에서 userinfo 를 부르지 않고 `sub`만 쓰는지 봅니다).
+- Naver 개발자센터의 제공 정보(회원이름, 연락처 이메일 등)를 해제하면 동의 화면에도 나오지 않습니다. 해제하지 않아도 서버는 `id` 말고는 읽지 않습니다(`OAuthAttributes`는 식별자만 남기고, 인증 주체의 속성도 식별자 하나뿐입니다).
+
+판정은 `SocialLoginResolver` 한곳에 있고 두 경로가 함께 씁니다. 처음 로그인한 사용자는 계정을 만들지 않고 `SocialSignupRequiredException`(`signup_required`)으로 돌려보내며(아래 "소셜 첫 가입"), 상태가 PENDING·SUSPENDED 이면 커스텀 `errorCode`를 담은 `OAuth2AuthenticationException`을 던집니다.
 
 ```java
-// CustomOAuth2UserService.loadUser()
+// SocialLoginResolver.resolve()
 if (user.getStatus() == UserStatus.PENDING) {
     throw new OAuth2AuthenticationException(
         new OAuth2Error("account_pending", "Account is awaiting admin approval", null));
@@ -55,13 +71,38 @@ if (user.getStatus() == UserStatus.PENDING) {
 ```java
 url = switch (oae.getError().getErrorCode()) {
     case "account_pending"   -> redirects.pending();    // 기본값 /auth/login?disabled
-    case "account_withdrawn" -> redirects.withdrawn();  // 기본값 /auth/login?withdrawn
+    case "account_suspended" -> redirects.suspended();  // 기본값 /auth/login?suspended
     case "access_denied"     -> redirects.cancelled();  // IdP 동의 화면에서 취소. 기본값 /auth/login?oauthError
     default                  -> redirects.failed();     // 기본값 /auth/login?oauthError
 };
 ```
 
+`SocialSignupRequiredException`은 이 분기 앞에서 따로 처리합니다(서명 쿠키 설정 후 `app.auth.oauth2-redirect.social-signup`, 기본값 `/auth/signup?social`).
+
 성공 후 리다이렉트(`app.auth.oauth2-redirect.success`, 기본값 `/records`)도 같은 설정에 있습니다. 토큰 쿠키가 이 리다이렉트 응답에 이미 실리므로 감상평 목록(SPA)으로 바로 보내고, 별도 콜백 화면(`/auth/callback`)은 두지 않았습니다. 대상은 설정에서만 오고 요청(쿼리·헤더·Referer)에서 받지 않으며, IdP 가 준 오류 설명은 URL에 넣지 않습니다. 설정 값은 같은 오리진의 경로(`SameOriginPaths`: `/`로 시작, `//`·`/\`로 시작하지 않음, 공백·제어 문자·백슬래시 없음)만 받고, 어기면 기동이 실패합니다.
+
+**소셜 첫 가입(만 14세 확인)**
+
+소셜 로그인만으로는 계정이 생기지 않습니다. 만 14세 이상 확인을 받은 뒤에 만듭니다.
+
+1. 콜백에서 처음 온 사용자를 만나면 실패 핸들러가 서명 쿠키 `SOCIAL_SIGNUP`을 설정하고 `/auth/signup?social`(SPA 회원가입 화면의 소셜 모드)로 보냅니다. 쿠키에는 제공자 이름, 제공자 식별자, 만료 시각(10분)만 들어 있습니다(`SocialSignupCookie`). HttpOnly, Secure(운영), SameSite=Lax, `Path=/api/auth/social-signup`이고, 서명 키는 JWT 시크릿에서 용도 문자열로 따로 만들어 다른 서명 쿠키의 값이 통하지 않습니다. 만료는 값 안의 시각으로 다시 봅니다.
+2. 화면이 "만 14세 이상입니다" 체크를 받아 `POST /api/auth/social-signup {ageConfirmed: true}`(CSRF 필요)를 보냅니다.
+3. 서버는 쿠키를 검증하고(없거나 만료·위조면 400 `SOCIAL_SIGNUP_EXPIRED`, 쿠키 삭제), `ageConfirmed`가 `true`인지 보고(아니면 400 `VALIDATION_FAILED`, 쿠키 유지), 승인 대기(`PENDING`) 계정을 만든 뒤 쿠키를 지웁니다(201). 이미 있는 계정이면 409 `SOCIAL_ACCOUNT_EXISTS`입니다. 일반 가입처럼 관리자 승인 뒤 소셜 로그인할 수 있습니다.
+
+서버는 기다리는 가입을 저장하지 않습니다(DB·세션 없음). 확인 여부도 검증만 하고 저장하지 않습니다.
+
+**회원 탈퇴(즉시 파기)**
+
+`POST /api/me/withdrawal`(로그인 + CSRF)은 액세스 토큰의 본인 계정만 지웁니다. 회원 id 를 받지 않습니다.
+
+- 본인 확인: 아이디·비밀번호 회원은 지금 비밀번호(`password`), 소셜 회원은 확인 문구 `회원 탈퇴`(`confirmation`)입니다. 실패하면 400 이고 아무것도 지우지 않습니다. 소셜 회원의 확인 문구는 실수로 누르는 것을 막을 뿐 탈취된 로그인까지 막지는 못합니다(IdP 재인증은 후속 과제).
+- 관리자 계정은 스스로 탈퇴할 수 없습니다(409 `CANNOT_WITHDRAW_ADMIN`). 관리자가 사라지는 사고를 막기 위해서입니다.
+- 승인 대기·이용 정지 회원은 로그인할 수 없어 이 API 를 부를 수 없습니다. 이런 회원의 삭제 요청은 문의 메일로 받아 운영자가 처리합니다.
+- 파기는 한 트랜잭션입니다(`AccountWithdrawalService`). 계정 행을 쓰기 잠금으로 읽고(`SELECT ... FOR UPDATE`, 그사이 같은 회원의 기록 저장·관리자 상태 변경이 기다립니다), 본인 확인 뒤 감정 태그 → 감상 기록 → 리프레시 토큰(접속 IP·User-Agent 포함) → 계정 순으로 지웁니다. 중간에 실패하면 모두 되돌리고 500 입니다(`AccountWithdrawalApiTest`). 감상 기록은 익명으로 남기지 않습니다. 작품(`content`)은 개인정보가 아니고 다른 회원과 함께 쓰므로 남깁니다.
+- 집계: 무라벨 평점과 TOP 평점은 캐시 없이 요청마다 기록에서 계산하므로 바로 빠집니다. 서버 캐시(`CacheConfig`)에는 기록에서 만든 값이 없어 비울 것이 없습니다.
+- 성공하면 204 와 함께 인증 쿠키를 모두 지웁니다(로그아웃). 로그에는 내부 id 와 지운 건수만 남깁니다.
+- 같은 아이디로 다시 가입할 수 있습니다(탈퇴 회원 정보를 남겨 막지 않습니다). 탈퇴한 회원의 남은 액세스 토큰은 같은 아이디로 새로 가입한 계정에 통하지 않습니다. `ActiveUsers`가 토큰의 회원 id 와 DB 의 id 를 함께 봅니다.
+- 비밀번호 확인이 로그인 API 밖에 하나 더 생겼습니다. 로그인된 세션만 부를 수 있지만, 이 경로를 nginx 의 자격 증명 레이트리밋 존에 넣는 일은 프런트 작업(nginx)에서 합니다.
 
 **핸들러 분리**
 
@@ -69,7 +110,7 @@ OAuth2 성공·실패 후처리는 `OAuth2LoginSuccessHandler`, `OAuth2LoginFail
 
 **결과**
 
-아이디·비밀번호·소셜 로그인 어느 경로로 시도해도 PENDING·WITHDRAWN 계정은 로그인 화면에서 같은 안내 문구를 봅니다. 아이디·비밀번호 로그인에서는 비밀번호가 맞은 경우에만 이 안내가 나오고, 그 밖의 실패는 모두 같은 응답입니다.
+아이디·비밀번호·소셜 로그인 어느 경로로 시도해도 PENDING·SUSPENDED 계정은 로그인 화면에서 같은 안내 문구를 봅니다. 아이디·비밀번호 로그인에서는 비밀번호가 맞은 경우에만 이 안내가 나오고, 그 밖의 실패는 모두 같은 응답입니다.
 
 **데모 계정**
 
@@ -100,7 +141,7 @@ HTTP 세션 없이 인증 상태를 유지합니다. 서버가 세션을 들고 
 
 **리프레시 토큰 재발급(Refresh Token Rotation)과 재사용 탐지**
 
-`POST /api/auth/refresh`는 리프레시 토큰을 일회용으로 소비하고 새 액세스·리프레시 쌍을 발급합니다. 재발급 체인은 `familyId`로 묶이며, 이미 폐기된 토큰이 다시 제출되면 탈취로 간주해 같은 family 전체를 폐기합니다. 재발급할 때마다 사용자 상태를 DB에서 재확인하므로 탈퇴 처리가 다음 재발급 시점에 반영됩니다.
+`POST /api/auth/refresh`는 리프레시 토큰을 일회용으로 소비하고 새 액세스·리프레시 쌍을 발급합니다. 재발급 체인은 `familyId`로 묶이며, 이미 폐기된 토큰이 다시 제출되면 탈취로 간주해 같은 family 전체를 폐기합니다. 재발급할 때마다 사용자 상태를 DB에서 재확인하므로 이용 정지가 다음 재발급 시점에 반영됩니다(스스로 탈퇴하면 토큰 행 자체가 지워집니다).
 
 같은 리프레시 토큰으로 두 요청이 동시에 들어오면 "조회 후 폐기" 방식은 둘 다 통과시킵니다(TOCTOU). `WHERE revoked_at IS NULL` 조건부 UPDATE 하나로 소비를 원자화해, 정확히 한 요청만 1행을 갱신하고 나머지는 0행을 받아 재사용 탐지로 흘러갑니다. 이 동작은 `TokenServiceConcurrencyTest`로 검증합니다.
 
@@ -131,9 +172,9 @@ int revokeIfActive(@Param("hash") String hash, @Param("now") LocalDateTime now);
 
 로그아웃도 그 로그인(family)을 끝냅니다. 제출된 리프레시 토큰과 같은 family 의 남은 토큰을 모두 폐기합니다. 액세스 토큰에는 그 로그인의 id(`sid` 클레임 = family id)가 들어 있어, 리프레시 쿠키가 실리지 않는 로그아웃 대체 경로(`POST /auth/logout`)도 같은 family 를 폐기할 수 있습니다(3장).
 
-관리자가 회원을 강제 탈퇴시키면 `TokenService.revokeAllForUser()`로 해당 사용자의 리프레시 토큰을 모두 폐기해 재발급을 차단합니다. 이미 발급된 액세스 토큰은 서버가 회수할 수 없으므로 최대 15분간 유효합니다. 액세스 토큰 TTL을 짧게 잡은 이유이며, 즉시 차단이 필요해지면 블랙리스트를 추가하는 선택지를 남겨 두었습니다. 다만 현재 사용자, 기록 작성·수정·삭제, 마이페이지, 관리자 API 는 요청마다 DB 의 상태를 확인하므로(`ActiveUsers`) 남은 액세스 토큰으로도 401 입니다.
+관리자가 회원을 이용 정지하면 `TokenService.revokeAllForUser()`로 해당 사용자의 리프레시 토큰을 모두 폐기해 재발급을 차단합니다. 이미 발급된 액세스 토큰은 서버가 회수할 수 없으므로 최대 15분간 유효합니다. 액세스 토큰 TTL을 짧게 잡은 이유이며, 즉시 차단이 필요해지면 블랙리스트를 추가하는 선택지를 남겨 두었습니다. 다만 현재 사용자, 기록 작성·수정·삭제, 마이페이지, 관리자 API 는 요청마다 DB 의 상태를 확인하므로(`ActiveUsers`) 남은 액세스 토큰으로도 401 입니다.
 
-관리자 API(`POST /api/admin/users/{id}/withdraw`)는 상태 변경과 토큰 폐기를 한 트랜잭션으로 묶습니다. 상태 변경은 지금 상태를 조건에 넣은 UPDATE 한 번이라(`UserRepository.changeStatusIfIn`), 동시에 온 다른 처리가 이미 바꾼 상태를 덮어쓰지 않습니다. `User`는 바뀐 컬럼만 저장합니다(`@DynamicUpdate`). 그러지 않으면 로그인 시각이나 닉네임을 저장하는 요청이 읽어 둔 `status`까지 다시 써서, 그사이 커밋된 탈퇴를 되돌립니다(`AdminUserStatusRaceTest`).
+관리자 API(`POST /api/admin/users/{id}/suspend`)는 상태 변경과 토큰 폐기를 한 트랜잭션으로 묶습니다. 상태 변경은 지금 상태를 조건에 넣은 UPDATE 한 번이라(`UserRepository.changeStatusIfIn`), 동시에 온 다른 처리가 이미 바꾼 상태를 덮어쓰지 않습니다. `User`는 바뀐 컬럼만 저장합니다(`@DynamicUpdate`). 그러지 않으면 로그인 시각이나 닉네임을 저장하는 요청이 읽어 둔 `status`까지 다시 써서, 그사이 커밋된 이용 정지를 되돌립니다(`AdminUserStatusRaceTest`).
 
 **세션이 생기지 않도록 한 부수 작업**
 
@@ -154,22 +195,24 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 | 엔드포인트 | 성공 | 실패 `code` |
 |-----------|------|-------------|
 | `GET /api/auth/csrf` | 204, 쿠키가 없으면 CSRF 쿠키(운영 `__Host-XSRF-TOKEN`, 로컬 `XSRF-TOKEN`) 설정 | — |
-| `POST /api/auth/login` | 200 현재 사용자 + 토큰 쿠키 | 400 `VALIDATION_FAILED`, 401 `INVALID_CREDENTIALS`, 403 `ACCOUNT_PENDING`·`ACCOUNT_WITHDRAWN`, 415, 429 `RATE_LIMITED`, 500(인증 처리 중 서버 장애) |
-| `POST /api/auth/signup` | 201 `{username, status: PENDING}` | 400 `VALIDATION_FAILED`(필드별 `errors`), 409 `USERNAME_TAKEN`, 415, 429 `RATE_LIMITED` |
+| `POST /api/auth/login` | 200 현재 사용자 + 토큰 쿠키 | 400 `VALIDATION_FAILED`, 401 `INVALID_CREDENTIALS`, 403 `ACCOUNT_PENDING`·`ACCOUNT_SUSPENDED`, 415, 429 `RATE_LIMITED`, 500(인증 처리 중 서버 장애) |
+| `POST /api/auth/signup` | 201 `{username, status: PENDING}` | 400 `VALIDATION_FAILED`(필드별 `errors`, 만 14세 확인 `ageConfirmed` 포함), 409 `USERNAME_TAKEN`, 415, 429 `RATE_LIMITED` |
+| `POST /api/auth/social-signup` | 201 `{status: PENDING}`, `SOCIAL_SIGNUP` 쿠키 삭제 | 400 `SOCIAL_SIGNUP_EXPIRED`·`VALIDATION_FAILED`(`ageConfirmed`), 403 `CSRF_INVALID`, 409 `SOCIAL_ACCOUNT_EXISTS`, 415 |
+| `POST /api/me/withdrawal` | 204, 계정·감상 기록·리프레시 토큰 파기, 인증 쿠키 삭제 | 400 `VALIDATION_FAILED`(`password`·`confirmation`), 401 `UNAUTHENTICATED`, 403 `CSRF_INVALID`, 409 `CANNOT_WITHDRAW_ADMIN`, 415 |
 | `POST /api/auth/refresh` | 204 + 새 토큰 쿠키 | 401 `REFRESH_INVALID`·`REFRESH_EXPIRED`(죽은 `REFRESH_TOKEN` 쿠키도 지움), 429 `RATE_LIMITED` |
 | `POST /api/auth/logout` | 204, 그 로그인(family)의 리프레시 토큰 폐기, 쿠키 삭제 | — |
 | `GET /api/me` | 200 `{id, username, nickname, role, provider}` | 401 `UNAUTHENTICATED` |
 | `PATCH /api/me/nickname`(태그 `my-page`) | 200 바뀐 현재 사용자. 토큰은 다시 발급하지 않음 | 400 `VALIDATION_FAILED`, 401 `UNAUTHENTICATED`, 403 `CSRF_INVALID`, 409 `NICKNAME_TAKEN`, 415 |
 | `GET /api/admin/users?status=`(태그 `admin`) | 200 회원 목록 | 400 `INVALID_PARAMETER`, 401 `UNAUTHENTICATED`, 403 `FORBIDDEN` |
-| `POST /api/admin/users/{id}/approve`·`withdraw`·`restore`(태그 `admin`) | 200 바뀐 회원. `withdraw`는 그 회원의 리프레시 토큰을 모두 폐기 | 400 `INVALID_PARAMETER`, 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`·`CSRF_INVALID`, 404 `USER_NOT_FOUND`, 409 `INVALID_STATUS_TRANSITION`·`CANNOT_WITHDRAW_SELF`(`withdraw`만) |
+| `POST /api/admin/users/{id}/approve`·`suspend`·`restore`(태그 `admin`) | 200 바뀐 회원. `suspend`(이용 정지)는 그 회원의 리프레시 토큰을 모두 폐기하고 데이터는 지우지 않음 | 400 `INVALID_PARAMETER`, 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`·`CSRF_INVALID`, 404 `USER_NOT_FOUND`, 409 `INVALID_STATUS_TRANSITION`·`CANNOT_SUSPEND_SELF`(`suspend`만) |
 
-- 회원가입 검증 규칙은 `SignupForm` 한곳에만 있습니다. API는 그 규칙·메시지를 쓰고, 스펙의 `SignupRequest`에는 필수 여부만 두고 길이·패턴은 설명으로만 적었습니다(생성된 모델의 Bean Validation 이 먼저 실패해 검증기 기본 문구·영어 메시지가 나가지 않게). 필수 필드가 빠져 생성 모델 검증이 실패해도 오류 목록은 `SignupForm` 규칙으로 다시 만듭니다. 그래서 `errors[].message`는 요청 언어와 관계없이 한국어 고정 문구이고, `code`는 제약 이름(`NotBlank`, `Size`, `Pattern`, `Utf8MaxBytes`) 또는 `mismatch`(비밀번호 확인 불일치)입니다. 로그인 API의 빈 값도 같은 방식으로 `NotBlank`와 고정 문구입니다.
+- 회원가입 검증 규칙은 `SignupForm` 한곳에만 있습니다. API는 그 규칙·메시지를 쓰고, 스펙의 `SignupRequest`에는 필수 여부만 두고 길이·패턴은 설명으로만 적었습니다(생성된 모델의 Bean Validation 이 먼저 실패해 검증기 기본 문구·영어 메시지가 나가지 않게). 필수 필드가 빠져 생성 모델 검증이 실패해도 오류 목록은 `SignupForm` 규칙으로 다시 만듭니다. 그래서 `errors[].message`는 요청 언어와 관계없이 한국어 고정 문구이고, `code`는 제약 이름(`NotBlank`, `Size`, `Pattern`, `Utf8MaxBytes`, 만 14세 확인의 `NotNull`·`AssertTrue`) 또는 `mismatch`(비밀번호 확인 불일치)입니다. 만 14세 확인(`ageConfirmed`)은 서버가 검증만 하고 저장하지 않습니다. 로그인 API의 빈 값도 같은 방식으로 `NotBlank`와 고정 문구입니다.
 - 비밀번호는 글자 수(8~72자)와 함께 UTF-8 72바이트 이내여야 합니다(`@Utf8MaxBytes`). BCrypt 는 72바이트를 넘는 값을 해시하지 못하므로, 한글이 많은 비밀번호는 72자보다 먼저 걸립니다. API 는 필드 오류(400)로 돌려줍니다. 로그인할 때는 BCrypt 가 앞 72바이트만 비교하므로 길이로 실패하지 않습니다.
 - 아이디 중복은 먼저 조회로 거르고, 동시 가입으로 조회를 함께 통과한 경우는 저장 시 유니크 제약(`uk_users_username`) 위반을 같은 "아이디 중복"(화면은 필드 오류, API 는 409 `USERNAME_TAKEN`)으로 바꿉니다. 기본 닉네임은 일반·소셜 가입 모두 `관객_48213`처럼 아이디와 무관한 자동 닉네임(`관객_` + 무작위 숫자 5자리)이고, 이미 쓰는 값이면 다시 뽑습니다(`NewUserSaver`). 닉네임은 가입 후 마이페이지에서 바꿀 수 있습니다. 닉네임 확인과 저장 사이에 다른 가입이 같은 닉네임을 먼저 저장하면(`uk_users_nickname` 위반) 새로 뽑아 한 번 더 저장합니다. 그래서 가입 저장은 시도마다 별도 트랜잭션입니다(제약 위반으로 실패한 트랜잭션은 롤백 전용).
 - 기록 작성자처럼 다른 사람에게 보이는 이름은 `User#getPublicNickname()`입니다. 닉네임을 따로 정하지 않은 사용자는 `관객`으로 보입니다. 헤더·`GET /api/me`·마이페이지·관리자 화면처럼 본인과 관리자가 보는 곳은 `User#getDisplayNickname()`을 씁니다.
 - 사용자 조회 중 DB 장애 같은 서버 쪽 오류(`InternalAuthenticationServiceException`)는 401 이 아니라 500 `INTERNAL_ERROR`입니다.
 - `GET /api/me`는 액세스 토큰 클레임이 아니라 DB의 현재 값을 줍니다. 닉네임을 바꾼 직후에도 맞고, 토큰의 사용자가 없거나 `ACTIVE`가 아니면 401입니다. 이 확인은 `ActiveUsers` 한곳에 있고 기록·마이페이지·관리자 API 가 함께 씁니다(공개 기록 조회는 401 대신 비로그인으로 봅니다).
-- 관리자 API(`/api/admin/**`)는 `SecurityConfig`가 토큰의 역할을 먼저 거르고, 서비스가 DB 의 역할을 다시 확인합니다. 응답에는 비밀번호 해시와 `providerId` 필드를 싣지 않습니다. 다만 소셜 회원의 `username`은 제공자 이름과 소셜 계정 번호로 만든 값(`CustomOAuth2UserService`)이라 그 번호가 들어 있습니다. 관리자 화면은 소셜 회원의 아이디를 보이지 않고 "구글 로그인"·"네이버 로그인"으로 적습니다. 닉네임이 없어 `nickname`이 `username`과 같은 소셜 회원도 "닉네임 없음"으로 보입니다.
+- 관리자 API(`/api/admin/**`)는 `SecurityConfig`가 토큰의 역할을 먼저 거르고, 서비스가 DB 의 역할을 다시 확인합니다. 응답에는 비밀번호 해시와 `providerId` 필드를 싣지 않습니다. 실명(이름)은 받지 않으므로 응답에도 없습니다. 다만 소셜 회원의 `username`은 제공자 이름과 소셜 계정 번호로 만든 값(`UserService.socialSignup`)이라 그 번호가 들어 있습니다. 관리자 화면은 소셜 회원의 아이디를 보이지 않고 "구글 로그인"·"네이버 로그인"으로 적습니다. 닉네임이 없어 `nickname`이 `username`과 같은 소셜 회원도 "닉네임 없음"으로 보입니다.
 - JSON 로그인 요청에 이전 `REFRESH_TOKEN`이 실려 오면 새 쌍을 발급하기 전에 폐기합니다.
 - 로그아웃 대체 경로(`POST /auth/logout`): SPA 는 `POST /api/auth/logout`이 거듭 실패할 때만 이 경로를 fetch 로 부릅니다(CSRF 는 쿠키 원문을 헤더로, 302 를 따라가지 않음). 인증 쿠키 3개를 지우고 `redirect:/`로 302 를 줍니다. 이 경로에는 리프레시 쿠키(`Path=/api/auth`)가 실리지 않으므로, 액세스 토큰 쿠키(`Path=/`)의 `sid` 클레임으로 그 로그인의 리프레시 토큰을 서버에서 폐기합니다. 액세스 토큰이 만료됐어도 서명이 유효하고 만료된 지 리프레시 토큰 수명(14일) 이내면 받습니다(폐기에만 쓰고 인증에는 쓰지 않음). 폐기는 그 family 의 토큰 중 액세스 토큰의 사용자와 같은 사용자의 것만 합니다. `sid`가 없는 예전 액세스 토큰은 폐기하지 못하고 쿠키만 지웁니다. 폐기가 실패해도(DB 장애 등) 경고 로그만 남기고 쿠키 삭제와 이동은 합니다. `AuthApiIntegrationTest`가 이 경로 뒤 재발급이 401 인지, `ServerErrorResponseTest`가 실제 컨테이너에서 302 인지 확인합니다. 서버 렌더링 화면의 로그아웃 폼과 `/js/logout.js`는 화면과 함께 지웠습니다.
 - 예전 `POST /auth/token/refresh`는 없앴습니다. 리프레시 쿠키가 그 경로로 더 이상 전송되지 않습니다.
@@ -255,11 +298,11 @@ nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`
 
 마이페이지(`/my-page`, `/my-page/records`, `/my-page/profile`)도 같은 규칙입니다. 작성·수정 화면과 함께 `RequireUser`(`frontend/src/auth/RequireUser.tsx`)를 씁니다. 통계와 내 기록은 보는 중에 로그인이 만료돼도 로그인 화면으로 보내고, 내 정보 수정은 화면을 옮기지 않고 새 탭으로 여는 로그인 링크를 보입니다(임시 저장이 없으므로 입력을 잃지 않게). 만료된 사이 다른 탭에서 다른 사용자가 로그인했으면 저장 요청을 보내지 않습니다(`confirmSameUser`, 감상평 저장과 같음). 닉네임을 바꾸면 응답으로 `GET /api/me` 캐시를 바꿔 헤더에 바로 반영합니다.
 
-관리자 회원 관리(`/admin/members`)도 `RequireUser`를 씁니다. 로그인했지만 관리자가 아니면(`GET /api/me`의 `role`) 회원 API 를 부르지 않고 "관리자만 볼 수 있는 화면" 안내를 `noindex`로 보입니다. 목록이나 처리가 403 `FORBIDDEN`이면(그사이 역할이 바뀜) 같은 안내로 바꾸고 로그인 상태를 다시 확인합니다. 화면의 판단은 편의일 뿐이고 권한은 서버가 정합니다. 보는 중에 로그인이 만료되면 화면을 옮기지 않고 로그인 링크를 보이며, 만료된 사이 다른 사용자가 로그인했으면 승인·탈퇴·복구 요청을 보내지 않습니다(`confirmSameUser`). 회원 목록은 쿼리 키에 관리자 id 를 넣고 화면을 떠나면 캐시에서 바로 지웁니다(`gcTime: 0`).
+관리자 회원 관리(`/admin/members`)도 `RequireUser`를 씁니다. 로그인했지만 관리자가 아니면(`GET /api/me`의 `role`) 회원 API 를 부르지 않고 "관리자만 볼 수 있는 화면" 안내를 `noindex`로 보입니다. 목록이나 처리가 403 `FORBIDDEN`이면(그사이 역할이 바뀜) 같은 안내로 바꾸고 로그인 상태를 다시 확인합니다. 화면의 판단은 편의일 뿐이고 권한은 서버가 정합니다. 보는 중에 로그인이 만료되면 화면을 옮기지 않고 로그인 링크를 보이며, 만료된 사이 다른 사용자가 로그인했으면 승인·이용 정지·복구 요청을 보내지 않습니다(`confirmSameUser`). 회원 목록은 쿼리 키에 관리자 id 를 넣고 화면을 떠나면 캐시에서 바로 지웁니다(`gcTime: 0`).
 
 
 **화면**
 
-- `/auth/login`: 성공하면 `next`나 `/records`로 전체 페이지 이동합니다(비로그인으로 받아 둔 SPA 캐시도 함께 비웁니다). `next`는 같은 오리진 경로만 받습니다: 원문을 검사하고(`//`, `/\`, 스킴, 공백·제어 문자 거절), URL 로 정리한(점 세그먼트 등) 결과를 다시 같은 규칙과 오리진으로 검사해 정리된 경로로 이동합니다. 로그인 화면 자신(`/auth`, `/auth/*`, `/login`, `/login/*`)과 오류 화면(`/error`, `/error/*`)은 `/records`로 바꿉니다. 이미 로그인돼 있으면(액세스 토큰 만료로 왔지만 재발급이 성공한 경우 등) 폼을 보이지 않고 바로 이동합니다. 오류 코드(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_WITHDRAWN`, `RATE_LIMITED`)마다 정해진 문구를 보이고, 쿼리 `?disabled`, `?withdrawn`, `?oauthError`(소셜 로그인 취소·실패), `?signup=success`와 예전 값 `?error`를 정해진 문구로 보입니다. 소셜 로그인은 `/oauth2/authorization/{google,naver}`로 가는 일반 링크입니다.
+- `/auth/login`: 성공하면 `next`나 `/records`로 전체 페이지 이동합니다(비로그인으로 받아 둔 SPA 캐시도 함께 비웁니다). `next`는 같은 오리진 경로만 받습니다: 원문을 검사하고(`//`, `/\`, 스킴, 공백·제어 문자 거절), URL 로 정리한(점 세그먼트 등) 결과를 다시 같은 규칙과 오리진으로 검사해 정리된 경로로 이동합니다. 로그인 화면 자신(`/auth`, `/auth/*`, `/login`, `/login/*`)과 오류 화면(`/error`, `/error/*`)은 `/records`로 바꿉니다. 이미 로그인돼 있으면(액세스 토큰 만료로 왔지만 재발급이 성공한 경우 등) 폼을 보이지 않고 바로 이동합니다. 오류 코드(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_SUSPENDED`, `RATE_LIMITED`)마다 정해진 문구를 보이고, 쿼리 `?disabled`, `?suspended`, `?oauthError`(소셜 로그인 취소·실패), `?signup=success`와 예전 값 `?error`, `?withdrawn`(이용 정지와 같은 문구)을 정해진 문구로 보입니다. 소셜 로그인은 `/oauth2/authorization/{google,naver}`로 가는 일반 링크입니다.
 - 알림 방식: 폼 수준 안내·오류는 항상 마운트된 화면 밖 라이브 영역(`Announcer`, 오류는 `role="alert"`, 안내는 `role="status"`)이 읽습니다. 영역을 빈 채로 먼저 그리고 내용은 다음 틱에 넣어, 클라이언트 라우팅으로 막 들어온 화면의 쿼리 안내(가입 완료 등)도 읽힙니다. 보이는 안내는 역할 없이 그리고 포커스도 옮기지 않습니다(두 번 읽히지 않게). 필드 오류는 첫 오류 필드로 포커스를 옮기고, 입력란의 `aria-describedby`로 읽힙니다. 연속 제출(더블 클릭)은 요청 한 건만 보냅니다.
-- `/auth/signup`: 클라이언트는 즉시 피드백용으로 같은 규칙(필수(Java `String.trim` 기준), 아이디 3~20자·`google_`/`naver_` 금지·줄 끝 문자 금지(Java `.`), 비밀번호 8~72자·72바이트, 확인 일치)만 검사하고, 최종 판단은 서버 400 의 `errors[]`를 필드마다 보여 줍니다. 409 `USERNAME_TAKEN`은 아이디 필드 오류입니다. 가입하면 `/auth/login?signup=success`로 갑니다. 손으로 옮긴 규칙이 서버와 어긋나지 않게 같은 경계값 표를 `SignupFormBoundaryTest`(서버)와 `signupRules.test.ts`(프런트)에 둡니다.
+- `/auth/signup`: 이름 입력은 없고(닉네임은 자동), "만 14세 이상입니다" 체크박스가 있습니다. 클라이언트는 즉시 피드백용으로 같은 규칙(필수(Java `String.trim` 기준), 아이디 3~20자·`google_`/`naver_` 금지·줄 끝 문자 금지(Java `.`), 비밀번호 8~72자·72바이트, 확인 일치, 만 14세 확인)만 검사하고, 최종 판단은 서버 400 의 `errors[]`를 필드마다 보여 줍니다. 409 `USERNAME_TAKEN`은 아이디 필드 오류입니다. 가입하면 `/auth/login?signup=success`로 갑니다. 손으로 옮긴 규칙이 서버와 어긋나지 않게 같은 경계값 표를 `SignupFormBoundaryTest`(서버)와 `signupRules.test.ts`(프런트)에 둡니다. `?social`이면 소셜 첫 가입 확인(체크박스와 "가입 신청" 버튼만)입니다. 고지 문구·처리방침 링크 등 시안대로의 화면은 다음 프런트 작업에서 만듭니다.
