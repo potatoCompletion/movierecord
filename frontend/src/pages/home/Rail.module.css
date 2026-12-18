@@ -1,6 +1,11 @@
 @layer components {
   .rail {
     position: relative;
+    /* 등장(useRailEntrance 가 읽는다). 길이·가속은 모션 토큰, 거리는 포스터 폭의 약 1/7, 간격은 한 줄이 1초 안에 다 나오게. */
+    --rail-enter-distance: 24px;
+    --rail-enter-step: 60ms;
+    --rail-enter-duration: var(--dur-slow);
+    --rail-enter-easing: var(--ease-out);
   }
 
   /* 거터 밖까지 스크롤되게 하고(포스터가 화면 끝에서 잘려 나가며 넘길 수 있음을 알림), 첫 항목은 본문 열에 맞춘다. */
@@ -60,7 +65,7 @@
     display: none;
   }
 
-  /* 마우스가 있는 넓은 화면에서만 좌우 버튼. 레일에 올리면 나타난다. */
+  /* 마우스가 있는 넓은 화면에서만 좌우 버튼. 늘 흐리게 보이고, 레일이나 버튼에 올리면 또렷해진다. */
   @media (hover: hover) and (pointer: fine) and (min-width: 600px) {
     .arrow {
       position: absolute;
@@ -75,7 +80,8 @@
       color: var(--color-text);
       box-shadow: var(--elev-2);
       cursor: pointer;
-      opacity: 0;
+      /* 늘 보이는 흐린 정도. 포스터 위에서도 테두리·그림자로 알아볼 수 있게 절반보다 진하게 둔다. */
+      opacity: 0.7;
       transition:
         opacity var(--dur-fast) var(--ease-out),
         background var(--dur-fast) var(--ease-out);
@@ -114,6 +120,14 @@
   @media (prefers-reduced-motion: no-preference) {
     .track {
       scroll-behavior: smooth;
+    }
+  }
+
+  /* 등장을 기다리는 동안만 포스터를 감춘다. JS 가 재생할 수 있을 때만 붙이고(그 밖에는 처음부터 보인다), 움직임 줄이기면 붙어도 감추지 않는다.
+     감춰도 링크는 그대로 누르고 Tab 으로 닿는다. 레이아웃 자리는 그대로라 밀리지 않는다. */
+  @media (prefers-reduced-motion: no-preference) {
+    .rail[data-enter='pending'] .track > li {
+      opacity: 0;
     }
   }
 }
