@@ -1,9 +1,10 @@
 package com.my.movierecord.common.api;
 
 import com.my.movierecord.admin.exception.InvalidStatusTransitionException;
-import com.my.movierecord.admin.exception.SelfWithdrawalException;
+import com.my.movierecord.admin.exception.SelfSuspensionException;
 import com.my.movierecord.admin.exception.UserNotFoundException;
 import com.my.movierecord.auth.exception.NicknameAlreadyExistsException;
+import com.my.movierecord.auth.exception.AdminWithdrawalException;
 import com.my.movierecord.auth.exception.UserAlreadyExistsException;
 import com.my.movierecord.common.exception.ExternalApiClientException;
 import com.my.movierecord.common.exception.ExternalApiTransientException;
@@ -179,14 +180,14 @@ public class ApiExceptionHandler {
     }
 
     /**
-     * 로그인 실패. 잠김(탈퇴) → 비활성(승인 대기) → 그 밖의 실패 순으로 고른다. 상태 예외는 비밀번호 검증 이후에만 나오므로
+     * 로그인 실패. 잠김(이용 정지) → 비활성(승인 대기) → 그 밖의 실패 순으로 고른다. 상태 예외는 비밀번호 검증 이후에만 나오므로
      * ({@code FormLoginAuthenticationConfig}) 비밀번호를 모르면 계정 유무·상태와 관계없이 항상 401 {@code INVALID_CREDENTIALS}다.
      */
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ProblemDetail> handleAuthentication(AuthenticationException ex, HttpServletRequest request) {
         log.warn("Login failed at {}: {}", request.getRequestURI(), ex.getClass().getSimpleName());
         if (ex instanceof LockedException) {
-            return problem(HttpStatus.FORBIDDEN, ApiErrorCode.ACCOUNT_WITHDRAWN, "탈퇴한 계정입니다.", null);
+            return problem(HttpStatus.FORBIDDEN, ApiErrorCode.ACCOUNT_SUSPENDED, "이용이 정지된 계정입니다.", null);
         }
         if (ex instanceof DisabledException) {
             return problem(HttpStatus.FORBIDDEN, ApiErrorCode.ACCOUNT_PENDING, "관리자 승인을 기다리는 계정입니다.", null);
@@ -226,6 +227,13 @@ public class ApiExceptionHandler {
         return problem(HttpStatus.CONFLICT, ApiErrorCode.USERNAME_TAKEN, "이미 사용 중인 아이디입니다.", null);
     }
 
+    @ExceptionHandler(AdminWithdrawalException.class)
+    public ResponseEntity<ProblemDetail> handleAdminWithdrawal(AdminWithdrawalException ex, HttpServletRequest request) {
+        log.warn("409 Conflict at {}: {}", request.getRequestURI(), ex.getMessage());
+        return problem(HttpStatus.CONFLICT, ApiErrorCode.CANNOT_WITHDRAW_ADMIN,
+                "관리자 계정은 탈퇴할 수 없습니다. 관리자 권한을 먼저 넘겨주세요.", null);
+    }
+
     @ExceptionHandler(NicknameAlreadyExistsException.class)
     public ResponseEntity<ProblemDetail> handleNicknameTaken(NicknameAlreadyExistsException ex,
                                                              HttpServletRequest request) {
@@ -247,10 +255,10 @@ public class ApiExceptionHandler {
                 "회원의 상태가 바뀌어 처리할 수 없습니다. 목록을 새로 확인해주세요.", null);
     }
 
-    @ExceptionHandler(SelfWithdrawalException.class)
-    public ResponseEntity<ProblemDetail> handleSelfWithdrawal(SelfWithdrawalException ex, HttpServletRequest request) {
+    @ExceptionHandler(SelfSuspensionException.class)
+    public ResponseEntity<ProblemDetail> handleSelfSuspension(SelfSuspensionException ex, HttpServletRequest request) {
         log.warn("409 Conflict at {}: {}", request.getRequestURI(), ex.getMessage());
-        return problem(HttpStatus.CONFLICT, ApiErrorCode.CANNOT_WITHDRAW_SELF, "본인 계정은 탈퇴 처리할 수 없습니다.", null);
+        return problem(HttpStatus.CONFLICT, ApiErrorCode.CANNOT_SUSPEND_SELF, "본인 계정은 이용 정지할 수 없습니다.", null);
     }
 
     @ExceptionHandler(UnauthenticatedException.class)

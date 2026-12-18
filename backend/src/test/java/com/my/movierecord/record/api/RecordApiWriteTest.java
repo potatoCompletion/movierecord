@@ -109,7 +109,7 @@ class RecordApiWriteTest extends RecordApiTestSupport {
 
     @Test
     void 탈퇴한_사용자의_남은_토큰으로는_작성할_수_없다() throws Exception {
-        User withdrawn = saveUser("rec_gone", "떠난이", "ROLE_USER", UserStatus.WITHDRAWN);
+        User withdrawn = saveUser("rec_gone", "떠난이", "ROLE_USER", UserStatus.SUSPENDED);
 
         mockMvc.perform(withCsrf(as(withdrawn, json(post("/api/records"), VALID))))
                 .andExpect(status().isUnauthorized())

@@ -167,7 +167,6 @@ abstract class RefreshTokenCleanupTestBase {
         User user = userRepository.save(User.builder()
                 .username(username)
                 .password("{noop}pw")
-                .name("정리")
                 .nickname(username)
                 .status(UserStatus.ACTIVE)
                 .role("ROLE_USER")

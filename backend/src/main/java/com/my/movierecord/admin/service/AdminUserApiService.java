@@ -1,7 +1,7 @@
 package com.my.movierecord.admin.service;
 
 import com.my.movierecord.admin.exception.InvalidStatusTransitionException;
-import com.my.movierecord.admin.exception.SelfWithdrawalException;
+import com.my.movierecord.admin.exception.SelfSuspensionException;
 import com.my.movierecord.admin.exception.UserNotFoundException;
 import com.my.movierecord.api.generated.model.AdminUser;
 import com.my.movierecord.api.generated.model.AdminUserStatus;
@@ -42,7 +42,7 @@ public class AdminUserApiService {
     private final UserRepository userRepository;
     private final TokenService tokenService;
 
-    /** @param statuses 가져올 상태. null 이면 탈퇴하지 않은 회원 전체 */
+    /** @param statuses 가져올 상태. null 이면 이용 정지되지 않은 회원 전체 */
     @Transactional(readOnly = true)
     public List<AdminUser> list(@Nullable List<AdminUserStatus> statuses, @Nullable String adminUsername) {
         Long adminId = requireAdminId(adminUsername);
@@ -59,22 +59,25 @@ public class AdminUserApiService {
         return changeStatus(userId, EnumSet.of(UserStatus.PENDING), UserStatus.ACTIVE, requireAdminId(adminUsername));
     }
 
-    /** 상태 변경과 리프레시 토큰 폐기를 한 트랜잭션으로 묶는다. 어느 하나가 실패하면 둘 다 취소되고 오류로 응답한다. */
+    /**
+     * 이용 정지. 데이터는 지우지 않고 상태만 바꾸며 {@link #restore}로 되살릴 수 있다. 상태 변경과 리프레시 토큰 폐기를 한
+     * 트랜잭션으로 묶는다. 어느 하나가 실패하면 둘 다 취소되고 오류로 응답한다.
+     */
     @Transactional
-    public AdminUser withdraw(Long userId, @Nullable String adminUsername) {
+    public AdminUser suspend(Long userId, @Nullable String adminUsername) {
         Long adminId = requireAdminId(adminUsername);
         if (adminId.equals(userId)) {
-            throw new SelfWithdrawalException();
+            throw new SelfSuspensionException();
         }
-        AdminUser withdrawn = changeStatus(userId, EnumSet.of(UserStatus.PENDING, UserStatus.ACTIVE),
-                UserStatus.WITHDRAWN, adminId);
+        AdminUser suspended = changeStatus(userId, EnumSet.of(UserStatus.PENDING, UserStatus.ACTIVE),
+                UserStatus.SUSPENDED, adminId);
         tokenService.revokeAllForUser(userId);
-        return withdrawn;
+        return suspended;
     }
 
     @Transactional
     public AdminUser restore(Long userId, @Nullable String adminUsername) {
-        return changeStatus(userId, EnumSet.of(UserStatus.WITHDRAWN), UserStatus.ACTIVE,
+        return changeStatus(userId, EnumSet.of(UserStatus.SUSPENDED), UserStatus.ACTIVE,
                 requireAdminId(adminUsername));
     }
 
@@ -101,7 +104,7 @@ public class AdminUserApiService {
      * 제공자 이름과 {@code providerId}로 만든 값이라({@code CustomOAuth2UserService}) 그 번호가 들어 있다. 화면은 보이지 않는다.
      */
     private static AdminUser toAdminUser(User user, Long adminId) {
-        return new AdminUser(user.getId(), user.getUsername(), user.getDisplayNickname(), user.getName(),
+        return new AdminUser(user.getId(), user.getUsername(), user.getDisplayNickname(),
                 AdminUserStatus.fromValue(user.getStatus().name()),
                 ROLE_ADMIN.equals(user.getRole()) ? AdminUser.RoleEnum.ADMIN : AdminUser.RoleEnum.USER,
                 user.getProvider() == null ? null : AdminUser.ProviderEnum.fromValue(user.getProvider()),

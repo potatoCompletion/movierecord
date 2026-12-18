@@ -20,7 +20,6 @@ public class WatchRecordFixture {
         User user = User.builder()
                 .username("user")
                 .password("password")
-                .name("테스트유저")
                 .build();
         setField(user, "id", 1L);
         return user;

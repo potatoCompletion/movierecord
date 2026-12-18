@@ -114,7 +114,6 @@ class WatchRecordOwnershipTest {
         return entityManager.persistAndFlush(User.builder()
                 .username(username)
                 .password("password")
-                .name(username)
                 .role(role)
                 .build()).getId();
     }

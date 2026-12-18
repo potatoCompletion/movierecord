@@ -158,7 +158,7 @@ class RecordApiReadTest extends RecordApiTestSupport {
 
     @Test
     void 탈퇴한_사용자의_남은_토큰은_비로그인으로_본다() throws Exception {
-        User withdrawn = saveUser("rec_gone", "떠난이", "ROLE_USER", UserStatus.WITHDRAWN);
+        User withdrawn = saveUser("rec_gone", "떠난이", "ROLE_USER", UserStatus.SUSPENDED);
         saveRecord(withdrawn, "남긴 기록", DAY, "4.5");
 
         mockMvc.perform(as(withdrawn, get("/api/records")))

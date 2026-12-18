@@ -49,7 +49,6 @@ public class DataInitializer implements ApplicationRunner {
         userRepository.save(User.builder()
                 .username(ADMIN_USERNAME)
                 .password(passwordEncoder.encode(adminPassword))
-                .name("관리자")
                 .status(UserStatus.ACTIVE)
                 .role("ROLE_ADMIN")
                 .build());

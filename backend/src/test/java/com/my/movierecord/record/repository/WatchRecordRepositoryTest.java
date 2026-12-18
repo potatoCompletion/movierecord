@@ -43,7 +43,6 @@ class WatchRecordRepositoryTest {
         testUser = entityManager.persistAndFlush(User.builder()
                 .username("testuser")
                 .password("password")
-                .name("테스트유저")
                 .build());
     }
 

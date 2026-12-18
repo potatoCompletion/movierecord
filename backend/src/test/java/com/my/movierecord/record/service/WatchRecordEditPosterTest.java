@@ -56,7 +56,6 @@ class WatchRecordEditPosterTest {
         userId = entityManager.persistAndFlush(User.builder()
                 .username("poster-user")
                 .password("password")
-                .name("포스터유저")
                 .build()).getId();
     }
 

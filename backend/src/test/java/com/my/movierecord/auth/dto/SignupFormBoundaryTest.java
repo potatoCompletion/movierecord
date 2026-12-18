@@ -67,11 +67,12 @@ class SignupFormBoundaryTest {
                 Arguments.of("        ", "비밀번호를 입력해주세요."));
     }
 
-    static Stream<Arguments> names() {
+    /** 만 14세 이상 확인. 빠지거나 false 면 가입할 수 없다. */
+    static Stream<Arguments> ageConfirmations() {
         return Stream.of(
-                Arguments.of("가".repeat(50), null),
-                Arguments.of("가".repeat(51), "이름은 50자 이내여야 합니다."),
-                Arguments.of("", "이름을 입력해주세요."));
+                Arguments.of(Boolean.TRUE, null),
+                Arguments.of(Boolean.FALSE, "만 14세 이상만 가입할 수 있습니다."),
+                Arguments.of(null, "만 14세 이상만 가입할 수 있습니다."));
     }
 
     @ParameterizedTest(name = "아이디 \"{0}\" → {1}")
@@ -91,12 +92,12 @@ class SignupFormBoundaryTest {
         assertMessage(form, "password", expected);
     }
 
-    @ParameterizedTest(name = "이름 \"{0}\" → {1}")
-    @MethodSource("names")
-    void 이름_경계값(String name, String expected) {
+    @ParameterizedTest(name = "만 14세 확인 {0} → {1}")
+    @MethodSource("ageConfirmations")
+    void 만_14세_확인(Boolean ageConfirmed, String expected) {
         SignupForm form = valid();
-        form.setName(name);
-        assertMessage(form, "name", expected);
+        form.setAgeConfirmed(ageConfirmed);
+        assertMessage(form, "ageConfirmed", expected);
     }
 
     /** 기대 문구가 없으면 그 필드에 위반이 없어야 하고, 있으면 그 문구가 위반 중에 있어야 한다(서버는 여러 개를 줄 수 있다). */
@@ -114,10 +115,10 @@ class SignupFormBoundaryTest {
 
     private static SignupForm valid() {
         SignupForm form = new SignupForm();
-        form.setName("홍길동");
         form.setUsername("newuser");
         form.setPassword("pass1234");
         form.setPasswordConfirm("pass1234");
+        form.setAgeConfirmed(true);
         return form;
     }
 }

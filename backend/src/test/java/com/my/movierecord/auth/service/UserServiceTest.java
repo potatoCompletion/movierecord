@@ -53,7 +53,6 @@ class UserServiceTest {
         User user = User.builder()
                 .username("alice")
                 .password("{noop}pw")
-                .name("앨리스")
                 .status(UserStatus.ACTIVE)
                 .role("ROLE_USER")
                 .build();
@@ -67,7 +66,7 @@ class UserServiceTest {
     @Test
     void signup_새사용자_인코딩된_비밀번호로_저장() {
         SignupForm form = new SignupForm();
-        form.setName("홍길동");
+        form.setAgeConfirmed(true);
         form.setUsername("newuser");
         form.setPassword("pass1234");
         form.setPasswordConfirm("pass1234");
@@ -109,7 +108,7 @@ class UserServiceTest {
     @Test
     void signup_중복_아이디_예외_발생() {
         SignupForm form = new SignupForm();
-        form.setName("홍길동");
+        form.setAgeConfirmed(true);
         form.setUsername("existing");
         form.setPassword("pass1234");
         form.setPasswordConfirm("pass1234");
@@ -127,7 +126,6 @@ class UserServiceTest {
         User user = User.builder()
                 .username("testuser")
                 .password("encoded_pw")
-                .name("테스터")
                 .status(UserStatus.ACTIVE)
                 .role("ROLE_USER")
                 .build();
@@ -153,7 +151,7 @@ class UserServiceTest {
 
     @Test
     void loadUserByUsername_WITHDRAWN_사용자는_예외없이_잠금으로_반환() {
-        given(userRepository.findByUsername("withdrawn")).willReturn(Optional.of(formUser("withdrawn", UserStatus.WITHDRAWN)));
+        given(userRepository.findByUsername("withdrawn")).willReturn(Optional.of(formUser("withdrawn", UserStatus.SUSPENDED)));
 
         UserDetails result = userService.loadUserByUsername("withdrawn");
 
@@ -175,7 +173,6 @@ class UserServiceTest {
         return User.builder()
                 .username(username)
                 .password("encoded_pw")
-                .name("테스터")
                 .status(status)
                 .role("ROLE_USER")
                 .build();
@@ -195,7 +192,6 @@ class UserServiceTest {
         User oauthUser = User.builder()
                 .username("google_g001")
                 .password("{noop}OAUTH_ACCOUNT_NO_PASSWORD")
-                .name("소셜사용자")
                 .status(UserStatus.ACTIVE)
                 .role("ROLE_USER")
                 .provider("GOOGLE")
@@ -209,7 +205,7 @@ class UserServiceTest {
 
     private static SignupForm signupForm(String username) {
         SignupForm form = new SignupForm();
-        form.setName("홍길동");
+        form.setAgeConfirmed(true);
         form.setUsername(username);
         form.setPassword("pass1234");
         form.setPasswordConfirm("pass1234");

@@ -46,6 +46,11 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Query("update RefreshToken r set r.revokedAt = :now where r.userId = :userId and r.revokedAt is null")
     int revokeAllOfUserIfActive(@Param("userId") Long userId, @Param("now") LocalDateTime now);
 
+    /** 회원 탈퇴: 그 회원의 리프레시 토큰 행(폐기된 것, 접속 IP·User-Agent 포함)을 모두 지운다. 호출하는 쪽의 트랜잭션 안에서만 부른다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from RefreshToken r where r.userId = :userId")
+    int deleteAllOfUser(@Param("userId") Long userId);
+
     /**
      * 정리 대상(만료 시각이 {@code cutoff} 보다 이른 행)의 id 를 id 순으로 {@code page} 크기만큼 고른다. 잠금 없는 일반 조회다.
      * {@code expires_at} 에는 인덱스가 없어 테이블을 훑지만, 정리 작업이 행 수를 최근 (토큰 TTL + 보관 기간) 동안 발급된 행으로 묶어 둔다.

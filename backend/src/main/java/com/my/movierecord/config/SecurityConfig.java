@@ -10,6 +10,7 @@ import com.my.movierecord.auth.security.JwtProvider;
 import com.my.movierecord.auth.security.LegacyCsrfCookieRemovalFilter;
 import com.my.movierecord.auth.security.RestAuthenticationEntryPoint;
 import com.my.movierecord.auth.service.CustomOAuth2UserService;
+import com.my.movierecord.auth.service.CustomOidcUserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -62,6 +63,9 @@ public class SecurityConfig {
     private CustomOAuth2UserService customOAuth2UserService;
 
     @Autowired(required = false)
+    private CustomOidcUserService customOidcUserService;
+
+    @Autowired(required = false)
     private OAuth2LoginSuccessHandler oauth2LoginSuccessHandler;
 
     @Autowired(required = false)
@@ -105,8 +109,10 @@ public class SecurityConfig {
                         // 인증 API. 로그인 전에 부르거나(로그인·회원가입·CSRF), 액세스 토큰이 만료된 뒤에 부른다(재발급·로그아웃).
                         // CSRF 는 그대로 검사한다(로그인 CSRF 방지). /api/me 는 아래 /api/** authenticated() 를 따른다.
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
+                        // 소셜 첫 가입(/api/auth/social-signup)은 로그인 전이고, 서명 쿠키 SOCIAL_SIGNUP 으로 제공자 식별자를 확인한다.
                         .requestMatchers(HttpMethod.POST,
-                                "/api/auth/login", "/api/auth/signup", "/api/auth/refresh", "/api/auth/logout").permitAll()
+                                "/api/auth/login", "/api/auth/signup", "/api/auth/social-signup",
+                                "/api/auth/refresh", "/api/auth/logout").permitAll()
                         // JSON API 중 공개 조회(인물·검색·작품 상세).
                         // 제목 검색(/api/search/titles)은 기록 작성 화면 전용이라 로그인이 필요하다(/api/**).
                         .requestMatchers(HttpMethod.GET, "/api/people/*", "/api/search",
@@ -169,9 +175,14 @@ public class SecurityConfig {
                         .loginPage("/auth/login")
                         .authorizationEndpoint(endpoint -> endpoint
                                 .authorizationRequestRepository(authorizationRequestRepository))
-                        .userInfoEndpoint(userInfo -> userInfo
-                                .userService(customOAuth2UserService)
-                        )
+                        // scope 에 openid 가 있는 등록(Google)은 OIDC 경로, 나머지(Naver)는 OAuth2 경로다. 둘 다 식별자만 읽는다.
+                        .userInfoEndpoint(userInfo -> {
+                            userInfo.userService(customOAuth2UserService);
+                            // 웹 슬라이스 테스트(@WebMvcTest)에는 이 @Service 가 없다. 운영 컨텍스트에서는 항상 있다.
+                            if (customOidcUserService != null) {
+                                userInfo.oidcUserService(customOidcUserService);
+                            }
+                        })
                         .failureHandler(oauth2LoginFailureHandler);
                 // 웹 슬라이스 테스트(@WebMvcTest)에는 핸들러 @Component 가 없다. 운영 컨텍스트에서는 항상 있다.
                 if (oauth2LoginSuccessHandler != null) {

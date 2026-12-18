@@ -61,7 +61,6 @@ public class ProdDataInitializer implements ApplicationRunner {
         userRepository.save(User.builder()
                 .username(ADMIN_USERNAME)
                 .password(passwordEncoder.encode(adminPassword))
-                .name("관리자")
                 .status(UserStatus.ACTIVE)
                 .role("ROLE_ADMIN")
                 .build());
@@ -80,7 +79,6 @@ public class ProdDataInitializer implements ApplicationRunner {
         userRepository.save(User.builder()
                 .username(DEMO_USERNAME)
                 .password(passwordEncoder.encode(demoPassword))
-                .name("데모")
                 .status(UserStatus.ACTIVE)
                 .role("ROLE_USER")
                 .build());

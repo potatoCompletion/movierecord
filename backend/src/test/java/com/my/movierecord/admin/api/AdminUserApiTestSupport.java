@@ -77,6 +77,8 @@ abstract class AdminUserApiTestSupport {
 
     @AfterEach
     void cleanUp() {
+        jdbcTemplate.update("delete from watch_record_emotion");
+        jdbcTemplate.update("delete from watch_record");
         refreshTokenRepository.deleteAll();
         userRepository.deleteAll();
     }
@@ -89,7 +91,6 @@ abstract class AdminUserApiTestSupport {
         return save(User.builder()
                 .username(username)
                 .password(STORED_PASSWORD)
-                .name("이름")
                 .nickname("별명_" + username)
                 .status(status)
                 .role(role)
@@ -101,6 +102,26 @@ abstract class AdminUserApiTestSupport {
         User saved = userRepository.save(user);
         jdbcTemplate.update("update users set created_at = ? where id = ?", createdAt, saved.getId());
         return saved;
+    }
+
+    /** 감정 태그 하나가 달린 감상 기록을 SQL 로 넣고 id 를 돌려준다. */
+    long saveRecord(User user) {
+        jdbcTemplate.update("""
+                insert into watch_record (title, watched_date, immersion, story, taste, rating, user_id, created_at, updated_at)
+                values ('기록', DATE '2026-03-01', 'GOOD', 'CONVINCING', 'MATCH', 4.5, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, user.getId());
+        Long id = jdbcTemplate.queryForObject("select max(id) from watch_record where user_id = ?", Long.class, user.getId());
+        jdbcTemplate.update("insert into watch_record_emotion (watch_record_id, emotion) values (?, 'FUNNY')", id);
+        return id;
+    }
+
+    int recordCount(User user) {
+        return jdbcTemplate.queryForObject("select count(*) from watch_record where user_id = ?", Integer.class, user.getId());
+    }
+
+    int emotionCount(long recordId) {
+        return jdbcTemplate.queryForObject("select count(*) from watch_record_emotion where watch_record_id = ?",
+                Integer.class, recordId);
     }
 
     UserStatus storedStatus(User user) {

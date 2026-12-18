@@ -42,10 +42,10 @@ class AdminUserListApiTest extends AdminUserApiTestSupport {
     }
 
     @Test
-    void 탈퇴한_관리자의_남은_토큰은_401() throws Exception {
-        User withdrawnAdmin = saveUser("au_gone", UserStatus.WITHDRAWN, "ROLE_ADMIN", LocalDateTime.now());
+    void 이용_정지된_관리자의_남은_토큰은_401() throws Exception {
+        User suspendedAdmin = saveUser("au_gone", UserStatus.SUSPENDED, "ROLE_ADMIN", LocalDateTime.now());
 
-        mockMvc.perform(as(withdrawnAdmin, get(USERS_URL)))
+        mockMvc.perform(as(suspendedAdmin, get(USERS_URL)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
@@ -74,7 +74,7 @@ class AdminUserListApiTest extends AdminUserApiTestSupport {
     // ===== 필터와 순서 =====
 
     @Test
-    void status_가_없으면_탈퇴하지_않은_회원을_관리자_승인대기_활성_순으로_준다() throws Exception {
+    void status_가_없으면_이용_정지되지_않은_회원을_관리자_승인대기_활성_순으로_준다() throws Exception {
         saveStatusSamples();
 
         mockMvc.perform(as(admin, get(USERS_URL)))
@@ -95,32 +95,32 @@ class AdminUserListApiTest extends AdminUserApiTestSupport {
     }
 
     @Test
-    void status_를_여러_개_받으면_합쳐서_주고_탈퇴_회원은_뒤에_둔다() throws Exception {
+    void status_를_여러_개_받으면_합쳐서_주고_이용_정지_회원은_뒤에_둔다() throws Exception {
         saveStatusSamples();
 
-        mockMvc.perform(as(admin, get(USERS_URL).param("status", "WITHDRAWN", "PENDING")))
+        mockMvc.perform(as(admin, get(USERS_URL).param("status", "SUSPENDED", "PENDING")))
                 .andExpect(status().isOk())
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(jsonPath("$[*].username", contains(
                         "au_pending_new", "au_pending_old",
-                        "au_withdrawn_new", "au_withdrawn_admin", "au_withdrawn_old")));
+                        "au_suspended_new", "au_suspended_admin", "au_suspended_old")));
     }
 
     @Test
     void 가입_시각이_같은_회원도_순서가_정해져_있다() throws Exception {
         LocalDateTime same = LocalDateTime.of(2026, 5, 1, 12, 0);
-        saveUser("au_first", UserStatus.WITHDRAWN, "ROLE_USER", same);
-        saveUser("au_second", UserStatus.WITHDRAWN, "ROLE_USER", same);
-        saveUser("au_third", UserStatus.WITHDRAWN, "ROLE_USER", same);
+        saveUser("au_first", UserStatus.SUSPENDED, "ROLE_USER", same);
+        saveUser("au_second", UserStatus.SUSPENDED, "ROLE_USER", same);
+        saveUser("au_third", UserStatus.SUSPENDED, "ROLE_USER", same);
 
-        mockMvc.perform(as(admin, get(USERS_URL).param("status", "WITHDRAWN")))
+        mockMvc.perform(as(admin, get(USERS_URL).param("status", "SUSPENDED")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].username", contains("au_third", "au_second", "au_first")));
     }
 
     @Test
     void 조건에_맞는_회원이_없으면_빈_목록() throws Exception {
-        mockMvc.perform(as(admin, get(USERS_URL).param("status", "WITHDRAWN")))
+        mockMvc.perform(as(admin, get(USERS_URL).param("status", "SUSPENDED")))
                 .andExpect(status().isOk())
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(jsonPath("$.length()").value(0));
@@ -140,7 +140,7 @@ class AdminUserListApiTest extends AdminUserApiTestSupport {
     @Test
     void 응답_필드와_일시_형식() throws Exception {
         User social = save(User.builder()
-                .username("au_social").password(STORED_PASSWORD).name("소셜이름")
+                .username("au_social").password(STORED_PASSWORD)
                 .status(UserStatus.ACTIVE).role("ROLE_USER")
                 .provider("GOOGLE").providerId(STORED_PROVIDER_ID)
                 .build(), LocalDateTime.of(2026, 12, 9, 21, 30));
@@ -156,7 +156,6 @@ class AdminUserListApiTest extends AdminUserApiTestSupport {
                 .andExpect(jsonPath(social0 + ".id", contains(social.getId().intValue())))
                 // 저장된 닉네임이 없으면 아이디
                 .andExpect(jsonPath(social0 + ".nickname", contains("au_social")))
-                .andExpect(jsonPath(social0 + ".name", contains("소셜이름")))
                 .andExpect(jsonPath(social0 + ".status", contains("ACTIVE")))
                 .andExpect(jsonPath(social0 + ".role", contains("USER")))
                 .andExpect(jsonPath(social0 + ".provider", contains("GOOGLE")))
@@ -171,9 +170,9 @@ class AdminUserListApiTest extends AdminUserApiTestSupport {
     }
 
     @Test
-    void 비밀번호와_소셜_식별자는_싣지_않는다() throws Exception {
+    void 비밀번호와_소셜_식별자와_이름은_싣지_않는다() throws Exception {
         save(User.builder()
-                .username("au_naver").password(STORED_PASSWORD).name("이름")
+                .username("au_naver").password(STORED_PASSWORD)
                 .status(UserStatus.ACTIVE).role("ROLE_USER")
                 .provider("NAVER").providerId(STORED_PROVIDER_ID)
                 .build(), LocalDateTime.of(2026, 3, 1, 9, 0));
@@ -181,9 +180,9 @@ class AdminUserListApiTest extends AdminUserApiTestSupport {
         String body = mockMvc.perform(as(admin, get(USERS_URL).param("status", "ACTIVE")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[0].keys()", containsInAnyOrder("id", "username", "nickname", "name", "status",
+                .andExpect(jsonPath("$[0].keys()", containsInAnyOrder("id", "username", "nickname", "status",
                         "role", "provider", "createdAt", "lastLoginAt", "self")))
-                .andExpect(jsonPath("$[1].keys()", containsInAnyOrder("id", "username", "nickname", "name", "status",
+                .andExpect(jsonPath("$[1].keys()", containsInAnyOrder("id", "username", "nickname", "status",
                         "role", "provider", "createdAt", "lastLoginAt", "self")))
                 .andReturn().getResponse().getContentAsString();
 
@@ -192,11 +191,11 @@ class AdminUserListApiTest extends AdminUserApiTestSupport {
 
     /** 저장 순서와 기대 순서가 겹치지 않게 섞어 저장한다. */
     private void saveStatusSamples() {
-        saveUser("au_withdrawn_old", UserStatus.WITHDRAWN, "ROLE_USER", LocalDateTime.of(2026, 1, 10, 9, 0));
+        saveUser("au_suspended_old", UserStatus.SUSPENDED, "ROLE_USER", LocalDateTime.of(2026, 1, 10, 9, 0));
         saveUser("au_active_new", UserStatus.ACTIVE, "ROLE_USER", LocalDateTime.of(2026, 6, 1, 9, 0));
         saveUser("au_pending_old", UserStatus.PENDING, "ROLE_USER", LocalDateTime.of(2026, 2, 1, 9, 0));
-        saveUser("au_withdrawn_new", UserStatus.WITHDRAWN, "ROLE_USER", LocalDateTime.of(2026, 7, 1, 9, 0));
-        saveUser("au_withdrawn_admin", UserStatus.WITHDRAWN, "ROLE_ADMIN", LocalDateTime.of(2026, 4, 1, 9, 0));
+        saveUser("au_suspended_new", UserStatus.SUSPENDED, "ROLE_USER", LocalDateTime.of(2026, 7, 1, 9, 0));
+        saveUser("au_suspended_admin", UserStatus.SUSPENDED, "ROLE_ADMIN", LocalDateTime.of(2026, 4, 1, 9, 0));
         saveUser("au_pending_new", UserStatus.PENDING, "ROLE_USER", LocalDateTime.of(2026, 3, 1, 9, 0));
         saveUser("au_active_old", UserStatus.ACTIVE, "ROLE_USER", LocalDateTime.of(2026, 1, 5, 9, 0));
     }

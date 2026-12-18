@@ -24,9 +24,10 @@ class OAuthAttributesTest {
 
         assertThat(result.providerId()).isEqualTo("google123");
         assertThat(result.provider()).isEqualTo("GOOGLE");
-        assertThat(result.name()).isEqualTo("홍길동");
-        assertThat(result.email()).isEqualTo("hong@gmail.com");
         assertThat(result.nameAttributeKey()).isEqualTo("sub");
+        // 이름·이메일이 응답에 있어도 버린다. 인증 주체에 남는 속성은 식별자 하나뿐이다.
+        assertThat(result.attributes()).containsExactly(Map.entry("sub", "google123"));
+        assertThat(result.toString()).doesNotContain("홍길동", "hong@gmail.com");
     }
 
     @Test
@@ -44,10 +45,9 @@ class OAuthAttributesTest {
 
         assertThat(result.providerId()).isEqualTo("naver456");
         assertThat(result.provider()).isEqualTo("NAVER");
-        assertThat(result.name()).isEqualTo("김철수");
-        assertThat(result.email()).isEqualTo("kim@naver.com");
         assertThat(result.nameAttributeKey()).isEqualTo("id");
-        assertThat(result.attributes()).containsKey("id");
+        assertThat(result.attributes()).containsExactly(Map.entry("id", "naver456"));
+        assertThat(result.toString()).doesNotContain("김철수", "kim@naver.com");
     }
 
     @Test
@@ -75,6 +75,26 @@ class OAuthAttributesTest {
                 .isInstanceOf(OAuth2AuthenticationException.class)
                 .satisfies(ex -> assertThat(((OAuth2AuthenticationException) ex).getError().getErrorCode())
                         .isEqualTo("missing_provider_id"));
+    }
+
+    @Test
+    @DisplayName("Naver 가 제공 정보 없이 식별자만 줘도 로그인 식별이 된다")
+    void ofNaver_idOnly_returnsAttributes() {
+        OAuthAttributes result = OAuthAttributes.of("naver", "response",
+                Map.of("resultcode", "00", "response", Map.of("id", "naver-only-id")));
+
+        assertThat(result.providerId()).isEqualTo("naver-only-id");
+    }
+
+    @Test
+    @DisplayName("식별자가 너무 길거나 제어 문자가 있으면 거절한다")
+    void invalidProviderId_throwsException() {
+        for (String id : new String[] {"a".repeat(256), "ab\ncd", " "}) {
+            assertThatThrownBy(() -> OAuthAttributes.of("google", "sub", Map.of("sub", id)))
+                    .isInstanceOf(OAuth2AuthenticationException.class)
+                    .satisfies(ex -> assertThat(((OAuth2AuthenticationException) ex).getError().getErrorCode())
+                            .isEqualTo("missing_provider_id"));
+        }
     }
 
     @Test

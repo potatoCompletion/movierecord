@@ -153,7 +153,7 @@ class MyPageNicknameApiTest extends MyPageApiTestSupport {
 
     @Test
     void 탈퇴한_사용자의_남은_토큰으로는_바꿀_수_없다() throws Exception {
-        User withdrawn = saveUser("mp_gone", "떠난이", UserStatus.WITHDRAWN);
+        User withdrawn = saveUser("mp_gone", "떠난이", UserStatus.SUSPENDED);
 
         mockMvc.perform(withCsrf(as(withdrawn, nicknamePatch("새이름"))))
                 .andExpect(status().isUnauthorized())

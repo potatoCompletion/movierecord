@@ -107,7 +107,7 @@ public class TokenService {
         return issue(user, token.getFamilyId());
     }
 
-    /** 회원 탈퇴/강제 로그아웃 시 해당 사용자의 모든 리프레시 토큰을 폐기한다(재갱신 차단). 조건부 UPDATE 한 번이다. */
+    /** 이용 정지·회원 탈퇴·강제 로그아웃 시 해당 사용자의 모든 리프레시 토큰을 폐기한다(재갱신 차단). 조건부 UPDATE 한 번이다. */
     @Transactional
     public void revokeAllForUser(Long userId) {
         refreshTokenRepository.revokeAllOfUserIfActive(userId, LocalDateTime.now(clock));

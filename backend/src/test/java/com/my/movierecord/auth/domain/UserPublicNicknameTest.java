@@ -44,6 +44,6 @@ class UserPublicNicknameTest {
     }
 
     private static User user(String username, String nickname) {
-        return User.builder().username(username).password("x").name("이름").nickname(nickname).build();
+        return User.builder().username(username).password("x").nickname(nickname).build();
     }
 }

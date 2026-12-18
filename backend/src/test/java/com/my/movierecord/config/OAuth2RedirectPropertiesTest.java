@@ -19,7 +19,8 @@ class OAuth2RedirectPropertiesTest {
             .withPropertyValues(
                     "app.auth.oauth2-redirect.success=/records",
                     "app.auth.oauth2-redirect.pending=/auth/login?disabled",
-                    "app.auth.oauth2-redirect.withdrawn=/auth/login?withdrawn",
+                    "app.auth.oauth2-redirect.suspended=/auth/login?suspended",
+                    "app.auth.oauth2-redirect.social-signup=/auth/signup?social",
                     "app.auth.oauth2-redirect.cancelled=/auth/login?error",
                     "app.auth.oauth2-redirect.failed=/auth/login?error");
 

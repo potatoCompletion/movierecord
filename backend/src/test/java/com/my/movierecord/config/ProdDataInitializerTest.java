@@ -48,7 +48,6 @@ class ProdDataInitializerTest {
         verify(userRepository, times(2)).save(captor.capture());
         User demo = captor.getAllValues().get(1);
         assertThat(demo.getUsername()).isEqualTo("demo");
-        assertThat(demo.getName()).isEqualTo("데모");
         assertThat(demo.getStatus()).isEqualTo(UserStatus.ACTIVE);
         assertThat(demo.getRole()).isEqualTo("ROLE_USER");
         assertThat(demo.getPassword()).isEqualTo("encoded:demo-pw");

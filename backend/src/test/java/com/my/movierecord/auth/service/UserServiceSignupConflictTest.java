@@ -37,7 +37,6 @@ class UserServiceSignupConflictTest {
         userRepository.saveAndFlush(User.builder()
                 .username("race_user")
                 .password("{noop}x")
-                .name("먼저 가입")
                 .nickname("race_first")
                 .status(UserStatus.PENDING)
                 .build());
@@ -50,7 +49,7 @@ class UserServiceSignupConflictTest {
 
     private static SignupForm form(String username) {
         SignupForm form = new SignupForm();
-        form.setName("나중 가입");
+        form.setAgeConfirmed(true);
         form.setUsername(username);
         form.setPassword("pass12345");
         form.setPasswordConfirm("pass12345");

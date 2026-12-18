@@ -39,8 +39,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private void authenticate(JwtProvider.AccessTokenClaims claims, HttpServletRequest request) {
-        CustomUserPrincipal principal = new CustomUserPrincipal(
-                claims.username(), null, claims.nickname(), claims.role());
+        CustomUserPrincipal principal = CustomUserPrincipal.fromAccessToken(
+                claims.username(), claims.userId(), claims.nickname(), claims.role());
         UsernamePasswordAuthenticationToken authentication =
                 new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
         authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));

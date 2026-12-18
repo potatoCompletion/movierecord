@@ -53,7 +53,6 @@ class TokenServiceRevocationIntegrationTest {
         user = userRepository.save(User.builder()
                 .username("revoke-it")
                 .password("{noop}pw")
-                .name("폐기")
                 .nickname("revoke-it")
                 .status(UserStatus.ACTIVE)
                 .role("ROLE_USER")
@@ -84,7 +83,7 @@ class TokenServiceRevocationIntegrationTest {
     @DisplayName("사용자가 ACTIVE 가 아니면 재발급은 401 이고, 그 family 의 토큰은 폐기된 채로 남는다")
     void inactiveUser_revokesFamilyDurably() {
         TokenPair pair = tokenService.issueTokenPair(user);
-        ReflectionTestUtils.setField(user, "status", UserStatus.WITHDRAWN);
+        ReflectionTestUtils.setField(user, "status", UserStatus.SUSPENDED);
         user = userRepository.save(user);
 
         assertThatThrownBy(() -> tokenService.refresh(pair.refreshToken()))

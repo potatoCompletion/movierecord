@@ -44,7 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * 아이디·비밀번호 로그인({@code POST /api/auth/login}) 결과를 {계정 종류} × {비밀번호 일치 여부} 전 조합으로 검증한다.
  *
- * <p>계정 상태 안내(403 {@code ACCOUNT_PENDING}, {@code ACCOUNT_WITHDRAWN})는 비밀번호가 맞았을 때만 노출되어야 하고,
+ * <p>계정 상태 안내(403 {@code ACCOUNT_PENDING}, {@code ACCOUNT_SUSPENDED})는 비밀번호가 맞았을 때만 노출되어야 하고,
  * 그 밖의 실패(없는 아이디, 틀린 비밀번호, 소셜 전용 계정)는 모두 같은 401 {@code INVALID_CREDENTIALS}여야 한다.
  * 응답 시간도 계정 유무·상태를 드러내지 않도록 모든 실패가 비밀번호 비교를 한 번 거치는지 센다.
  *
@@ -80,11 +80,10 @@ class PasswordLoginFailureTest {
         given(tokenService.issueTokenPair(any())).willReturn(new TokenPair("access", "refresh"));
         save(formUser("fl_active", UserStatus.ACTIVE));
         save(formUser("fl_pending", UserStatus.PENDING));
-        save(formUser("fl_withdrawn", UserStatus.WITHDRAWN));
+        save(formUser("fl_suspended", UserStatus.SUSPENDED));
         save(User.builder()
                 .username("fl_oauth")
                 .password("{noop}" + OAUTH_SENTINEL)
-                .name("소셜사용자")
                 .status(UserStatus.ACTIVE)
                 .role("ROLE_USER")
                 .provider("GOOGLE")
@@ -105,8 +104,8 @@ class PasswordLoginFailureTest {
             "fl_active          , " + WRONG_PASSWORD + "     , 401 , INVALID_CREDENTIALS",
             "fl_pending         , " + PASSWORD + "           , 403 , ACCOUNT_PENDING",
             "fl_pending         , " + WRONG_PASSWORD + "     , 401 , INVALID_CREDENTIALS",
-            "fl_withdrawn       , " + PASSWORD + "           , 403 , ACCOUNT_WITHDRAWN",
-            "fl_withdrawn       , " + WRONG_PASSWORD + "     , 401 , INVALID_CREDENTIALS",
+            "fl_suspended       , " + PASSWORD + "           , 403 , ACCOUNT_SUSPENDED",
+            "fl_suspended       , " + WRONG_PASSWORD + "     , 401 , INVALID_CREDENTIALS",
             "fl_oauth           , " + OAUTH_SENTINEL + "     , 401 , INVALID_CREDENTIALS",
             "fl_oauth           , " + WRONG_PASSWORD + "     , 401 , INVALID_CREDENTIALS",
     })
@@ -128,7 +127,7 @@ class PasswordLoginFailureTest {
             "fl_oauth     , " + WRONG_PASSWORD,
             "fl_active    , " + WRONG_PASSWORD,
             "fl_pending   , " + WRONG_PASSWORD,
-            "fl_withdrawn , " + WRONG_PASSWORD,
+            "fl_suspended , " + WRONG_PASSWORD,
     })
     void 모든_실패_경로는_비밀번호_비교를_한번_거친다(String username, String password) throws Exception {
         // 워밍업: 더미 해시는 첫 "없는 아이디" 요청 때 한 번 만들어지므로(encode), 측정 전에 끝내 둔다.
@@ -144,7 +143,7 @@ class PasswordLoginFailureTest {
     @ParameterizedTest(name = "{0} → {1}, 토큰 미발급")
     @CsvSource({
             "fl_pending   , ACCOUNT_PENDING",
-            "fl_withdrawn , ACCOUNT_WITHDRAWN",
+            "fl_suspended , ACCOUNT_SUSPENDED",
     })
     void 상태_안내_응답은_로그인_성공_처리를_거치지_않는다(String username, String expectedCode) throws Exception {
         MvcResult result = login(username, PASSWORD)
@@ -192,7 +191,6 @@ class PasswordLoginFailureTest {
         return User.builder()
                 .username(username)
                 .password(passwordEncoder.encode(PASSWORD))
-                .name("테스터")
                 .status(status)
                 .role("ROLE_USER")
                 .build();
