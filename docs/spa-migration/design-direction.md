@@ -1,6 +1,6 @@
 # Murabel React SPA 디자인 방향 제안
 
-작성일 2026-12-08. 근거 자료: `docs/images/*.png` 7장, `DESIGN.md`(2026-10-02 정적 분석), `backend/src/main/resources/static/css/colors_and_type.css`, `backend/src/main/resources/templates/**`, `.design-sync/previews/*.prompt.md`, `.design-sync/conventions.md`, 그리고 `origin/master` 의 PR #14(영화관별 예매하기 드롭다운, `fd67d82`·`1e01009`). 저장소 파일은 수정하지 않았다.
+작성일 2026-12-08. 근거 자료: `docs/images/*.png` 7장, `DESIGN.md`(2026-10-02 정적 분석), `backend/src/main/resources/static/css/colors_and_type.css`, `backend/src/main/resources/templates/**`, `.design-sync/previews/*.prompt.md`, `.design-sync/conventions.md`(`.design-sync/`는 2026-12 에 지웠다, 이력에 있음), 그리고 `origin/master` 의 PR #14(영화관별 예매하기 드롭다운, `fd67d82`·`1e01009`). 저장소 파일은 수정하지 않았다.
 
 > 표기: **확인 필요** 는 라이선스·브라우저 지원·라이브러리 동작 중 이 문서 작성 시점에 직접 검증하지 못한 항목이다. 수치(hex, px)는 제안값이며 구현 시 대비 검사기로 재확인한다.
 
@@ -319,7 +319,7 @@ Hahmlet 를 고른 이유: 한글·라틴이 한 디자이너 손에서 짝지�
 
 ## 3. React 컴포넌트 인벤토리
 
-상태 약어: **H** hover · **F** focus-visible · **A** active/pressed · **S** selected/checked · **D** disabled · **L** loading · **E** empty · **Err** error. 출처는 현재 템플릿/클래스 또는 `.design-sync` 프리뷰.
+상태 약어: **H** hover · **F** focus-visible · **A** active/pressed · **S** selected/checked · **D** disabled · **L** loading · **E** empty · **Err** error. 출처는 작성 당시 템플릿/클래스 또는 `.design-sync` 프리뷰(지금은 둘 다 지웠다, 이력에 있음).
 
 ### 3-1. 레이아웃 · 크롬
 
