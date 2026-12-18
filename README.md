@@ -2,7 +2,7 @@
 
 ![CI](https://github.com/potatoCompletion/movierecord/actions/workflows/ci.yml/badge.svg?branch=master)
 
-영화·TV 시리즈 감상 기록 웹 서비스입니다. TMDB·KOBIS·OMDb API로 홈 화면과 작품 상세를 구성하고, 통합 검색으로 찾은 작품에 별점·감정·몰입감·스토리·취향 일치도를 기록합니다. Thymeleaf 서버 렌더링 화면을 React SPA로 점진 전환하고 있으며, 인물 상세와 로그인·회원가입은 SPA로 동작합니다.
+영화·TV 시리즈 감상 기록 웹 서비스입니다. TMDB·KOBIS·OMDb API로 홈 화면과 작품 상세를 구성하고, 통합 검색으로 찾은 작품에 별점·감정·몰입감·스토리·취향 일치도를 기록합니다. 화면은 모두 React SPA(nginx가 서빙)이고, Spring Boot는 JSON API와 소셜 로그인을 맡습니다. Thymeleaf 서버 렌더링 화면 15개를 화면 단위로 옮겼습니다(2026-12 완료).
 
 영화를 좋아하는 개발자로서, 평소 이용하던 여러 영화 커뮤니티 사이트의 불편한 점은 덜고 각 사이트의 장점은 살려 '영화 애호가들이 사용하기 좋은' 영화 사이트를 만들고 싶었습니다.
 
@@ -17,7 +17,6 @@
 ![Spring Security](https://img.shields.io/badge/Spring_Security-6DB33F?style=flat-square&logo=springsecurity&logoColor=white)
 ![JWT](https://img.shields.io/badge/JWT-000000?style=flat-square&logo=jsonwebtokens&logoColor=white)
 ![Spring Data JPA](https://img.shields.io/badge/Spring_Data_JPA-6DB33F?style=flat-square&logo=spring&logoColor=white)
-![Thymeleaf](https://img.shields.io/badge/Thymeleaf-005F0F?style=flat-square&logo=thymeleaf&logoColor=white)
 ![React](https://img.shields.io/badge/React_19-20232A?style=flat-square&logo=react&logoColor=61DAFB)
 ![React Router](https://img.shields.io/badge/React_Router_8-CA4245?style=flat-square&logo=reactrouter&logoColor=white)
 ![TanStack Query](https://img.shields.io/badge/TanStack_Query_5-FF4154?style=flat-square&logo=reactquery&logoColor=white)
@@ -41,7 +40,7 @@
 
 - **세션 없는 인증**: JWT 액세스 토큰과 서버에 보관하는 리프레시 토큰을 씁니다. 리프레시 토큰은 SHA-256 해시로 DB에 두고, 재발급할 때마다 이전 토큰을 폐기하고 재사용을 탐지해 탈취에 대응합니다. 동시 재발급 요청은 조건부 UPDATE 하나로 하나만 통과시킵니다. 대가: 이미 발급된 액세스 토큰은 서버가 회수할 수 없어 강제 탈퇴 후에도 최대 15분간 유효합니다. 액세스 토큰 TTL을 짧게 잡은 이유이고, 블랙리스트는 필요해질 때의 선택지로 남겼습니다. → [docs/auth.md](docs/auth.md#2-토큰-기반-stateless-인증--jwt-액세스-토큰--서버-보관-리프레시-토큰)
 - **화면 중요도에 따른 장애 격리**: 외부 API를 Resilience4j로 감쌉니다. 핵심 콘텐츠는 503으로 명확히 실패시키고, 부가 영역(평점·예매 링크·스포트라이트 등)은 빈 결과로 대체해 화면은 그대로 렌더링합니다. 대가: 부가 정보가 빠진 화면이 나갈 수 있습니다. 예를 들어 OMDb 평점은 1s/2s 타임아웃 뒤 배지 없이 렌더합니다. → [docs/resilience.md](docs/resilience.md#중요도별-장애-대응-정책)
-- **점진적 SPA 전환과 spec-first API**: 화면 단위로 React SPA로 옮기고, 옮긴 경로만 nginx가 SPA로 서빙합니다. API 계약은 [api/openapi.yaml](api/openapi.yaml)에 먼저 씁니다. 여기서 백엔드 인터페이스(openapi-generator)와 프런트 클라이언트(orval)를 생성하고, 계약 테스트로 응답이 스펙과 맞는지 확인합니다. 전환 기간에는 서버 렌더링과 SPA가 함께 돌아 인증 경로가 두 갈래(JSON 로그인, 서버 렌더링 폼의 `_csrf`)입니다. → [docs/spa-migration/README.md](docs/spa-migration/README.md)
+- **화면 단위 SPA 전환과 spec-first API**: 화면을 하나씩 React SPA로 옮기며 옮긴 경로만 nginx가 SPA로 서빙했고, 모두 옮긴 뒤 서버 렌더링 코드를 지웠습니다. API 계약은 [api/openapi.yaml](api/openapi.yaml)에 먼저 씁니다. 여기서 백엔드 인터페이스(openapi-generator)와 프런트 클라이언트(orval)를 생성하고, 계약 테스트로 응답이 스펙과 맞는지 확인합니다. → [docs/spa-migration/README.md](docs/spa-migration/README.md)
 - **관측 데이터를 서버 외부로 분리**: 지표·로그·알람을 CloudWatch로 보내, 서버가 죽어도 마지막 상태가 남습니다. → [docs/monitoring.md](docs/monitoring.md)
 - **포스터 이미지를 CDN에서 직접 서빙**: TMDB 이미지 경로만 저장하고, 브라우저가 TMDB CDN에서 직접 받습니다. → [docs/external-api.md](docs/external-api.md#4-이미지-서빙--tmdb-cdn-직접-참조)
 
@@ -62,7 +61,7 @@
 
 | 분류 | 기술 | 선택 이유 |
 |------|------|---------|
-| Backend | Java 21, Spring Boot 4.0.5, Spring Data JPA, Thymeleaf, Gradle 9.4 | Record·패턴 매칭으로 간결한 DTO·분기. 아직 전환하지 않은 화면은 Thymeleaf 서버 렌더링 |
+| Backend | Java 21, Spring Boot 4.0.5, Spring Data JPA, Gradle 9.4 | Record·패턴 매칭으로 간결한 DTO·분기. 화면 없이 JSON API만 제공 |
 | Frontend | React 19, React Router 8, TanStack Query 5, TypeScript 6, Vite 8, Vitest | 화면 단위 점진 전환. 빌드 결과는 nginx 이미지에 넣어 별도 Node 서버 없이 서빙 |
 | API 계약 | OpenAPI 3.0.3, openapi-generator 7.28(백엔드 인터페이스), orval 8(프런트 클라이언트), Redocly CLI(lint) | 스펙 하나에서 백엔드 인터페이스와 프런트 클라이언트를 함께 생성 |
 | Security | Spring Security, jjwt 0.12.6, OAuth2 Client(Google·Naver) | JSON 로그인과 OAuth2를 한 필터 체인에서 처리. 세션 없는 stateless 인증, 리프레시 토큰은 DB 원장(SHA-256 해시) |
@@ -78,10 +77,12 @@ AWS EC2 단일 인스턴스에서 Docker Compose로 nginx · Spring Boot · MySQ
 
 | 요청 경로 | 처리 |
 |-----------|------|
-| `/person/*`, `/auth/login`, `/auth/signup` | nginx가 SPA(`index.html`) 서빙 |
+| 화면(`/`, `/search`, `/movie/*`, `/tv/*`, `/person/*`, `/records…`, `/my-page…`, `/admin/members`, `/auth/login`, `/auth/signup`) | nginx가 SPA(`index.html`) 서빙 |
 | `/spa-assets/*` | nginx가 SPA 빌드 산출물 서빙(장기 캐시) |
+| `/images/*` | nginx가 로고 이미지 서빙 |
 | `/api/*` | Spring Boot JSON API (spec-first) |
-| 그 밖의 화면 (`/`, `/search`, `/movie/*`, `/tv/*`, `/records/*`, `/my-page/*`, `/admin/*`), OAuth2 리다이렉트 | Spring Boot (Thymeleaf 서버 렌더링) |
+| OAuth2 리다이렉트, `POST /auth/logout`(로그아웃 대체 경로) | Spring Boot |
+| 그 밖의 경로 | Spring이 404를 주면 nginx가 SPA 404 화면으로 |
 
 nginx는 IP 단위 요청 제한(일반·로그인/회원가입·토큰 재발급 구역)과 SPA 경로의 보안 헤더(CSP 등)를 맡습니다.
 
@@ -107,8 +108,8 @@ docs/       설계·운영 문서, 다이어그램, 스크린샷
 
 - **로그인**: `POST /api/auth/login`(아이디·비밀번호, JSON)과 Google·Naver OAuth2를 씁니다. 폼 로그인은 없습니다.
 - **토큰**: 액세스 토큰은 JWT(HS256)를 HttpOnly 쿠키 `ACCESS_TOKEN`(15분)으로, 리프레시 토큰은 HttpOnly 쿠키 `REFRESH_TOKEN`(14일, `Path=/api/auth`)으로 발급합니다. 리프레시 토큰은 SHA-256 해시로 DB `refresh_tokens`에 저장합니다. 재발급할 때마다 이전 토큰을 폐기하고, 이미 쓴 토큰이 다시 오면 같은 로그인 묶음(family) 전체를 폐기합니다.
-- **CSRF**: Spring Security `csrf.spa()` 를 씁니다. SPA는 CSRF 쿠키(운영 `__Host-XSRF-TOKEN`, 로컬 http `XSRF-TOKEN`, [docs/auth.md 3장](docs/auth.md#3-인증-api와-csrf)) 값을 `X-XSRF-TOKEN` 헤더로, 서버 렌더링 폼은 `_csrf` 파라미터로 보냅니다. SPA는 `GET /api/auth/csrf`로 토큰을 받습니다.
-- **권한**: `ROLE_USER`, `ROLE_ADMIN`. 홈·검색·작품·인물 상세와 기록 목록·상세는 공개입니다. 기록 작성·마이페이지·`/api/me`는 로그인이 필요하고, `/admin/**`는 관리자만 접근합니다.
+- **CSRF**: Spring Security `csrf.spa()` 를 씁니다. SPA는 CSRF 쿠키(운영 `__Host-XSRF-TOKEN`, 로컬 http `XSRF-TOKEN`, [docs/auth.md 3장](docs/auth.md#3-인증-api와-csrf)) 값을 `X-XSRF-TOKEN` 헤더로 보냅니다. SPA는 `GET /api/auth/csrf`로 토큰을 받습니다.
+- **권한**: `ROLE_USER`, `ROLE_ADMIN`. 홈·검색·작품·인물 상세와 기록 목록·상세는 공개입니다. 기록 작성·마이페이지·`/api/me`는 로그인이 필요하고, `/api/admin/**`는 관리자만 접근합니다.
 - **가입 상태**: 가입(또는 첫 OAuth2 로그인) 시 `PENDING` → 관리자 승인 시 `ACTIVE` → 강제 탈퇴 시 `WITHDRAWN`(리프레시 토큰 일괄 폐기).
 
 리프레시 토큰 재발급(`POST /api/auth/refresh`)은 다음과 같이 판정합니다. 만료된 토큰은 그 토큰만 폐기하고 401을 돌려주며, 그림에서는 생략했습니다.
@@ -201,7 +202,6 @@ cd frontend && npm run lint && npm run typecheck && npm test   # 프런트엔드
 | `nginx-config` | 운영 nginx 설정 `nginx -t` 검사 |
 | `compose-config` | docker compose 설정 검사, nginx 마운트 목록 일치 검사 |
 | `deploy-scripts` | 배포 스크립트 `bash -n`·shellcheck, 이미지 빌드 계획 스크립트 테스트 |
-| `backend-js` | 서버 렌더링 화면 JS 테스트(`node --test`) |
 
 master에서 CI가 성공하면 [CD](.github/workflows/cd.yml)가 이어서 실행됩니다.
 
