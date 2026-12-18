@@ -1,6 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-// 서버 렌더링 화면의 로그아웃도 같은 키를 지운다.
-import serverLogout from '../../../backend/src/main/resources/static/js/logout.js?raw';
 import {
   clearAllDrafts,
   DRAFT_KEY_PREFIX,
@@ -84,8 +82,16 @@ describe('draftStorage', () => {
     }).not.toThrow();
   });
 
-  it('서버 렌더링 화면의 logout.js 가 같은 키를 쓴다', () => {
-    expect(serverLogout).toContain(`'${DRAFT_KEY_PREFIX}'`);
-    expect(serverLogout).toContain(`'${DRAFTS_CLEARED_AT_KEY}'`);
+  // 키 이름은 배포된 브라우저의 localStorage 에 이미 남아 있다. 바꾸면 예전 임시 저장을 읽지도 지우지도 못한다.
+  it('키 이름은 그대로 둔다', () => {
+    expect(DRAFT_KEY_PREFIX).toBe('movierecord:record-draft:');
+    expect(DRAFTS_CLEARED_AT_KEY).toBe('movierecord:record-drafts-cleared-at');
+  });
+
+  it('로그아웃 정리는 접두사가 같은 키만 지우고 정리 시각을 남긴다', () => {
+    localStorage.setItem('other', 'x');
+    localStorage.setItem('movierecord:record-draft:9:new', '{');
+    clearAllDrafts();
+    expect(Object.keys(localStorage).sort()).toEqual(['movierecord:record-drafts-cleared-at', 'other'].sort());
   });
 });
