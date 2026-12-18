@@ -170,7 +170,7 @@ nginx가 맨 앞에서 TLS를 종단한다는 전제입니다. 앞에 로드밸�
 
 **nginx가 직접 만드는 리다이렉트**: 80·443 server 모두 `absolute_redirect off`라 끝 `/` 301, 예전 폼 POST의 303 같은 리다이렉트의 `Location`이 상대 경로(`/auth/login` 등)입니다. 80 → 443 리다이렉트는 `X-Forwarded-Host`와 같은 `$app_forwarded_host`(두 도메인만 그대로, 그 밖은 `mu-ra-bel.com`)로 만들고, ACME 확인 경로(`/.well-known/acme-challenge/`)는 https로 리다이렉트하지 않습니다(디렉터리를 끝 `/` 없이 요청할 때만 상대 경로 301). 웹 스모크가 임의 Host를 보내도 `Location`에 그 Host가 나오지 않는지 확인합니다.
 
-**Spring이 내주는 정적 파일의 캐시**: 서버 렌더링 화면의 정적 파일(`static/` 아래 모든 파일. `/images/`는 nginx가 웹 이미지에서 주므로 Spring까지 가지 않는다)은 `Cache-Control: no-cache, private`와 `Last-Modified`로 나갑니다(`spring.web.resources.cache.cachecontrol.no-cache=true`, `cache-private=true`). 파일명에 해시가 없으므로 브라우저는 저장하되 쓸 때마다 재검증하고, 바뀌지 않았으면 304로 본문을 다시 받지 않습니다. 그래서 배포 직후에도 새 HTML과 예전 CSS·JS가 섞이지 않습니다. 정적 응답에도 CSRF 쿠키(운영 `__Host-XSRF-TOKEN`, 로컬 http `XSRF-TOKEN`)가 실릴 수 있어 공유 캐시에는 두지 않습니다(`private`). 이 값은 리소스 핸들러가 파일을 내준 응답에만 붙고, Spring Security는 응답에 `Cache-Control`이 이미 있으면 기본값(`no-store`)을 덧씌우지 않습니다. 404·리다이렉트·HTML·API 응답은 지금처럼 `no-store`입니다. nginx에서 경로별로 헤더를 바꾸지 않은 것은 그 경로의 404·리다이렉트 응답까지 `no-store`를 잃기 때문입니다. `local` 프로필은 개발 중 바로 반영되게 `no-store`로 덮습니다(`no-store, private`).
+**Spring은 정적 파일을 내주지 않습니다**: 서버 렌더링 화면을 지우며 `static/`도 지웠고 리소스 핸들러를 껐습니다(`spring.web.resources.add-mappings=false`). Spring 응답은 API·리다이렉트·오류뿐이고 Spring Security 기본값(`Cache-Control: no-store`)을 그대로 씁니다. 화면·빌드 자산·로고는 위 표대로 nginx가 웹 이미지에서 줍니다. 처리기가 없는 경로에 Spring이 주는 404는 `Problem` JSON이고, nginx가 이를 SPA 404 화면으로 바꿉니다(로그인 여부와 관계없이 404이며 로그인 화면으로 302를 보내지 않습니다).
 
 **운영 설정은 이미지에 굽지 않고 마운트합니다.** `docker-compose.yml`이 `nginx/default.conf`와 `nginx/snippets/`를 서버 저장소에서 마운트합니다(certbot webroot·인증서 마운트도 그대로입니다). 이유는 다음과 같습니다.
 
@@ -189,16 +189,15 @@ curl -sI https://<도메인>/records                 # 위와 같음(SPA 목록)
 curl -sI https://<도메인>/records/new             # 위와 같음(SPA 작성 화면. 로그인 확인은 화면이 한다)
 curl -sI https://<도메인>/my-page                 # 위와 같음(SPA 마이페이지. 로그인 확인은 화면이 한다)
 curl -sI https://<도메인>/admin/members           # 위와 같음(SPA 회원 관리. 관리자 확인은 화면과 API 가 한다)
-curl -sI https://<도메인>/admin/users             # 302, location 이 /auth/login 으로 시작(Spring. 비로그인)
+curl -sI https://<도메인>/admin/users             # 404 + text/html(SPA 404 화면. 예전 서버 화면의 리다이렉트는 없앴다)
 curl -sI https://<도메인>/spa-assets/<파일명>     # cache-control: public, max-age=31536000, immutable
 curl -sI https://<도메인>/                         # 200, text/html, cache-control: no-cache(SPA 홈)
 curl -sI https://<도메인>/images/murabel_logo.png  # 200, content-type image/png, cache-control: no-cache, etag(nginx. 푸터의 tmdb-logo.svg 도 같다)
 curl -sI https://<도메인>/images/no-such-file.png  # 404(nginx)
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<도메인>/records   # 405(nginx. Spring 으로 가지 않는다)
-curl -sI https://<도메인>/no-such-page            # Spring 이 404 면 404 + text/html + cache-control: no-cache(SPA 404 화면). 비로그인이면 Spring Security 가 먼저 로그인 화면으로 302 를 줄 수 있다
+curl -sI https://<도메인>/no-such-page            # 404 + text/html + cache-control: no-cache(SPA 404 화면). 로그인 여부와 관계없다
 curl -s https://<도메인>/api/no-such-api          # Problem JSON(Spring 응답 그대로. 비로그인이면 401)
-curl -sI https://<도메인>/css/style.css           # cache-control: no-cache, private, last-modified
-curl -sI -H "If-Modified-Since: $(curl -sI https://<도메인>/css/style.css | sed -n 's/^[Ll]ast-[Mm]odified: //p' | tr -d '\r')" https://<도메인>/css/style.css   # 304
+curl -sI https://<도메인>/css/style.css           # 404 + text/html(SPA 404 화면. 서버 렌더링 정적 파일은 지웠다)
 curl -sI http://<도메인>/records                  # 301, location: https://<도메인>/records
 docker logs movierecord-nginx 2>&1 | grep -E 'emerg|alert|crit'   # 출력이 없어야 한다
 docker compose exec -T nginx id                    # uid=10002(movierecord-web) gid=10002(movierecord-web) (서버 저장소에서)
