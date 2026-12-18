@@ -235,7 +235,7 @@ class PersonApiContractTest {
                 .andExpect(content().string(not(containsString("IllegalStateException"))));
     }
 
-    /** 숫자로 읽을 수 없는 값(문자·소수·Long 범위 초과)은 서버 렌더링 화면의 404 와 달리 API 에서는 400 이다. */
+    /** 숫자로 읽을 수 없는 값(문자·소수·Long 범위 초과)은 404 가 아니라 400 이다. */
     @ParameterizedTest
     @ValueSource(strings = {"abc", "1.5", "99999999999999999999"})
     void 숫자가_아닌_ID_400_INVALID_PARAMETER(String rawId) throws Exception {

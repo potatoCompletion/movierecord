@@ -48,8 +48,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * 더한 형태로, {@code api/openapi.yaml}의 {@code Problem} 스키마와 같다.
  *
  * <p>범위는 {@link ApiController}가 붙은 컨트롤러로 한정하고, 우선순위를 높여 같은 예외를 다루는
- * {@code GlobalExceptionHandler}보다 먼저 고르게 한다. Thymeleaf 페이지 컨트롤러({@code @Controller})와 기존
- * {@code /api/tmdb/*}({@code @RestController})는 대상이 아니므로 기존 오류 처리 동작은 그대로다.
+ * {@code GlobalExceptionHandler}보다 먼저 고르게 한다. 그 밖의 오류(핸들러를 고르기 전의 오류, 로그아웃 대체 경로처럼
+ * {@code @ApiController}가 아닌 컨트롤러의 예외)는 {@code GlobalExceptionHandler}가 상태별 고정 문구의 {@code Problem}으로 응답한다.
  *
  * <p>{@code detail}에는 고정 문구만 넣고 예외 메시지는 로그에만 남긴다.
  */

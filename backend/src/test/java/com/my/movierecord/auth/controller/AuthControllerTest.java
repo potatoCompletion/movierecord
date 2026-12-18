@@ -24,7 +24,9 @@ import static org.mockito.BDDMockito.willThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -50,7 +52,7 @@ class AuthControllerTest {
 
     // ===== 로그인·회원가입 화면은 SPA(nginx)로 옮겼다 =====
 
-    /** Spring 까지 오더라도(로컬 등) 미인증 리다이렉트가 같은 경로로 돌지 않고 404 다. */
+    /** Spring 까지 오더라도(로컬 등) 화면이 아니라 404 다. */
     @Test
     void GET_auth_login_signup_은_더이상_Spring_화면이_아니다() throws Exception {
         mockMvc.perform(get("/auth/login")).andExpect(status().isNotFound());
@@ -64,8 +66,7 @@ class AuthControllerTest {
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("username", "alice")
                         .param("password", "pass1234"))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/auth/login"))
+                .andExpect(status().isNotFound())
                 .andExpect(result -> assertThat(result.getResponse().getHeaders("Set-Cookie"))
                         .noneMatch(c -> c.startsWith(CookieUtil.ACCESS_TOKEN + "=")));
         mockMvc.perform(post("/auth/signup")
@@ -93,6 +94,7 @@ class AuthControllerTest {
     }
 
     // ===== POST /auth/logout =====
+    // SPA 로그아웃의 대체 경로라 남긴다. 뷰 템플릿 엔진이 없어도 redirect: 뷰 이름으로 302 를 준다(아래 redirectedUrl 단언).
 
     @Test
     void POST_logout_토큰폐기_및_쿠키만료() throws Exception {
@@ -184,14 +186,25 @@ class AuthControllerTest {
         then(tokenService).shouldHaveNoInteractions();
     }
 
+    /** SPA 가 CSRF_INVALID 를 보고 토큰을 다시 받아 한 번 더 보낸다(http.ts sendWithCsrfRetry). */
     @Test
-    void POST_logout_csrf없으면_403_서버렌더링_경로는_Problem_JSON이_아니다() throws Exception {
+    void POST_logout_csrf없으면_403_CSRF_INVALID_Problem() throws Exception {
         mockMvc.perform(post("/auth/logout")
                         .cookie(new Cookie(CookieUtil.REFRESH_TOKEN, "some-refresh")))
                 .andExpect(status().isForbidden())
-                .andExpect(result -> assertThat(result.getResponse().getContentType())
-                        .as("SSR 경로의 CSRF 실패는 기존 기본 처리(오류 페이지)")
-                        .isNotEqualTo("application/problem+json"));
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+        then(tokenService).shouldHaveNoInteractions();
+    }
+
+    /** 로그아웃은 POST 만 받는다. GET 은 405 Problem 이고 쿠키를 지우지 않는다. */
+    @Test
+    void GET_logout_은_405() throws Exception {
+        mockMvc.perform(get("/auth/logout"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"))
+                .andExpect(result -> assertThat(result.getResponse().getHeaders("Set-Cookie"))
+                        .noneMatch(c -> c.contains("Max-Age=0")));
         then(tokenService).shouldHaveNoInteractions();
     }
 }

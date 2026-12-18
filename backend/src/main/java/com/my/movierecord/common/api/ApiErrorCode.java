@@ -36,6 +36,10 @@ public enum ApiErrorCode {
     INVALID_STATUS_TRANSITION,
     /** 관리자가 본인 계정을 탈퇴시키려 함. 409. */
     CANNOT_WITHDRAW_SELF,
+    /** 없는 경로(매핑된 핸들러가 없음). 404. 리소스별 404 는 {@code CONTENT_NOT_FOUND} 등 따로 둔 코드를 쓴다. */
+    NOT_FOUND,
+    /** 경로는 있지만 그 HTTP 메서드는 받지 않음. 405. */
+    METHOD_NOT_ALLOWED,
     /** 요청의 {@code Accept}로 줄 수 있는 응답 형식이 없음. 406. */
     NOT_ACCEPTABLE,
     /** 요청 본문의 {@code Content-Type}을 받지 않음. 415. */

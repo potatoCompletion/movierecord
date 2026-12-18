@@ -18,8 +18,9 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * {@code Problem} 본문({@code api/openapi.yaml})을 만든다.
  *
- * <p>MVC 컨트롤러 단계({@link ApiExceptionHandler})와 보안 필터 단계(미인증·접근 거부·CSRF 실패)가 같은 형식을 쓰도록
- * 한곳에 둔다. 필터 단계는 메시지 컨버터를 거치지 않으므로 {@link #write}가 직접 직렬화한다.
+ * <p>MVC 컨트롤러 단계({@link ApiExceptionHandler}), 보안 필터 단계(미인증·접근 거부·CSRF 실패), 핸들러 밖 오류
+ * ({@code GlobalExceptionHandler}, {@code ProblemErrorController})가 같은 형식을 쓰도록 한곳에 둔다. 필터 단계와 핸들러 밖 오류는
+ * 메시지 컨버터를 거치지 않으므로(요청의 {@code Accept}로 고를 형식이 없어도 쓸 수 있게) {@link #write}가 직접 직렬화한다.
  */
 public final class ApiProblems {
 
@@ -63,12 +64,53 @@ public final class ApiProblems {
     /** 보안 필터 단계에서 {@code application/problem+json} 응답을 쓴다. */
     public static void write(HttpServletRequest request, HttpServletResponse response, ObjectMapper objectMapper,
                              HttpStatus status, ApiErrorCode code, String detail) throws IOException {
+        write(response, objectMapper, status, code, detail, request.getRequestURI());
+    }
+
+    /**
+     * 상태 코드만 아는 오류(핸들러를 고르기 전에 나는 오류, 서블릿 컨테이너의 오류 디스패치)를 상태별 고정 문구로 쓴다.
+     * 예외 메시지·스택은 싣지 않는다. 오류 상태가 아니거나(4xx·5xx 밖) 모르는 값이면 500 으로 쓴다.
+     *
+     * @param instance 원래 요청 경로. 오류 디스패치에서는 {@code request.getRequestURI()}가 오류 경로라 따로 받는다.
+     */
+    public static void writeForStatus(HttpServletResponse response, ObjectMapper objectMapper, int status,
+                                      String instance) throws IOException {
+        HttpStatus resolved = HttpStatus.resolve(status);
+        if (resolved == null || !(resolved.is4xxClientError() || resolved.is5xxServerError())) {
+            resolved = HttpStatus.INTERNAL_SERVER_ERROR;
+        }
+        switch (resolved) {
+            case UNAUTHORIZED -> write(response, objectMapper, resolved, ApiErrorCode.UNAUTHENTICATED,
+                    "로그인이 필요합니다.", instance);
+            case FORBIDDEN -> write(response, objectMapper, resolved, ApiErrorCode.FORBIDDEN,
+                    "접근 권한이 없습니다.", instance);
+            case NOT_FOUND -> write(response, objectMapper, resolved, ApiErrorCode.NOT_FOUND,
+                    "요청한 리소스를 찾을 수 없습니다.", instance);
+            case METHOD_NOT_ALLOWED -> write(response, objectMapper, resolved, ApiErrorCode.METHOD_NOT_ALLOWED,
+                    "허용되지 않는 HTTP 메서드입니다.", instance);
+            case NOT_ACCEPTABLE -> write(response, objectMapper, resolved, ApiErrorCode.NOT_ACCEPTABLE,
+                    "요청한 응답 형식을 지원하지 않습니다.", instance);
+            case UNSUPPORTED_MEDIA_TYPE -> write(response, objectMapper, resolved, ApiErrorCode.UNSUPPORTED_MEDIA_TYPE,
+                    "지원하지 않는 요청 형식입니다.", instance);
+            default -> {
+                if (resolved.is4xxClientError()) {
+                    write(response, objectMapper, resolved, ApiErrorCode.INVALID_PARAMETER, "잘못된 요청입니다.", instance);
+                } else {
+                    write(response, objectMapper, resolved, ApiErrorCode.INTERNAL_ERROR, "서버 오류가 발생했습니다.",
+                            instance);
+                }
+            }
+        }
+    }
+
+    private static void write(HttpServletResponse response, ObjectMapper objectMapper, HttpStatus status,
+                              ApiErrorCode code, String detail, String instance) throws IOException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("type", "about:blank");
         body.put("title", status.getReasonPhrase());
         body.put("status", status.value());
         body.put("detail", detail);
-        body.put("instance", request.getRequestURI());
+        body.put("instance", instance);
         body.put("code", code.name());
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);

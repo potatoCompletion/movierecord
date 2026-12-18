@@ -21,7 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
-/** {@link RecordForm} 규칙. 서버 렌더링 폼과 {@code /api/records} 가 같은 규칙을 쓴다. */
+/** {@link RecordForm} 규칙. {@code /api/records} 의 작성·수정이 쓴다. */
 class RecordFormRulesTest {
 
     private static final String RANGE_MIN = "별점은 0.5점 이상이어야 합니다.";

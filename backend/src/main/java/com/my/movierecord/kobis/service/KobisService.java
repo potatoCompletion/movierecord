@@ -37,7 +37,7 @@ public class KobisService {
      *
      * <p>빈 목록은 캐시하지 않는다. KOBIS 장애·응답 오류면 {@link #fetchDailyBoxOffice}가 빈 목록을 주는데, 그것을 하루 캐시하면
      * KOBIS 가 곧 복구돼도 그날 내내 박스오피스가 빈다(nowPlaying 과 같은 기준). 성공 결과의 TTL(하루)은 그대로다.
-     * 서버 렌더링 홈과 홈 API 가 동시에 미스를 내도 KOBIS·TMDB 조회는 {@link SingleFlight}로 한 번만 한다
+     * 여러 요청이 동시에 미스를 내도 KOBIS·TMDB 조회는 {@link SingleFlight}로 한 번만 한다
      * ({@code @Cacheable(sync = true)}는 {@code unless}와 함께 쓸 수 없다).
      *
      * <p>DB 는 쓰지 않는다. 항목의 포스터·링크(tmdbId·mediaType)는 TMDB 검색 결과에서 바로 만든다. 예전에는 캐시 미스 때 공개 GET
