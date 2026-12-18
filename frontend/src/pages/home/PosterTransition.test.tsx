@@ -9,6 +9,8 @@ import {
   homeUpcomingFixture,
   movieFixture,
   movieRatingsFixture,
+  tvFixture,
+  tvRatingsFixture,
 } from '../../test/fixtures';
 import { clickAndCheckPrevented } from '../../test/clickLink';
 import { jsonResponse, mockAuthApi, type Route } from '../../test/mockApi';
@@ -245,5 +247,47 @@ describe('상세 화면을 state 없이 열 때', () => {
     });
     expect(await screen.findByRole('img', { name: '마지막 상영 포스터 없음' })).toBeTruthy();
     expect(document.querySelector(`img[src="${SHARED_W500}"]`)).toBeNull();
+  });
+});
+
+describe('TV 상세', () => {
+  const TV_ID = tvFixture.tv.id;
+  const PATH = `/tv/${String(TV_ID)}`;
+  const TV_W500 = 'https://image.tmdb.org/t/p/w500/fixture-tv.jpg';
+  const tvDetail = { ...tvFixture, tv: { ...tvFixture.tv, posterPath: '/fixture-tv.jpg', posterUrl: 'https://image.tmdb.org/t/p/w342/fixture-tv.jpg' } };
+
+  function tvRoutes(detail: Route): Record<string, Route> {
+    return {
+      [`GET /api/tv/${String(TV_ID)}`]: detail,
+      [`GET /api/tv/${String(TV_ID)}/ratings`]: () => jsonResponse(tvRatingsFixture),
+    };
+  }
+
+  it('넘겨받은 포스터를 스켈레톤에 그리고, 데이터가 오면 같은 이미지로 상세를 그린다', async () => {
+    const detail = deferred();
+    mockAuthApi({ routes: tvRoutes(detail.route) });
+    renderRoute({ pathname: PATH, state: posterTransitionState(posterTransitionName('now-playing', 'a', TV_ID), TV_W500) });
+
+    expect(skeletonPoster()?.getAttribute('src')).toBe(TV_W500);
+    await act(async () => {
+      detail.resolve(jsonResponse(tvDetail));
+      await Promise.resolve();
+    });
+    const poster = await screen.findByRole('img', { name: '등대지기들 포스터' });
+    expect(poster.getAttribute('src')).toBe(TV_W500);
+  });
+
+  it('주소로 바로 들어오면 지금처럼 그린다', async () => {
+    const detail = deferred();
+    mockAuthApi({ routes: tvRoutes(detail.route) });
+    renderRoute(PATH);
+
+    expect(skeletonPoster()).toBeNull();
+    await act(async () => {
+      detail.resolve(jsonResponse(tvDetail));
+      await Promise.resolve();
+    });
+    const poster = await screen.findByRole('img', { name: '등대지기들 포스터' });
+    expect(poster.getAttribute('src')).toBe(tvDetail.tv.posterUrl);
   });
 });

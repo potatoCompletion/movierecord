@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useDeferredValue, useState } from 'react';
 import { useLocation } from 'react-router';
 import { safeImageUrl } from './imageUrl';
 import { usePrefersReducedMotion } from './usePrefersReducedMotion';
@@ -84,4 +84,15 @@ export function useCarriedPosterTransition(): PosterTransition | null {
   const state: unknown = useLocation().state;
   const reducedMotion = usePrefersReducedMotion();
   return reducedMotion ? null : readPosterTransition(state);
+}
+
+/**
+ * 홈 포스터를 눌러 왔을 때 상세 데이터를 그리는 값. 데이터 도착을 Transition(useDeferredValue)으로 그려, 스켈레톤 포스터와
+ * 상세 포스터(같은 이름)가 짝이 되게 한다. 넓은 화면의 상세 히어로는 포스터를 제목 영역 아래에 맞춰 위치가 데이터에 따라
+ * 달라지므로, 데이터가 늦으면 포스터가 제자리로 한 번 더 부드럽게 내려앉는다(사용자 결정 2026-12-18). 위치가 같으면 움직임이
+ * 보이지 않는다. 넘겨받은 값이 없으면(주소로 바로 들어옴, 움직임 줄이기) 지금처럼 바로 그린다.
+ */
+export function usePosterSettledData<T>(data: T | undefined, carried: PosterTransition | null): T | undefined {
+  const deferred = useDeferredValue(data);
+  return carried === null ? data : deferred;
 }
