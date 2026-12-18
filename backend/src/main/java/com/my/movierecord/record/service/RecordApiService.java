@@ -47,14 +47,14 @@ public class RecordApiService {
     public RecordPage list(int page, int size, SortOption sort, @Nullable String username) {
         User viewer = activeUsers.find(username).orElse(null);
         Pageable pageable = PageRequest.of(page, size, sort.getSort());
-        return toPage(watchRecordService.list(pageable).getPage(), viewer);
+        return toPage(watchRecordService.list(pageable), viewer);
     }
 
     /** @throws UnauthenticatedException 로그인하지 않았을 때 */
     public RecordPage listMine(int page, int size, SortOption sort, @Nullable String username) {
         User viewer = activeUsers.require(username);
         Pageable pageable = PageRequest.of(page, size, sort.getSort());
-        return toPage(watchRecordService.listByUser(viewer.getId(), pageable).getPage(), viewer);
+        return toPage(watchRecordService.listByUser(viewer.getId(), pageable), viewer);
     }
 
     public RecordResponse get(Long id, @Nullable String username) {
@@ -125,7 +125,7 @@ public class RecordApiService {
                 .toList();
     }
 
-    /** 작품 종류가 movie·tv 가 아닌 예전 연결은 싣지 않는다({@link RecordForm#fromEntity}와 같은 기준). */
+    /** 작품 종류가 movie·tv 가 아닌 예전 연결은 싣지 않는다. 수정 화면이 보내지 않으므로 다음 저장 때 연결이 풀린다. */
     private static @Nullable RecordResponseContent toContent(@Nullable Content content) {
         if (content == null || !ContentMediaTypes.isValid(content.getId().getMediaType())) {
             return null;

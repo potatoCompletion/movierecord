@@ -63,12 +63,8 @@ public class BookingLinkService {
         this.catalogWait = catalogWait;
     }
 
-    public List<BookingLink> linksFor(Long tmdbId, String title, String originalTitle) {
-        return lookup(tmdbId, title, originalTitle).links();
-    }
-
     /**
-     * {@link #linksFor}와 같은 링크에, 두 체인 목록을 모두 받았는지를 더해 돌려준다. 한 체인이라도 시간 초과·오류·빈 목록
+     * 영화의 예매 링크와, 두 체인 목록을 모두 받았는지를 돌려준다. 한 체인이라도 시간 초과·오류·빈 목록
      * (클라이언트 fallback)이었다면 {@code complete}는 false 다. 그 체인은 영화가 있어도 예매 메인 링크로 나가므로, 호출하는 쪽이
      * 이 결과를 오래 붙잡아 두지 않게 하려는 것이다(예매 링크 API 는 이때 브라우저 캐시를 끈다).
      */

@@ -4,11 +4,9 @@ import com.my.movierecord.auth.domain.User;
 import com.my.movierecord.auth.repository.UserRepository;
 import com.my.movierecord.movie.service.ContentService;
 import com.my.movierecord.record.domain.WatchRecord;
-import com.my.movierecord.record.dto.RecordPageDto;
 import com.my.movierecord.record.exception.RecordAccessDeniedException;
 import com.my.movierecord.record.repository.WatchRecordRepository;
 import com.my.movierecord.support.WatchRecordFixture;
-import com.my.movierecord.tmdb.image.TmdbImageUrlProvider;
 import jakarta.persistence.EntityNotFoundException;
 import java.util.List;
 import java.util.Optional;
@@ -41,9 +39,6 @@ class WatchRecordServiceTest {
     @Mock
     UserRepository userRepository;
 
-    @Mock
-    TmdbImageUrlProvider images;
-
     @InjectMocks
     WatchRecordService watchRecordService;
 
@@ -58,22 +53,19 @@ class WatchRecordServiceTest {
         Page<WatchRecord> page = new PageImpl<>(List.of(WatchRecordFixture.createWatchRecordWithId(1L)), pageable, 1);
         given(watchRecordRepository.findAll(pageable)).willReturn(page);
 
-        RecordPageDto result = watchRecordService.list(pageable);
+        Page<WatchRecord> result = watchRecordService.list(pageable);
 
-        assertThat(result.getPage()).isEqualTo(page);
+        assertThat(result).isSameAs(page);
         then(watchRecordRepository).should().findAll(pageable);
-        assertThat(result.getItems().getFirst().detail().nickname()).isEqualTo("관객");
     }
 
     @Test
-    void listByUser_본인_목록은_저장된_이름_그대로() {
+    void listByUser_repository_위임() {
         Pageable pageable = PageRequest.of(0, 20);
         Page<WatchRecord> page = new PageImpl<>(List.of(WatchRecordFixture.createWatchRecordWithId(1L)), pageable, 1);
         given(watchRecordRepository.findByUserId(OWNER_ID, pageable)).willReturn(page);
 
-        RecordPageDto result = watchRecordService.listByUser(OWNER_ID, pageable);
-
-        assertThat(result.getItems().getFirst().detail().nickname()).isEqualTo("user");
+        assertThat(watchRecordService.listByUser(OWNER_ID, pageable)).isSameAs(page);
     }
 
     @Test

@@ -4,7 +4,6 @@ import com.my.movierecord.common.validation.HalfStep;
 import com.my.movierecord.common.validation.NoNullElements;
 import com.my.movierecord.common.validation.StorableDate;
 import com.my.movierecord.movie.domain.ContentMediaTypes;
-import com.my.movierecord.record.domain.WatchRecord;
 import com.my.movierecord.record.enums.Emotion;
 import com.my.movierecord.record.enums.Immersion;
 import com.my.movierecord.record.enums.Story;
@@ -90,29 +89,6 @@ public class RecordForm {
             return true;
         }
         return ContentMediaTypes.isValid(mediaType);
-    }
-
-    public static RecordForm fromEntity(WatchRecord wr) {
-        RecordForm form = new RecordForm();
-        form.title = wr.getTitle();
-        form.watchedDate = wr.getWatchedDate();
-        form.oneLiner = wr.getOneLiner();
-        form.immersion = wr.getImmersion();
-        form.story = wr.getStory();
-        form.emotions = new HashSet<>(wr.getEmotions());
-        form.goodPoints = wr.getGoodPoints();
-        form.badPoints = wr.getBadPoints();
-        form.taste = wr.getTaste();
-        form.rating = wr.getRating();
-        // 작품 종류가 허용된 값이 아닌 채로 저장돼 있으면 작품을 옮기지 않는다(수정 저장이 검증에 막히지 않도록).
-        // 그런 연결은 화면에서도 "포스터 없음"으로 보이고, 이 폼을 저장하면 해제된다(WatchRecordService.update).
-        if (wr.getContent() != null && ContentMediaTypes.isValid(wr.getContent().getId().getMediaType())) {
-            form.tmdbId = wr.getContent().getId().getTmdbId();
-            form.mediaType = wr.getContent().getId().getMediaType();
-            // 형식에 맞지 않는 값이 저장돼 있어도 수정 저장이 검증에 막히지 않도록 폼에는 옮기지 않는다.
-            form.posterPath = TmdbImagePath.orNull(wr.getContent().getPosterPath());
-        }
-        return form;
     }
 
     public WatchRecordSaveCommand toCommand(Long userId) {

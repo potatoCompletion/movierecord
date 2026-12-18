@@ -17,8 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -86,42 +84,6 @@ public class UserService implements UserDetailsService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalStateException("사용자를 찾을 수 없습니다. id=" + userId));
         user.updateNickname(nickname);
-    }
-
-    @Transactional(readOnly = true)
-    public List<User> findAllUsers() {
-        return userRepository.findAllForAdmin(UserStatus.WITHDRAWN);
-    }
-
-    /** 관리자 화면처럼 요청 경로의 id 로 찾는 곳에서 쓴다. 없는 id 는 사용자 입력이므로 예외 대신 빈 값으로 돌려준다. */
-    @Transactional(readOnly = true)
-    public Optional<User> findById(Long id) {
-        return userRepository.findById(id);
-    }
-
-    @Transactional
-    public void withdrawUser(Long id) {
-        userRepository.findById(id).ifPresent(User::withdraw);
-    }
-
-    @Transactional(readOnly = true)
-    public List<User> findPendingUsers() {
-        return userRepository.findAllByStatus(UserStatus.PENDING);
-    }
-
-    @Transactional(readOnly = true)
-    public List<User> findWithdrawnUsers() {
-        return userRepository.findAllByStatus(UserStatus.WITHDRAWN);
-    }
-
-    @Transactional
-    public void approveUser(Long id) {
-        userRepository.findById(id).ifPresent(User::approve);
-    }
-
-    @Transactional
-    public void restoreUser(Long id) {
-        userRepository.findById(id).ifPresent(User::approve);
     }
 
     @Transactional
