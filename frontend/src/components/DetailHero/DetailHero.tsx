@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { ViewTransition, type ReactNode } from 'react';
 import { safeImageUrl } from '../../lib/imageUrl';
+import { POSTER_TRANSITION_CLASS } from '../../lib/posterTransition';
 import styles from './DetailHero.module.css';
 
 export interface DetailHeroMeta {
@@ -14,6 +15,11 @@ interface DetailHeroProps {
   subtitle?: string | null;
   imageUrl: string | null | undefined;
   imageAlt: string;
+  /**
+   * 홈 포스터가 이 이미지 자리로 이어질 때의 `<ViewTransition>` 이름(lib/posterTransition). 없으면 감싸지 않는다(지금과 같음).
+   * 같은 이름의 홈 포스터와 짝일 때만 움직이고, 나타남·사라짐·바뀜은 움직이지 않는다.
+   */
+  imageTransitionName?: string | null;
   /** 배경 이미지(movie/tv). 흐리게 깔고 그 위에 ambient 감쇠를 덮는다. 없으면 ambient 색만. */
   backdropUrl?: string | null;
   /** 제목 위 작은 표시(작품 종류 배지 등). */
@@ -33,6 +39,7 @@ export function DetailHero({
   subtitle,
   imageUrl,
   imageAlt,
+  imageTransitionName,
   backdropUrl,
   eyebrow,
   tagline,
@@ -54,7 +61,7 @@ export function DetailHero({
         <div className={styles.stageInner}>
           <div className={styles.portrait}>
             {src ? (
-              <img className={styles.portraitImage} src={src} alt={imageAlt} width={342} height={513} fetchPriority="high" />
+              <PortraitImage src={src} alt={imageAlt} transitionName={imageTransitionName ?? null} />
             ) : (
               <span className={styles.portraitFallback} role="img" aria-label={missingImageLabel}>
                 {title.slice(0, 1)}
@@ -91,5 +98,15 @@ export function DetailHero({
         </div>
       </div>
     </section>
+  );
+}
+
+function PortraitImage({ src, alt, transitionName }: { src: string; alt: string; transitionName: string | null }) {
+  const image = <img className={styles.portraitImage} src={src} alt={alt} width={342} height={513} fetchPriority="high" />;
+  if (transitionName === null) return image;
+  return (
+    <ViewTransition name={transitionName} default="none" share={POSTER_TRANSITION_CLASS}>
+      {image}
+    </ViewTransition>
   );
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { ViewTransition, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import type {
   ContentMediaType,
@@ -13,6 +13,7 @@ import { MediaTypeBadge } from '../../components/MediaTypeBadge/MediaTypeBadge';
 import { Skeleton } from '../../components/Skeleton/Skeleton';
 import { loginHrefReturningTo, recordFormHref, recordHref } from '../../lib/contentLinks';
 import { formatCount, formatDotDate, formatRating } from '../../lib/format';
+import { POSTER_TRANSITION_CLASS, sameImageFile, type PosterTransition } from '../../lib/posterTransition';
 import styles from './ContentPage.module.css';
 
 /**
@@ -55,10 +56,14 @@ interface ContentDetailProps {
   lazyRatings: LazyRatings;
   /** 히어로 행동 줄의 마지막 자리(영화의 예매하기). */
   extraAction?: ReactNode;
+  /** 홈 포스터를 눌러 왔을 때 넘겨받은 포스터 전환 값(lib/posterTransition). 없으면 지금과 같다. */
+  carried?: PosterTransition | null;
 }
 
-export function ContentDetail({ content, lazyRatings, extraAction }: ContentDetailProps) {
+export function ContentDetail({ content, lazyRatings, extraAction, carried = null }: ContentDetailProps) {
   const subtitle = content.originalTitle && content.originalTitle !== content.title ? content.originalTitle : null;
+  // 홈 포스터와 같은 파일이면(크기만 다름) 이미 받아 스켈레톤에 그린 홈 포스터를 계속 써, 바뀔 때 다시 받거나 깜빡이지 않게 한다.
+  const carriedPoster = carried !== null && sameImageFile(carried.posterUrl, content.posterUrl) ? carried : null;
 
   return (
     <article>
@@ -69,8 +74,9 @@ export function ContentDetail({ content, lazyRatings, extraAction }: ContentDeta
         subtitle={subtitle}
         tagline={content.tagline}
         eyebrow={<MediaTypeBadge mediaType={content.mediaType} />}
-        imageUrl={content.posterUrl}
+        imageUrl={carriedPoster?.posterUrl ?? content.posterUrl}
         imageAlt={`${content.title} 포스터`}
+        imageTransitionName={carriedPoster?.name}
         backdropUrl={content.backdropUrl}
         meta={content.meta}
         footer={
@@ -232,7 +238,13 @@ function Records({ content }: { content: ContentDetailModel }) {
   );
 }
 
-export function ContentSkeleton({ label }: { label: string }) {
+interface ContentSkeletonProps {
+  label: string;
+  /** 홈 포스터를 눌러 왔으면 그 포스터를 포스터 자리에 바로 그린다(같은 전환 안에서 짝이 되게). 없으면 지금과 같다. */
+  carried?: PosterTransition | null;
+}
+
+export function ContentSkeleton({ label, carried = null }: ContentSkeletonProps) {
   return (
     <div aria-busy="true">
       <title>불러오는 중 — 무라벨</title>
@@ -241,7 +253,16 @@ export function ContentSkeleton({ label }: { label: string }) {
       </p>
       <div className={styles.skeletonStage}>
         <div className={styles.skeletonInner}>
-          <Skeleton className={styles.skeletonPoster} />
+          {carried ? (
+            <div className={styles.skeletonCarried}>
+              <ViewTransition name={carried.name} default="none" share={POSTER_TRANSITION_CLASS}>
+                {/* 불러오는 중 안내(status)가 따로 있고, 제목은 아직 모르므로 장식 이미지로 둔다. */}
+                <img className={styles.skeletonCarriedImage} src={carried.posterUrl} alt="" width={342} height={513} />
+              </ViewTransition>
+            </div>
+          ) : (
+            <Skeleton className={styles.skeletonPoster} />
+          )}
           <div className={styles.skeletonLines}>
             <Skeleton shape="text" style={{ width: '4rem' }} />
             <Skeleton shape="text" style={{ width: '60%', height: '2.5rem' }} />

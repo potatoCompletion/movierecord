@@ -4,6 +4,7 @@ import type { MovieDetailResponse } from '../../api/generated/model';
 import { BookingMenu } from '../../components/BookingMenu/BookingMenu';
 import type { DetailHeroMeta } from '../../components/DetailHero/DetailHero';
 import { formatKoreanDate, parseTmdbId } from '../../lib/format';
+import { useCarriedPosterTransition } from '../../lib/posterTransition';
 import { ContentDetail, ContentSkeleton, toLazyRatings, type ContentDetailModel } from './ContentDetail';
 import { ContentError, ContentNotFound } from './ContentError';
 
@@ -16,6 +17,8 @@ export function MoviePage() {
 
 function MovieView({ movieId }: { movieId: number }) {
   const query = useGetMovie(movieId);
+  // 홈 포스터를 눌러 왔으면 그 포스터를 불러오는 중에도 바로 그려 상세 포스터 자리로 이어지게 한다.
+  const carried = useCarriedPosterTransition();
   // OMDb 평점은 본문과 동시에 따로 요청한다(OMDb 가 느려도 본문이 먼저 그려지게). 서버가 실패를 빈 목록(200)으로 주므로
   // 요청 실패는 네트워크·프록시 문제다. OMDb 일일 호출 한도가 있어 다시 보내지 않는다.
   const ratingsQuery = useGetMovieRatings(movieId, { query: { retry: false } });
@@ -32,13 +35,14 @@ function MovieView({ movieId }: { movieId: number }) {
       />
     );
   }
-  if (query.isPending) return <ContentSkeleton label="영화 정보를 불러오는 중이에요" />;
+  if (query.isPending) return <ContentSkeleton label="영화 정보를 불러오는 중이에요" carried={carried} />;
   // 예매 링크는 상세와 따로 불러온다(최대 몇 초 걸릴 수 있어 본문을 붙잡지 않게). 상세가 그려진 뒤 버튼이 나타난다.
   return (
     <ContentDetail
       content={toModel(query.data)}
       lazyRatings={toLazyRatings(ratingsQuery)}
       extraAction={<BookingMenu movieId={movieId} />}
+      carried={carried}
     />
   );
 }
