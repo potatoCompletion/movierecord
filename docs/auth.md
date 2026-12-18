@@ -55,6 +55,7 @@ JSON 로그인(`POST /api/auth/login`)이 이 provider 를 씁니다. `FormLogin
 
 - Google 공식 문서는 `sub`를 사용자 식별자로 쓰라고 합니다. 예전 userinfo 경로가 저장한 `provider_id`도 같은 `sub`라 기존 회원이 그대로 이어집니다(확인 필요: 운영 반영 전 실제 로그인으로 확인). 같은 문서가 scope 에 `openid`와 함께 `profile`·`email` 중 하나를 넣으라고 적고 있어, `openid`만으로 로그인이 안 되면 코드 수정 없이 `GOOGLE_OAUTH_SCOPE=openid,email`로 바꿉니다. 그때도 이메일은 읽거나 저장하지 않습니다(`CustomOidcUserServiceTest`가 `openid`, `openid,email`, `openid,profile,email`에서 userinfo 를 부르지 않고 `sub`만 쓰는지 봅니다).
 - Naver 개발자센터의 제공 정보(회원이름, 연락처 이메일 등)를 해제하면 동의 화면에도 나오지 않습니다. 해제하지 않아도 서버는 `id` 말고는 읽지 않습니다(`OAuthAttributes`는 식별자만 남기고, 인증 주체의 속성도 식별자 하나뿐입니다).
+- 메모리에 머무는 값: 인증 주체(`CustomOidcUserPrincipal`)는 Spring 이 검증한 ID 토큰을 그대로 듭니다. scope 에 `email`·`profile`을 넣으면 그 토큰에 이메일·이름 클레임이 들어 있어, 소셜 로그인 콜백 요청 하나가 끝날 때까지 메모리에 있습니다. 저장하거나 로그에 남기지 않고, 세션이 없어(STATELESS) 요청이 끝나면 버려집니다. 주체만 줄여도 Spring 의 토큰 응답과 서명된 토큰 문자열이 같은 요청 동안 같은 값을 들고 있으므로 따로 줄이지 않았습니다. 기본 scope(`openid`)에서는 이 클레임이 없습니다.
 
 판정은 `SocialLoginResolver` 한곳에 있고 두 경로가 함께 씁니다. 처음 로그인한 사용자는 계정을 만들지 않고 `SocialSignupRequiredException`(`signup_required`)으로 돌려보내며(아래 "소셜 첫 가입"), 상태가 PENDING·SUSPENDED 이면 커스텀 `errorCode`를 담은 `OAuth2AuthenticationException`을 던집니다.
 
@@ -95,14 +96,16 @@ url = switch (oae.getError().getErrorCode()) {
 
 `POST /api/me/withdrawal`(로그인 + CSRF)은 액세스 토큰의 본인 계정만 지웁니다. 회원 id 를 받지 않습니다.
 
-- 본인 확인: 아이디·비밀번호 회원은 지금 비밀번호(`password`), 소셜 회원은 확인 문구 `회원 탈퇴`(`confirmation`)입니다. 실패하면 400 이고 아무것도 지우지 않습니다. 소셜 회원의 확인 문구는 실수로 누르는 것을 막을 뿐 탈취된 로그인까지 막지는 못합니다(IdP 재인증은 후속 과제).
+- 본인 확인: 아이디·비밀번호 회원은 지금 비밀번호(`password`), 소셜 회원은 확인 문구 `회원 탈퇴`(`confirmation`)입니다. 실패하면 400 이고 아무것도 지우지 않습니다. 소셜 회원의 확인 문구는 실수로 누르는 것을 막을 뿐입니다. 세션(쿠키)이 탈취되거나 XSS 로 같은 출처에서 요청을 보낼 수 있으면 문구도 함께 보낼 수 있으므로 재인증 효과는 없습니다(사용자가 승인한 설계, IdP 재인증은 후속 과제).
 - 관리자 계정은 스스로 탈퇴할 수 없습니다(409 `CANNOT_WITHDRAW_ADMIN`). 관리자가 사라지는 사고를 막기 위해서입니다.
 - 승인 대기·이용 정지 회원은 로그인할 수 없어 이 API 를 부를 수 없습니다. 이런 회원의 삭제 요청은 문의 메일로 받아 운영자가 처리합니다.
 - 파기는 한 트랜잭션입니다(`AccountWithdrawalService`). 계정 행을 쓰기 잠금으로 읽고(`SELECT ... FOR UPDATE`, 그사이 같은 회원의 기록 저장·관리자 상태 변경이 기다립니다), 본인 확인 뒤 감정 태그 → 감상 기록 → 리프레시 토큰(접속 IP·User-Agent 포함) → 계정 순으로 지웁니다. 중간에 실패하면 모두 되돌리고 500 입니다(`AccountWithdrawalApiTest`). 감상 기록은 익명으로 남기지 않습니다. 작품(`content`)은 개인정보가 아니고 다른 회원과 함께 쓰므로 남깁니다.
 - 집계: 무라벨 평점과 TOP 평점은 캐시 없이 요청마다 기록에서 계산하므로 바로 빠집니다. 서버 캐시(`CacheConfig`)에는 기록에서 만든 값이 없어 비울 것이 없습니다.
 - 성공하면 204 와 함께 인증 쿠키를 모두 지웁니다(로그아웃). 로그에는 내부 id 와 지운 건수만 남깁니다.
-- 같은 아이디로 다시 가입할 수 있습니다(탈퇴 회원 정보를 남겨 막지 않습니다). 탈퇴한 회원의 남은 액세스 토큰은 같은 아이디로 새로 가입한 계정에 통하지 않습니다. `ActiveUsers`가 토큰의 회원 id 와 DB 의 id 를 함께 봅니다.
-- 비밀번호 확인이 로그인 API 밖에 하나 더 생겼습니다. 로그인된 세션만 부를 수 있지만, 이 경로를 nginx 의 자격 증명 레이트리밋 존에 넣는 일은 프런트 작업(nginx)에서 합니다.
+- 같은 아이디로 다시 가입할 수 있습니다(탈퇴 회원 정보를 남겨 막지 않습니다). 탈퇴한 회원의 남은 액세스 토큰은 같은 아이디로 새로 가입한 계정에 통하지 않습니다. `ActiveUsers`가 토큰의 회원 id 와 DB 의 id 를 함께 봅니다. 회원 id 클레임이 없는 액세스 토큰은 `JwtAuthenticationFilter`가 인증에 쓰지 않으므로(401) 클라이언트가 재발급으로 새 토큰을 받습니다.
+- 탈퇴와 같은 순간에 그 회원의 토큰 재발급이 진행되면, 재발급이 탈퇴 뒤에 새 토큰 행을 남길 수 있습니다(`refresh_tokens.user_id`에는 FK 가 없습니다). 이 행은 사용자가 없어 재발급에 쓸 수 없고, 매일 정리 작업이 지웁니다(아래 "만료된 리프레시 토큰 정리").
+- 백업: 지운 계정·기록은 이미 만든 DB 백업 덤프에는 남아 있습니다. 로컬 덤프는 최근 14개만 두고 스크립트가 지우며, S3 복사본은 버킷 수명주기 규칙이 정한 기간이 지나면 지워집니다([백업](backup.md)). 그 기간이 지나야 백업에서도 사라집니다.
+- 비밀번호 확인이 로그인 API 밖에 하나 더 생겼으므로, 이 경로도 로그인과 같은 nginx `auth_post` 존(IP 당 합산)으로 시도 횟수를 묶습니다(아래 3장 레이트리밋). 계정 단위 잠금은 두지 않았습니다.
 
 **핸들러 분리**
 
@@ -158,7 +161,7 @@ int revokeIfActive(@Param("hash") String hash, @Param("now") LocalDateTime now);
 
 **만료된 리프레시 토큰 정리**
 
-재발급할 때마다 새 행이 생기므로 지우지 않으면 `refresh_tokens`가 계속 늘어납니다. `RefreshTokenCleanupScheduler`가 매일 04:00(Asia/Seoul)에 만료 시각(`expires_at`)이 지난 지 보관 기간(기본 7일)이 넘은 행을 지웁니다. 폐기 여부는 보지 않습니다. 발급·만료·폐기 시각과 정리 기준 시각은 모두 서비스 `Clock`(`TimeConfig`, Asia/Seoul) 기준 로컬 시각이라, JVM 기본 시간대와 상관없이 같은 기준으로 비교합니다.
+재발급할 때마다 새 행이 생기므로 지우지 않으면 `refresh_tokens`가 계속 늘어납니다. `RefreshTokenCleanupScheduler`가 매일 04:00(Asia/Seoul)에 만료 시각(`expires_at`)이 지난 지 보관 기간(기본 7일)이 넘은 행을 지웁니다. 이어서 사용자 행이 없는 토큰(회원 탈퇴와 동시에 진행된 재발급이 남긴 행)을 만료 여부와 관계없이 지웁니다(`RefreshTokenCleanupService.purgeOrphaned`). 두 정리는 따로 시도하므로 하나가 실패해도 다른 하나는 돕니다. 폐기 여부는 보지 않습니다. 발급·만료·폐기 시각과 정리 기준 시각은 모두 서비스 `Clock`(`TimeConfig`, Asia/Seoul) 기준 로컬 시각이라, JVM 기본 시간대와 상관없이 같은 기준으로 비교합니다.
 
 - **폐기됐지만 아직 만료되지 않은 행은 남깁니다.** 재사용 탐지는 폐기된 행이 남아 있어야 동작합니다. `refresh()`는 해시로 행을 찾지 못하면 "모르는 토큰"으로 401 만 내고 family 를 폐기하지 않으므로, 이 행을 지우면 탈취된 토큰이 다시 와도 탐지하지 못합니다.
 - **만료 뒤 보관 기간이 지난 행은 탐지에 필요 없습니다.** 만료된 토큰은 행이 있어도 재발급에 쓰이지 않습니다. 리프레시 쿠키의 `Max-Age`가 토큰 TTL(`app.jwt.refresh-token-ttl-seconds`)과 같아, 정상 브라우저는 만료된 토큰을 보내지 않습니다. 한 family 안에서는 뒤에 발급된 토큰일수록 늦게 만료되므로, 지워지는 것은 늘 체인의 앞쪽 토큰이고 살아 있는 로그인의 마지막 토큰은 남습니다. 지워진 토큰이 다시 오면 다른 무효 토큰과 같은 401 `REFRESH_INVALID`입니다. 보관 기간은 시계 오차에 대한 여유이자 만료 직후 조사용 기록(`user_agent`, `ip_address`)을 남겨 두는 기간입니다.
@@ -269,7 +272,7 @@ Secure 쿠키를 쓰는 환경(운영)의 CSRF 쿠키 이름을 `__Host-XSRF-TOK
 
 **레이트리밋(nginx)**
 
-`POST /api/auth/login`, `POST /api/auth/signup`은 `auth_post` 존(IP당 5r/m, burst 5, 합산)을 씁니다. `POST /api/auth/refresh`는 별도 `auth_refresh_session` 존(30r/m, burst 10)인데, 리프레시 쿠키(`REFRESH_TOKEN`, 값이 비지 않은 것)가 실린 POST 만 셉니다(`map "$request_method:$http_cookie"`, 쿠키 이름은 대소문자 구분 없이, 이름·`=`·값 사이의 공백 허용). 비로그인 방문자는 SPA 화면을 열 때 쿠키 없이 재발급을 한 번 시도해 401 을 받는데, 이것까지 세면 같은 IP 뒤의 로그인 사용자의 재발급이 429 가 되기 때문입니다(쿠키 없는 재발급은 서버가 DB 를 보지 않고 401). 키를 바꾸면서 존 이름도 바꿨습니다(예전 `auth_refresh`). `$cookie_` 변수는 이름 대소문자를 구분하지 않을 수 있어 다른 대소문자의 빈 쿠키를 앞에 두면 판단이 흐려지므로 Cookie 헤더 원문을 정규식으로 봅니다. 웹 스모크가 쿠키 없음 14회 → 429 없음, 있음 14회 → 429, 빈 값·공백뿐인 값·이름이 다른 쿠키는 세지 않음, 대소문자가 섞인 쿠키·소문자 이름·`=` 앞뒤에 공백이 있는 쿠키도 센다는 것을 확인합니다. 어떤 요청을 세는지만 넓히는 변경(공백 허용 등)은 키 변수와 값이 같아 존 이름을 그대로 둡니다. 이 세 API 경로의 429 는 nginx 가 `error_page 429 @api_rate_limited`로 `Problem` JSON(`code=RATE_LIMITED`)을 돌려줍니다. 본문의 `instance`는 요청 URI 를 그대로 넣지 않고 `map`으로 정한 값만 씁니다. 폼 로그인 경로(`POST /login`)를 없앴으므로 그 경로의 제한도 없앴고, `auth_post` 존의 이름과 키는 그대로입니다(키가 바뀐 존을 같은 이름으로 두면 reload 가 거부됩니다). CI의 웹 스모크 테스트(`scripts/ci/web-smoke.sh`)가 두 존의 429와 응답 형식을 확인합니다.
+`POST /api/auth/login`, `POST /api/auth/signup`, `POST /api/auth/social-signup`, `POST /api/me/withdrawal`(회원 탈퇴의 비밀번호 확인)은 `auth_post` 존(IP당 5r/m, burst 5, 합산)을 씁니다. `POST /api/auth/refresh`는 별도 `auth_refresh_session` 존(30r/m, burst 10)인데, 리프레시 쿠키(`REFRESH_TOKEN`, 값이 비지 않은 것)가 실린 POST 만 셉니다(`map "$request_method:$http_cookie"`, 쿠키 이름은 대소문자 구분 없이, 이름·`=`·값 사이의 공백 허용). 비로그인 방문자는 SPA 화면을 열 때 쿠키 없이 재발급을 한 번 시도해 401 을 받는데, 이것까지 세면 같은 IP 뒤의 로그인 사용자의 재발급이 429 가 되기 때문입니다(쿠키 없는 재발급은 서버가 DB 를 보지 않고 401). 키를 바꾸면서 존 이름도 바꿨습니다(예전 `auth_refresh`). `$cookie_` 변수는 이름 대소문자를 구분하지 않을 수 있어 다른 대소문자의 빈 쿠키를 앞에 두면 판단이 흐려지므로 Cookie 헤더 원문을 정규식으로 봅니다. 웹 스모크가 쿠키 없음 14회 → 429 없음, 있음 14회 → 429, 빈 값·공백뿐인 값·이름이 다른 쿠키는 세지 않음, 대소문자가 섞인 쿠키·소문자 이름·`=` 앞뒤에 공백이 있는 쿠키도 센다는 것을 확인합니다. 어떤 요청을 세는지만 넓히는 변경(공백 허용 등)은 키 변수와 값이 같아 존 이름을 그대로 둡니다. 이 API 경로들의 429 는 nginx 가 `error_page 429 @api_rate_limited`로 `Problem` JSON(`code=RATE_LIMITED`)을 돌려줍니다. 본문의 `instance`는 요청 URI 를 그대로 넣지 않고 `map`으로 정한 값만 씁니다. 폼 로그인 경로(`POST /login`)를 없앴으므로 그 경로의 제한도 없앴고, `auth_post` 존의 이름과 키는 그대로입니다(키가 바뀐 존을 같은 이름으로 두면 reload 가 거부됩니다). CI의 웹 스모크 테스트(`scripts/ci/web-smoke.sh`)가 두 존의 429와 응답 형식을 확인합니다.
 
 ## 4. SPA 로그인·회원가입 화면
 
