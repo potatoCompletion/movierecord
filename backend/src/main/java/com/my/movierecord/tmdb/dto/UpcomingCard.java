@@ -34,7 +34,6 @@ public record UpcomingCard(
     /**
      * TMDB now_playing 은 개봉 며칠 전 작품까지 돌려주므로, '곧 개봉해요'에서 한국 개봉일이
      * 아직 오지 않은(D-1 이상) 작품은 현재 상영작에서 뺀다. 개봉 당일(D-DAY)은 상영 중으로 본다.
-     * 서버 렌더링 홈과 홈 API 가 같은 규칙을 쓴다.
      */
     public static List<NowPlayingItem> excludeNotYetReleased(List<NowPlayingItem> nowPlaying,
                                                              List<UpcomingCard> upcoming) {

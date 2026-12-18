@@ -1,8 +1,7 @@
 package com.my.movierecord.home;
 
 /**
- * 홈 섹션 규칙 값. 서버 렌더링 홈({@code HomeController})과 홈 API({@code HomeApiService})가 같은 값을 쓴다.
- * 서버 렌더링 홈을 지울 때(정리 단계) 이 클래스는 홈 API 쪽에 남는다.
+ * 홈 섹션 규칙 값. 홈 API({@code HomeApiService})가 쓴다.
  */
 public final class HomeSectionRules {
 

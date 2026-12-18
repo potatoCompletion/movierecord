@@ -10,8 +10,6 @@ import com.my.movierecord.config.OAuth2RedirectProperties;
 import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,7 +20,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.web.csrf.DefaultCsrfToken;
+import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -37,12 +40,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 전체 컨텍스트(실제 {@code AuthenticationManager}, {@code TokenService}, DB)로 인증 API와 서버 렌더링 화면이 함께
+ * 전체 컨텍스트(실제 {@code AuthenticationManager}, {@code TokenService}, DB)로 인증 API 와 로그아웃 대체 경로가
  * 동작하는지 검증한다.
  *
- * <p>CSRF 토큰은 실제 경로로 얻는다: API 는 {@code XSRF-TOKEN} 쿠키 값을 헤더로, 서버 렌더링 폼은 Thymeleaf 가 그린
- * {@code _csrf} 숨은 필드 값을 파라미터로 보낸다({@code csrf.spa()}가 둘 다 받아야 한다). 로그인·회원가입 화면은 SPA 로
- * 옮겼으므로, 숨은 필드는 로그인한 사용자의 마이페이지(헤더 로그아웃 폼)에서 얻는다.
+ * <p>CSRF 토큰은 실제 경로로 얻는다: {@code GET /api/auth/csrf}가 준 {@code XSRF-TOKEN} 쿠키 값을 헤더로 보낸다(SPA 와 같다).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -55,7 +56,6 @@ class AuthApiIntegrationTest {
     private static final String WRONG_PASSWORD = "wrong-pass1";
     private static final String OAUTH_SENTINEL = "OAUTH_ACCOUNT_NO_PASSWORD";
     private static final String XSRF_COOKIE = "XSRF-TOKEN";
-    private static final Pattern HIDDEN_CSRF = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
 
     @Autowired
     MockMvc mockMvc;
@@ -164,49 +164,30 @@ class AuthApiIntegrationTest {
                 .andExpect(jsonPath("$.code").value("REFRESH_INVALID"));
     }
 
-    // ===== 서버 렌더링 화면 회귀: 폼의 _csrf 숨은 필드가 csrf.spa() 에서도 통과한다 =====
-
-    /** 헤더의 로그아웃(logout.js)은 폼의 _csrf 값을 urlencoded 본문으로 POST /api/auth/logout 에 보낸다. */
-    @Test
-    void 화면의_숨은_csrf_필드로_API_로그아웃이_리프레시_토큰을_폐기한다() throws Exception {
-        LoginCookies login = loginCookies();
-        PageToken page = pageToken("/my-page", login.access());
-        Cookie refresh = login.refresh();
-
-        mockMvc.perform(post("/api/auth/logout")
-                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .cookie(page.xsrfCookie(), refresh)
-                        .param("_csrf", page.hiddenToken()))
-                .andExpect(status().isNoContent());
-
-        assertThat(refreshTokenRepository.findAll())
-                .filteredOn(token -> createdUserIds.contains(token.getUserId()))
-                .isNotEmpty()
-                .allMatch(RefreshToken::isRevoked);
-    }
+    // ===== 로그아웃 대체 경로(POST /auth/logout) =====
 
     /**
-     * 로그아웃 대체 경로(POST /auth/logout)에는 리프레시 쿠키(Path=/api/auth)가 실리지 않는다. 액세스 토큰 쿠키(Path=/)로
-     * 그 로그인을 찾아 서버의 리프레시 토큰도 폐기해야 한다.
+     * 로그아웃 대체 경로에는 리프레시 쿠키(Path=/api/auth)가 실리지 않는다. 액세스 토큰 쿠키(Path=/)로 그 로그인을 찾아 서버의
+     * 리프레시 토큰도 폐기해야 한다. SPA 는 fetch 로 CSRF 쿠키 원문을 헤더에 실어 보낸다(http.ts logoutViaServerFallback).
      */
     @Test
     void 로그아웃_대체_경로도_리프레시_쿠키_없이_그_로그인의_리프레시_토큰을_폐기한다() throws Exception {
         LoginCookies login = loginCookies();
-        PageToken page = pageToken("/my-page", login.access());
-
-        mockMvc.perform(post("/auth/logout")
-                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .cookie(page.xsrfCookie(), login.access())
-                        .param("_csrf", page.hiddenToken()))
-                .andExpect(status().is3xxRedirection());
-
         Cookie xsrf = fetchXsrfCookie();
-        mockMvc.perform(apiPost("/api/auth/refresh", xsrf).cookie(login.refresh()))
+
+        MvcResult result = mockMvc.perform(apiPost("/auth/logout", xsrf).cookie(login.access()))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("/"))
+                .andReturn();
+        assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anyMatch(c -> c.startsWith(CookieUtil.ACCESS_TOKEN + "=") && c.contains("Max-Age=0"));
+
+        mockMvc.perform(apiPost("/api/auth/refresh", fetchXsrfCookie()).cookie(login.refresh()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("REFRESH_INVALID"));
     }
 
-    // ===== 오류 응답: /api/** 는 Problem JSON, 서버 렌더링 경로는 기존 처리 =====
+    // ===== 오류 응답: 경로와 관계없이 Problem JSON =====
 
     /** CsrfFilter 가 SecurityConfig 의 접근 거부 핸들러(ApiAccessDeniedHandler)를 쓰는지 전체 컨텍스트에서 고정한다. */
     @Test
@@ -219,37 +200,30 @@ class AuthApiIntegrationTest {
                 .andExpect(jsonPath("$.code").value("CSRF_INVALID"));
     }
 
+    /** 로그아웃 대체 경로의 CSRF 실패도 같은 Problem 이라 SPA 가 토큰을 다시 받아 한 번 더 보낸다. */
     @Test
-    void 서버_렌더링_경로의_CSRF_실패는_기존처럼_403이고_Problem이_아니다() throws Exception {
-        MvcResult result = mockMvc.perform(post("/auth/logout"))
+    void 로그아웃_대체_경로의_CSRF_실패도_403_CSRF_INVALID_Problem이다() throws Exception {
+        mockMvc.perform(post("/auth/logout"))
                 .andExpect(status().isForbidden())
-                .andReturn();
-
-        assertThat(result.getResponse().getContentType()).isNotEqualTo(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("CSRF_INVALID"));
     }
 
+    /** 화면은 SPA 라 HTML 을 원하는 요청도 로그인 화면으로 리다이렉트하지 않는다. 예전 서버 렌더링 화면 경로는 404 다. */
     @Test
-    void API_미인증은_401_Problem이고_서버_렌더링_경로는_원래_경로를_next로_SPA_로그인_화면에_넘긴다() throws Exception {
+    void API_미인증은_401_Problem이고_예전_화면_경로는_리다이렉트_없이_404_Problem이다() throws Exception {
         mockMvc.perform(get("/api/me").accept(MediaType.TEXT_HTML))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
 
         mockMvc.perform(get("/my-page").accept(MediaType.TEXT_HTML))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/auth/login?next=%2Fmy-page"));
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
 
         mockMvc.perform(get("/records/new").queryParam("tmdbId", "1").accept(MediaType.TEXT_HTML))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/auth/login?next=%2Frecords%2Fnew%3FtmdbId%3D1"));
-    }
-
-    /** 서버 렌더링 화면 헤더의 로그인 링크도 지금 화면을 next 로 넘긴다(LoginLinkAdvice). */
-    @Test
-    void 서버_렌더링_헤더의_로그인_링크는_지금_화면을_next로_넘긴다() throws Exception {
-        String html = mockMvc.perform(get("/records").queryParam("sort", "latest").accept(MediaType.TEXT_HTML))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("href=\"/auth/login?next=%2Frecords%3Fsort%3Dlatest\"");
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
     /** 로그인·회원가입 화면은 SPA 라 운영에서는 nginx 가 서빙한다. Spring 까지 와도 리다이렉트 루프 없이 404 다. */
@@ -273,28 +247,31 @@ class AuthApiIntegrationTest {
 
     /** {@code _csrf} 파라미터는 XOR 마스킹 값만 받는다. 쿠키 원문을 넣으면 거절한다. */
     @Test
-    void 화면_폼의_csrf_파라미터에_원문_토큰을_넣으면_403() throws Exception {
+    void csrf_파라미터에_원문_토큰을_넣으면_403() throws Exception {
         LoginCookies login = loginCookies();
-        PageToken page = pageToken("/my-page", login.access());
+        Cookie xsrf = fetchXsrfCookie();
 
         mockMvc.perform(post("/api/auth/logout")
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .cookie(page.xsrfCookie(), login.refresh())
-                        .param("_csrf", page.xsrfCookie().getValue()))
+                        .cookie(xsrf, login.refresh())
+                        .param("_csrf", xsrf.getValue()))
                 .andExpect(status().isForbidden());
         assertThat(refreshTokenRepository.findAll())
                 .filteredOn(token -> createdUserIds.contains(token.getUserId()))
                 .noneMatch(RefreshToken::isRevoked);
     }
 
-    /** {@code X-XSRF-TOKEN} 헤더는 쿠키 원문만 받는다. 화면의 마스킹 값을 넣으면 거절한다. */
+    /** {@code X-XSRF-TOKEN} 헤더는 쿠키 원문만 받는다. XOR 마스킹 값을 넣으면 거절한다. */
     @Test
     void 회원가입_API_헤더에_마스킹_토큰을_넣으면_403() throws Exception {
-        PageToken page = pageToken("/my-page", loginCookies().access());
+        Cookie xsrf = fetchXsrfCookie();
+        String masked = maskedToken(xsrf.getValue());
+        // 마스킹 값은 쿠키 원문과 다르다(BREACH 보호).
+        assertThat(masked).isNotEqualTo(xsrf.getValue());
 
         mockMvc.perform(post("/api/auth/signup")
-                        .cookie(page.xsrfCookie())
-                        .header("X-XSRF-TOKEN", page.hiddenToken())
+                        .cookie(xsrf)
+                        .header("X-XSRF-TOKEN", masked)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(signupJson("ai_csrf_masked")))
                 .andExpect(status().isForbidden())
@@ -350,7 +327,7 @@ class AuthApiIntegrationTest {
     }
 
     /**
-     * OAuth2 실패는 SPA 로그인 화면이 읽는 안내 쿼리(?disabled, ?withdrawn, 취소·실패는 ?oauthError)로, 성공은 서버 렌더링 화면으로
+     * OAuth2 실패는 SPA 로그인 화면이 읽는 안내 쿼리(?disabled, ?withdrawn, 취소·실패는 ?oauthError)로, 성공은 기록 목록 화면으로
      * 보낸다. 쿼리 값은 설정에만 있고 요청에서 받지 않는다.
      */
     @Test
@@ -387,16 +364,12 @@ class AuthApiIntegrationTest {
         return post(path).cookie(xsrf).header("X-XSRF-TOKEN", xsrf.getValue());
     }
 
-    /** 페이지를 받아 Thymeleaf 가 그린 _csrf 숨은 필드 값과, 같은 응답이 설정한 XSRF-TOKEN 쿠키를 꺼낸다. */
-    private PageToken pageToken(String path, Cookie access) throws Exception {
-        MvcResult page = mockMvc.perform(get(path).cookie(access)).andExpect(status().isOk()).andReturn();
-        Matcher matcher = HIDDEN_CSRF.matcher(page.getResponse().getContentAsString());
-        assertThat(matcher.find()).as("%s 에 _csrf 숨은 필드가 있어야 한다", path).isTrue();
-        Cookie xsrf = page.getResponse().getCookie(XSRF_COOKIE);
-        assertThat(xsrf).isNotNull();
-        // 숨은 필드는 XOR 마스킹 값이라 쿠키 원문과 다르다(BREACH 보호).
-        assertThat(matcher.group(1)).isNotEqualTo(xsrf.getValue());
-        return new PageToken(xsrf, matcher.group(1));
+    /** 쿠키 원문을 {@code csrf.spa()}가 폼 파라미터로 받는 XOR 마스킹 값으로 바꾼다(Spring Security 의 핸들러로 만든다). */
+    private static String maskedToken(String raw) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        new XorCsrfTokenRequestAttributeHandler().handle(request, new MockHttpServletResponse(),
+                () -> new DefaultCsrfToken("X-XSRF-TOKEN", "_csrf", raw));
+        return ((CsrfToken) request.getAttribute(CsrfToken.class.getName())).getToken();
     }
 
     private static String signupJson(String username) {
@@ -423,8 +396,5 @@ class AuthApiIntegrationTest {
     }
 
     private record LoginCookies(Cookie access, Cookie refresh) {
-    }
-
-    private record PageToken(Cookie xsrfCookie, String hiddenToken) {
     }
 }

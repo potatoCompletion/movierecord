@@ -456,7 +456,7 @@ class ContentApiContractTest {
         verifyNoInteractions(bookingLinkService);
     }
 
-    /** 링크 생성 중 예외(캐시 저장소 장애 등)도 빈 목록이다. 서버 렌더링 화면의 처리와 같다. */
+    /** 링크 생성 중 예외(캐시 저장소 장애 등)도 빈 목록이다. */
     @Test
     void 예매_링크_생성_실패는_200_빈_목록() throws Exception {
         given(tmdbClient.getMovieDetail(27205L)).willReturn(movie(27205L));

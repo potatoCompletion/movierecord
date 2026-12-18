@@ -186,21 +186,15 @@ class MyPageNicknameApiTest extends MyPageApiTestSupport {
                 arguments("   ", false, "INVALID_FORMAT", "유효하지 않은 닉네임 형식입니다."));
     }
 
-    /** 서버 렌더링 화면의 확인({@code /my-page/check-nickname})과 판정·문구가 같은지도 함께 본다. */
     @ParameterizedTest(name = "\"{0}\" → {2}")
     @MethodSource("availabilityCases")
-    void 사용_가능_여부는_항상_200이고_서버_렌더링_확인과_같다(String nickname, boolean available, String reason,
-                                                String message) throws Exception {
+    void 사용_가능_여부는_항상_200이고_판정과_문구를_준다(String nickname, boolean available, String reason,
+                                           String message) throws Exception {
         mockMvc.perform(as(me, get(AVAILABILITY_URL).param("nickname", nickname)))
                 .andExpect(status().isOk())
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(jsonPath("$.available").value(available))
                 .andExpect(jsonPath("$.reason").value(reason))
-                .andExpect(jsonPath("$.message").value(message));
-
-        mockMvc.perform(as(me, get("/my-page/check-nickname").param("nickname", nickname)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.available").value(available))
                 .andExpect(jsonPath("$.message").value(message));
     }
 

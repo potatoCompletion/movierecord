@@ -16,7 +16,7 @@ AWS EC2 단일 인스턴스 위에서 Docker Compose로 Nginx · Spring Boot · 
 |---------|------|
 | AWS EC2 (t4g.small) | ARM64 단일 인스턴스에서 전체 스택 운영 |
 | Elastic IP | 고정 IP. 인스턴스를 교체해도 DNS 변경 없이 트래픽을 넘길 수 있음 |
-| Nginx | HTTP → HTTPS 리다이렉트, SSL 종단, 리버스 프록시 |
+| Nginx | HTTP → HTTPS 리다이렉트, SSL 종단, React SPA 정적 파일 서빙, 리버스 프록시(`/api/**`, OAuth2 경로) |
 | Spring Boot | 애플리케이션 서버 (외부 포트 미노출, Docker 내부 통신만) |
 | MySQL 8.4 | 운영 DB (127.0.0.1 바인딩으로 호스트 외부 접근 차단) |
 | Redis | Spring Cache 백엔드 (127.0.0.1 바인딩) |
@@ -76,7 +76,7 @@ location / {
 | Framework | Spring Boot 4.0.5 | 의존성 관리와 자동 설정으로 인프라보다 도메인 로직에 집중 |
 | ORM | Spring Data JPA / Hibernate | 객체 중심 모델링, JPA Auditing으로 생성·수정 시각 자동 관리. 스키마는 Flyway가 관리하고 Hibernate는 검증만 수행 |
 | Security | Spring Security + JWT (jjwt) | 아이디·비밀번호 로그인(JSON API)과 OAuth2를 동일한 필터 체인에서 통합 관리. 세션 없는 stateless 인증, 리프레시 토큰은 DB 원장(SHA-256 해시) |
-| View | Thymeleaf | 서버 사이드 렌더링, 별도 API 서버 없이 빠른 기능 구현 |
+| View | React SPA (`frontend/`, Vite) | 화면과 API 를 나눠 API 계약(`api/openapi.yaml`)으로 맞춘다. 화면은 Nginx 가 서빙하고 Spring 은 JSON API(`/api/**`)와 OAuth2 리다이렉트만 맡는다 |
 | DB | H2 (로컬·테스트) / MySQL 8.4 (운영), Flyway | 로컬에서 DB 설치 없이 개발, 운영은 MySQL. 로컬 H2는 MySQL 호환 모드로 같은 마이그레이션을 실행 |
 | Cache | Redis (운영) / Spring Cache | TTL 기반 캐싱으로 응답 속도 개선 및 반복 연산 비용 절감 |
 | Infra | AWS EC2 (t4g.small / ARM64) + Docker + Nginx | 컨테이너 단위 배포, 리버스 프록시로 SSL 종단과 앱 서버 분리 |
@@ -90,22 +90,22 @@ location / {
 
 ```
 com.my.movierecord
-├── admin/       관리자 — 회원 승인·탈퇴·복구, 리프레시 토큰 일괄 폐기
+├── admin/       관리자 API — 회원 목록·승인·탈퇴·복구, 리프레시 토큰 일괄 폐기
 ├── auth/        인증·인가 — JWT 발급·검증, 리프레시 토큰 원장 (domain, security, handler, oauth, service, ...)
 ├── booking/     영화관 예매 링크 — 롯데시네마·메가박스 상영 목록 조회와 제목 대조 (client, config, dto, service)
-├── common/      홈 컨트롤러, 외부 API 예외 분류·전역 예외 처리, 쿠키 기반 FlashMapManager
-├── config/      Security, JPA, Web, 스케줄링, Cache, TMDB RestClient, 운영 데이터 시딩 설정
-├── content/     영화·TV 상세 페이지 컨트롤러
+├── common/      API 공통(Problem 오류 본문, @ApiController), 외부 API 예외 분류, 핸들러 밖 오류·/error 응답
+├── config/      Security, JPA, 스케줄링, Cache, TMDB RestClient, 운영 데이터 시딩 설정
+├── content/     영화·TV 상세 API — 상세·OMDb 평점·예매 링크 (api, service)
 ├── home/        홈 섹션 API 와 섹션 규칙 값 (api, service)
 ├── kobis/       KOBIS 박스오피스 API 연동 (client, config, dto, service)
 ├── movie/       로컬 콘텐츠 레지스트리 — Content 엔티티 (domain, repository, service)
-├── mypage/      마이페이지 통계 컨트롤러
+├── mypage/      마이페이지 API — 통계, 닉네임 변경·중복 확인 (api, service)
 ├── omdb/        OMDb 평점 API 클라이언트 (client, config, dto)
-├── person/      인물 상세 페이지 컨트롤러
-├── record/      감상 기록 CRUD + 통계 계산 (stats/)
-├── search/      TMDB 통합 검색 컨트롤러
+├── person/      인물 상세 API (api, service)
+├── record/      감상 기록 CRUD API + 마이페이지 통계 계산 (stats/)
+├── search/      TMDB 통합 검색·기록 폼 제목 검색 API (api, service)
 ├── spotlight/   일별 스포트라이트 (domain, dto, repository, scheduler, service)
-└── tmdb/        TMDB API 클라이언트 (client, config, controller, dto, image, service)
+└── tmdb/        TMDB API 클라이언트 (client, config, dto, image, service)
 ```
 
 스키마는 `backend/src/main/resources/db/migration/`의 Flyway 마이그레이션으로 관리합니다([deploy.md](deploy.md#스키마-마이그레이션-flyway)).

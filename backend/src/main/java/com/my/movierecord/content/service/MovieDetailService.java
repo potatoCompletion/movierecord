@@ -15,7 +15,7 @@ import org.springframework.stereotype.Service;
  * ({@code GET /api/movies/{id}/booking-links}, 제목이 필요하다)가 같이 쓴다. 두 요청이 거의 동시에 오므로 TMDB 는 보통 한 번만 부른다.
  *
  * <p>성공 응답만 담는다. TMDB 오류, "영화 없음", 깨진 응답은 예외로 끝나 캐시에 남지 않는다. 캐시 저장소(Redis) 장애는
- * {@code CacheConfig}의 fail-open 처리로 캐시 미스가 된다. 서버 렌더링 영화 화면({@code ContentDetailController})은 이 캐시를 쓰지 않는다.
+ * {@code CacheConfig}의 fail-open 처리로 캐시 미스가 된다.
  *
  * <p>값에는 TMDB 평점(vote_average, vote_count)도 들어 있어 최대 {@link #TTL} 늦게 반영될 수 있다. OMDb 평점은 여기 담지 않고
  * 요청마다 부른다(평점은 바뀌므로 캐시하지 않는다는 결정).

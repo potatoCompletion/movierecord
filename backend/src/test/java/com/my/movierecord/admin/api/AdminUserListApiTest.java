@@ -3,7 +3,6 @@ package com.my.movierecord.admin.api;
 import com.my.movierecord.auth.domain.User;
 import com.my.movierecord.auth.enums.UserStatus;
 import java.time.LocalDateTime;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -83,18 +82,6 @@ class AdminUserListApiTest extends AdminUserApiTestSupport {
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(jsonPath("$[*].username", contains(
                         "au_admin", "au_pending_new", "au_pending_old", "au_active_new", "au_active_old")));
-    }
-
-    /** 새 API 의 기본 순서가 서버 렌더링 화면의 목록과 같은지 같은 데이터로 본다. */
-    @Test
-    void 기본_목록은_서버_렌더링_화면의_순서와_같다() throws Exception {
-        saveStatusSamples();
-        List<String> screenOrder = userRepository.findAllForAdmin(UserStatus.WITHDRAWN).stream()
-                .map(User::getUsername).toList();
-
-        mockMvc.perform(as(admin, get(USERS_URL)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].username", contains(screenOrder.toArray())));
     }
 
     @Test

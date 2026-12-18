@@ -1,6 +1,6 @@
 # SPA 전환 설계
 
-Thymeleaf 서버 렌더링 화면을 React SPA로 옮기기 위한 설계 문서 모음입니다. 화면 단위(Strangler)로 옮기는 중이며, 각 문서의 `파일:줄` 표기는 작성 시점 master 기준입니다. 직접 검증하지 못한 항목은 문서 안에 "확인 필요"로 표시했습니다.
+Thymeleaf 서버 렌더링 화면을 React SPA로 옮기기 위한 설계 문서 모음입니다. 화면 단위(Strangler)로 옮겼고 전환은 끝났습니다(2026-12-18 정리 완료). 아래 진행 상태의 "남겨 둡니다" 같은 표현은 그 단계 당시의 기록이며, 각 문서의 `파일:줄` 표기는 작성 시점 master 기준입니다. 직접 검증하지 못한 항목은 문서 안에 "확인 필요"로 표시했습니다.
 
 현재 상태(전환 순서는 [api-inventory.md 4장](api-inventory.md#4-권장-전환-순서)):
 
@@ -9,7 +9,7 @@ Thymeleaf 서버 렌더링 화면을 React SPA로 옮기기 위한 설계 문서
 - 끝남: 3단계 기록. API(`/api/records`)와 목록·상세·삭제(`/records`, `/records/{id}`), 작성·수정(`/records/new`, `/records/{id}/edit`) 화면을 옮겼습니다. nginx 가 같은 경로를 메서드로 나눠 GET·HEAD 는 SPA 로, POST 는 Spring 으로 보냅니다. 남은 POST 는 배포 전에 열어 둔 서버 렌더링 화면의 저장(`/records`, `/records/{id}`)과 삭제(`/records/{id}/delete`)이고, 서버 렌더링 `RecordController`·템플릿과 함께 정리 단계에서 지웁니다
 - 끝남: 4단계 마이페이지. API(`GET /api/me/stats`, `PATCH /api/me/nickname`, `GET /api/me/nickname-availability`)와 통계(`/my-page`), 내 기록(`/my-page/records`), 내 정보 수정(`/my-page/profile`) 화면을 옮겼습니다. nginx 는 정확히 이 세 경로를 감상평처럼 메서드로 나눠 GET·HEAD 는 SPA 로, POST 는 Spring 으로 보냅니다. 남은 POST 는 배포 전에 열어 둔 서버 렌더링 폼의 닉네임 저장(`/my-page/profile`)이고, 그 폼의 중복 확인(`/my-page/check-nickname`)도 Spring 으로 갑니다. 서버 렌더링 `MyPageController`·템플릿과 함께 정리 단계에서 지웁니다
 - 끝남: 관리자. API(`GET /api/admin/users`, `POST /api/admin/users/{id}/approve`·`withdraw`·`restore`)와 회원 관리 화면(`/admin/members`)을 옮겼습니다. nginx 는 정확히 `/admin/members`의 GET·HEAD 만 SPA 로 보냅니다. 배포 전에 열어 둔 서버 렌더링 화면의 승인·탈퇴·복구(`POST /admin/members/{id}/approve` 등)와 `/admin/users` 리다이렉트는 Spring 이고, 서버 렌더링 `AdminController`·템플릿과 함께 정리 단계에서 지웁니다
-- 남음: 정리(Thymeleaf·`/api/tmdb/*` 제거). 화면은 모두 옮겼습니다
+- 끝남: 정리(2026-12-18). 서버 렌더링 화면 컨트롤러·템플릿·정적 파일(`static/`), Thymeleaf 의존성, 쿠키 flash(`CookieFlashMapManager`), 예전 오류 본문(`ApiErrorResponse`)과 화면용 오류 분기, 예전 검색 JSON(`/api/tmdb/*`)을 지웠습니다. 배포 전에 열어 둔 화면의 폼 POST 와 `/admin/users` 리다이렉트도 이때 끊었습니다(404). 로그아웃 대체 경로(`POST /auth/logout`)는 SPA 가 쓰므로 남겼습니다. Spring 이 내는 오류는 경로와 관계없이 `Problem` JSON 이고, `/api` 밖의 처리기 없는 경로는 로그인 여부와 관계없이 404 입니다(nginx 가 SPA 404 화면으로 바꿉니다, [auth.md 3장](../auth.md#3-인증-api와-csrf)의 오류 응답 경계)
 
 ## 문서
 
@@ -47,15 +47,15 @@ api/        openapi.yaml
 | CSRF 부트스트랩 (Q6) | 전용 `GET /api/auth/csrf`(비로그인도 204, CSRF 쿠키 발급. 쿠키 이름은 PR #43 이후 운영 `__Host-XSRF-TOKEN`, 로컬 http `XSRF-TOKEN`). CSRF 설정은 `csrf.spa()` | 결정, 인증 1단계에서 구현 |
 | 인증 오류 본문 | 다른 API와 같은 RFC 9457 `Problem` + `code`. 코드 값은 기존 규칙대로 대문자 snake_case(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_WITHDRAWN`, `VALIDATION_FAILED`, `USERNAME_TAKEN`, `REFRESH_INVALID`, `REFRESH_EXPIRED`, `UNAUTHENTICATED`, `FORBIDDEN`, `CSRF_INVALID`) | 결정, 인증 1단계에서 구현 |
 | refresh grace window (Q1) | 넣지 않음. 동시 재발급은 클라이언트 single-flight로 막는다 | 결정 |
-| `ACCESS_TOKEN` Path (Q5) | `/` 유지. 서버 렌더링 화면이 아직 읽는다 | 결정 |
+| `ACCESS_TOKEN` Path (Q5) | `/` 유지. 서버 렌더링 화면이 읽었고, 지금은 로그아웃 대체 경로(`POST /auth/logout`)가 읽는다 | 결정 |
 | `AUTH_HINT` 쿠키 (Q8) | 넣지 않음 | 결정 |
 | OAuth2 리다이렉트 대상 | 설정(`app.auth.oauth2-redirect.*`)의 고정 경로. 실패는 SPA 로그인 화면의 안내 쿼리(취소·실패는 `?oauthError`), 성공은 `/records`. `/auth/callback` 없음 | 인증 1·2단계에서 구현 |
 | 코드 생성·린트 도구 | openapi-generator(`spring`, `interfaceOnly`), orval, Redocly CLI | 제안. 시험 생성 후 확정 |
 | 전환 순서 | api-inventory 4장 순서: 검색·상세 → 홈 → 기록 → 마이페이지 → 관리자 → 정리 (2026-12-09) | 결정 |
 | 날짜·일시 직렬화 | 날짜 `yyyy-MM-dd`, 일시 ISO 8601 오프셋 포함(예 `2026-12-09T21:30:00+09:00`), 연월 `yyyy-MM` (2026-12-09) | 결정. 일시·연월은 해당 화면 단계에서 적용 |
-| 헤더 자동완성 장애 처리 | TMDB 장애 시 200 빈 목록(부가 영역). 검색 결과 화면(`GET /api/search`, SSR `/search`)은 503 유지 (2026-12-09) | 결정. SSR 자동완성(`/api/tmdb/search/unified`)에 적용 |
+| 헤더 자동완성 장애 처리 | TMDB 장애 시 200 빈 목록(부가 영역). 검색 결과 화면(`GET /api/search`, SSR `/search`)은 503 유지 (2026-12-09) | 결정. SSR 자동완성(`/api/tmdb/search/unified`)에 적용했고 정리 단계에서 SSR 과 함께 지웠다 |
 | 예매 링크 제목 | `GET /api/movies/{id}/booking-links`는 TMDB ID 만 받는다. 서버가 영화 상세(캐시 `movieDetail.v1`, 1시간)에서 제목을 다시 읽고, 제목 조회 실패도 `[]` (api-inventory 2.3 방안 (a), 2026-12-09) | 결정, 구현 |
-| 상세의 OMDb 평점 | SPA 상세 본문 API 는 OMDb 를 부르지 않는다. OMDb 평점은 `GET /api/movies/{id}/ratings`·`GET /api/tv/{id}/ratings`(항상 200, 실패하면 `[]`, 캐시 없음)로 따로 받고, 화면은 본문을 먼저 그린 뒤 평점 배지 자리만 채운다. 서버 렌더링 상세는 그대로 (2026-12-14) | 결정, 구현 |
+| 상세의 OMDb 평점 | SPA 상세 본문 API 는 OMDb 를 부르지 않는다. OMDb 평점은 `GET /api/movies/{id}/ratings`·`GET /api/tv/{id}/ratings`(항상 200, 실패하면 `[]`, 캐시 없음)로 따로 받고, 화면은 본문을 먼저 그린 뒤 평점 배지 자리만 채운다 (2026-12-14) | 결정, 구현 |
 | 기록 폼 제목 검색 공개 여부 | `GET /api/search/titles`는 지금(`/api/tmdb/search`)처럼 로그인 필요. 쓰는 화면이 로그인 전용 기록 작성뿐이고, 비로그인 검색은 공개 `GET /api/search`가 맡는다. 나중에 여는 것은 호환되지만 닫는 것은 호환되지 않는다 | 결정, 구현 |
 | SPA 화면의 없는 작품·오류 응답 | SPA 로 옮긴 상세 화면(`/person/{id}`, `/movie/{id}`, `/tv/{id}`, `/records/{id}`)은 없는 작품도 nginx 가 index.html 을 HTTP 200 으로 주고 SPA 가 404 화면을 그린다(soft 404). 서버 렌더링 HTML(제목·본문)은 첫 응답에 없다. `/person` 전환 때와 같이 받아들인다. 보완으로 SPA 의 404·오류 화면에만 `<meta name="robots" content="noindex">`를 단다(정상 상세 화면에는 달지 않음) (2026-12-11) | 결정, 구현 |
 | 홈 API | 섹션 6개를 각각 엔드포인트로 두고 각각 장애 시 빈 목록으로 degrade (2026-12-09). 외부 API 뿐 아니라 캐시·DB 오류도 그 섹션만 200 빈 목록. 날짜는 `Clock`(Asia/Seoul) 기준 | 결정, 구현됨 |
@@ -84,6 +84,8 @@ api/        openapi.yaml
 | 관리자 화면의 승인 대기 회원 | 회원 목록 위에 "승인 대기 N명" 구역으로 따로 모으고, 승인 대기 회원이 없으면 구역을 두지 않는다 (2026-12-17) | 결정, 구현 |
 | 관리자 화면의 소셜 회원 | 소셜 회원의 `username`은 제공자 이름과 소셜 계정 번호로 만든 값이라 화면에 보이지 않는다. 아이디 대신 "구글 로그인"·"네이버 로그인"으로 적고, 닉네임이 없는 소셜 회원은 "닉네임 없음"과 이름으로 구분한다 (2026-12-17) | 결정, 구현 |
 | 관리자 화면의 처리 | 승인은 확인 창 없이 바로, 탈퇴는 행의 "관리" 메뉴 안에서 확인 창을 거쳐, 복구는 확인 창을 거쳐 한다. 미리 바꿔 그리지 않고 처리한 뒤 목록을 다시 받으며, 실패한 변경은 자동으로 다시 보내지 않는다 (2026-12-17) | 결정, 구현 |
+| 공존 기간 경로 정리 | 정리 단계에서 배포 전에 열어 둔 서버 렌더링 화면의 경로(폼 POST, `/my-page/check-nickname`, `/admin/users` 리다이렉트)를 모두 끊는다. `POST /auth/logout`은 SPA 로그아웃의 대체 경로라 남긴다 (2026-12-18) | 결정, 구현. 공존 관련 결정(서버 렌더링 화면 유지, 메서드별 nginx 분기 등)은 이것으로 마감 |
+| 정리 뒤 오류 응답 | Spring 이 내는 오류는 경로·`Accept`와 관계없이 상태별 고정 문구의 `Problem`(예외 정보 없음, Whitelabel 없음). `/api` 밖 처리기 없는 경로는 로그인 여부와 관계없이 404(`NOT_FOUND`), 받지 않는 메서드는 405(`METHOD_NOT_ALLOWED`). 예전 화면 경로의 미인증 로그인 리다이렉트는 없앴다 (2026-12-18) | 결정, 구현 |
 
 ## 열린 질문
 

@@ -36,7 +36,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 /**
  * 감상 기록 API({@code /api/records}). 계약은 {@code api/openapi.yaml}이다.
  *
- * <p>입력 규칙과 문구는 서버 렌더링 폼과 같은 {@link RecordForm} 한곳에만 있다. 작성자·요청자는 항상 인증 정보에서 정한다.
+ * <p>입력 규칙과 문구는 {@link RecordForm} 한곳에만 있다. 작성자·요청자는 항상 인증 정보에서 정한다.
  */
 @RequiredArgsConstructor
 @ApiController
@@ -50,7 +50,7 @@ public class RecordApiController implements RecordsApi {
 
     /**
      * 수정 요청은 본문을 읽기 전에 권한부터 본다({@code @ModelAttribute} 메서드는 핸들러 인자를 만들기 전에 돈다). 그래야 본문이
-     * JSON 으로 읽히지 않거나 규칙에 어긋나도 없는 기록(404)·권한 없음(403)을 먼저 알린다. 서버 렌더링 화면과 같은 순서다.
+     * JSON 으로 읽히지 않거나 규칙에 어긋나도 없는 기록(404)·권한 없음(403)을 먼저 알린다.
      * 실제 수정 때의 권한 검사는 저장과 같은 트랜잭션에서 {@code WatchRecordService.update}가 다시 한다.
      */
     @ModelAttribute

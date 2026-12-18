@@ -81,7 +81,7 @@ KOBIS 응답의 영화 제목을 키로 TMDB 영화 전용 검색을 수행하�
 - `TmdbHomeService.getUpcoming()`이 discover 후보 상위 8건(popularity 순)마다 `/movie/{id}/release_dates`를 조회해 한국 극장 개봉일을 확정합니다. `TmdbReleaseDates.koreanTheatricalDate()`가 `iso_3166_1 == "KR"` 항목 중 type 3(Theatrical)에서 오늘 이후 가장 이른 날짜를 고르고, 없으면 type 2(Theatrical limited)에 같은 규칙을 적용합니다. 재개봉작은 KR 목록에 과거 원개봉일과 미래 재개봉일이 함께 오므로 "오늘 이후 가장 이른 날짜"를 골라야 합니다.
 - 작품별 조회가 실패하면 해당 작품만 discover의 최초 개봉일로 폴백하고 나머지는 정상 처리합니다. 전체를 실패시키지 않습니다.
 - 캐시(`upcomingMovies`, 1일)에는 개봉일(ISO 문자열)과 재개봉 여부(최초 개봉일보다 1년 이상 늦으면 `reRelease=true`)만 저장하고, D-Day는 요청 시각 기준으로 `UpcomingCard`가 계산합니다. 캐시가 하루 묵어도 D-Day가 어긋나지 않고, 개봉일이 지난 항목은 `ddays < 0`으로 걸러집니다.
-- 템플릿은 `D-DAY` / `D-n`으로 출력하고 재개봉작에는 "재개봉" 뱃지를 붙입니다.
+- 홈 화면(SPA)은 `D-DAY` / `D-n`으로 출력하고 재개봉작에는 "재개봉" 뱃지를 붙입니다.
 
 **남은 트레이드오프**
 

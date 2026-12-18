@@ -17,19 +17,11 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByUsername(String username);
     boolean existsByNickname(String nickname);
     boolean existsByNicknameAndIdNot(String nickname, Long id);
-    List<User> findAllByStatus(UserStatus status);
     List<User> findAllByStatusNotOrderByCreatedAtDesc(UserStatus status);
-    @Query("""
-           SELECT u FROM User u WHERE u.status <> :status
-           ORDER BY CASE WHEN u.role = 'ROLE_ADMIN' THEN 0
-                         WHEN u.status = 'PENDING' THEN 1 ELSE 2 END,
-           u.createdAt DESC
-           """)
-    List<User> findAllForAdmin(@Param("status") UserStatus status);
 
     /**
-     * 관리자 API 의 회원 목록. 탈퇴하지 않은 회원의 순서는 {@link #findAllForAdmin}과 같고(관리자, 승인 대기, 활성, 각각 최근 가입
-     * 순), 탈퇴 회원은 그 뒤에 둔다. 가입 시각이 같아도 순서가 바뀌지 않게 마지막에 id 로 정한다.
+     * 관리자 API 의 회원 목록. 관리자, 승인 대기, 활성, 탈퇴 순이고 같은 묶음은 최근 가입 순이다. 가입 시각이 같아도 순서가
+     * 바뀌지 않게 마지막에 id 로 정한다.
      */
     @Query("""
            SELECT u FROM User u WHERE u.status IN :statuses

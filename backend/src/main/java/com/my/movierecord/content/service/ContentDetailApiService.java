@@ -28,7 +28,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
- * 영화·TV 상세 API 응답을 만든다. 서버 렌더링 화면({@code ContentDetailController})과 같은 데이터를 같은 규칙으로 모은다:
+ * 영화·TV 상세 API 응답을 만든다. 다음 데이터를 모은다:
  * TMDB 상세(핵심, 오류 전파), TMDB 평점, 이 작품의 감상 기록.
  *
  * <p>OMDb 평점({@link #movieRatings}, {@link #tvRatings})과 예매 링크({@link #bookingLinks})는 상세와 따로 받는다. OMDb 는
@@ -141,7 +141,7 @@ public class ContentDetailApiService {
         }
     }
 
-    /** 상세 본문의 평점: TMDB 평점이 있을 때 한 개. 화면은 이 뒤에 OMDb 평점을 붙인다(서버 렌더링 화면과 같은 순서). */
+    /** 상세 본문의 평점: TMDB 평점이 있을 때 한 개. 화면은 이 뒤에 OMDb 평점을 붙인다. */
     private static List<ExternalRating> tmdbRating(Double voteAverage, Integer voteCount) {
         if (voteAverage == null) {
             return List.of();
@@ -221,7 +221,7 @@ public class ContentDetailApiService {
                 : genres.stream().map(TmdbGenreItem::name).filter(Objects::nonNull).toList();
     }
 
-    /** 서버 렌더링 화면은 빈 줄거리·태그라인을 그리지 않는다. API 는 빈 문자열 대신 null 로 준다. */
+    /** 빈 줄거리·태그라인은 빈 문자열 대신 null 로 준다(화면이 그리지 않는다). */
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value;
     }

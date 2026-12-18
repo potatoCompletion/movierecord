@@ -521,7 +521,7 @@ AdminUser:                    # User 엔티티 노출 대체 — password, provi
 | 4. my-page | M1~M3 (+R1 `filter=mine` 재사용) | records 컴포넌트를 재사용한다. API 와 화면을 구현했다(2026-12-17) |
 | 5. auth 화면 | A3 login, A4 signup, A5/A6, OAuth2 리다이렉트 경로 정리 | 로그인 화면은 마지막까지 SSR로 두어도 쿠키 기반이라 SPA 화면과 공존할 수 있다. refresh 쿠키 Path 변경처럼 전 사용자에게 영향을 주는 결정은 나머지 화면이 안정된 뒤 한 번에 처리하는 편이 안전하다 |
 | 6. admin | D1~D4 | 사용자 수가 적고 영향 범위가 작다. User 엔티티 노출 제거가 필수다. 어느 단계에서든 할 수 있지만 우선순위는 낮다. API 와 화면을 구현했다(2026-12-17) |
-| 7. 정리 | Thymeleaf, thymeleaf-extras-springsecurity, `CookieFlashMapManager`, `ApiErrorResponse`, `isRestRequest` 분기, `/api/tmdb/*` alias, error 템플릿, static/js 제거. `RestAuthenticationEntryPoint`를 단순화 | 공존 기간의 이중 경로를 제거한다 |
+| 7. 정리 | Thymeleaf, thymeleaf-extras-springsecurity, `CookieFlashMapManager`, `ApiErrorResponse`, `isRestRequest` 분기, `/api/tmdb/*` alias, error 템플릿, static/js 제거. `RestAuthenticationEntryPoint`를 단순화 | 공존 기간의 이중 경로를 제거한다. 구현했다(2026-12-18): 화면 컨트롤러·템플릿·`static/` 전부와 화면만 쓰던 서비스 메서드·DTO 를 지웠고, 배포 전에 열어 둔 화면의 폼 POST·`/admin/users` 리다이렉트도 끊었다. `POST /auth/logout`은 SPA 로그아웃의 대체 경로라 남겼다. 미인증·접근 거부와 핸들러 밖 오류(없는 경로 404, 405 등)·`/error`는 경로와 관계없이 `Problem`이다(3.1 표의 `NOT_FOUND`·`METHOD_NOT_ALLOWED` 코드). 화면용 nginx 분기 정리는 별도 PR(#76) |
 
 ---
 

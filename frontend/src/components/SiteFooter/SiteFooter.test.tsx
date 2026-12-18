@@ -1,7 +1,5 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-// 서버 렌더링 화면의 푸터와 같은지 본다. 템플릿을 지울 때는 이 import 와 마지막 테스트만 지운다.
-import serverLayout from '../../../../backend/src/main/resources/templates/fragments/layout.html?raw';
 import { mockAuthApi } from '../../test/mockApi';
 import { renderRoute } from '../../test/renderRoute';
 import { SiteFooter } from './SiteFooter';
@@ -47,12 +45,5 @@ describe('SiteFooter', () => {
     mockAuthApi();
     renderRoute('/no-such-page');
     expect(screen.getByRole('contentinfo').textContent).toBe(FOOTER_TEXTS.join(''));
-  });
-
-  it('서버 템플릿의 푸터와 로고·문구·순서가 같다', () => {
-    const serverFooter = new DOMParser().parseFromString(serverLayout, 'text/html').querySelector('footer');
-    if (!serverFooter) throw new Error('layout.html 에 footer 가 없습니다');
-    render(<SiteFooter />);
-    expect(footerContents(screen.getByRole('contentinfo'))).toEqual(footerContents(serverFooter));
   });
 });

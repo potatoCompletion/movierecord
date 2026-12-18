@@ -20,7 +20,6 @@ import org.springframework.stereotype.Service;
  * 역직렬화 실패는 {@code CacheConfig}의 오류 처리기가 캐시 미스로 바꿔, 이 메서드가 TMDB를 직접 부르고 다시 저장한다.
  *
  * <p>TMDB 언어는 {@code ko-KR}로 고정이라 키는 인물 ID 하나다. 언어나 지역을 파라미터로 받게 되면 키에 넣어야 한다.
- * SSR 인물 화면({@code PersonDetailController})은 이 캐시를 쓰지 않는다.
  */
 @Service
 @RequiredArgsConstructor

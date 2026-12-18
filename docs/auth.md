@@ -4,7 +4,7 @@
 
 아이디·비밀번호 로그인(JSON API)과 OAuth2 소셜 로그인을 하나의 필터 체인에서 처리하고, HTTP 세션 없이 JWT 액세스 토큰과 서버 보관 리프레시 토큰으로 인증 상태를 유지합니다. 관련 패키지는 `auth/`(api, security, handler, oauth, service, domain)와 `config/SecurityConfig`입니다.
 
-로그인·회원가입 화면은 React SPA(`/auth/login`, `/auth/signup`, nginx 가 서빙)이고 인증 API(`/api/auth/*`, `/api/me`)를 부릅니다. 예전 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면은 없앴습니다. 홈·검색·상세·감상평·마이페이지·관리자 화면도 SPA 입니다. 서버 렌더링 화면은 정리 단계까지 코드만 남아 있고, 배포 전에 열어 둔 화면의 폼이 같은 쿠키로 로그인 상태를 읽습니다([SPA 전환 설계](spa-migration/README.md), SPA 쪽은 [4장](#4-spa-로그인회원가입-화면)).
+로그인·회원가입 화면은 React SPA(`/auth/login`, `/auth/signup`, nginx 가 서빙)이고 인증 API(`/api/auth/*`, `/api/me`)를 부릅니다. 예전 폼 로그인(`POST /login`)과 Thymeleaf 로그인·회원가입 화면은 없앴습니다. 홈·검색·상세·감상평·마이페이지·관리자 화면도 SPA 이고, 서버 렌더링(Thymeleaf) 화면은 정리 단계에서 모두 지웠습니다. Spring 은 `/api/**`, OAuth2 리다이렉트, 로그아웃 대체 경로(`POST /auth/logout`)만 받습니다([SPA 전환 설계](spa-migration/README.md), SPA 쪽은 [4장](#4-spa-로그인회원가입-화면)).
 
 ## 1. Spring Security — 아이디·비밀번호 로그인과 OAuth2 이중 인증 체계
 
@@ -90,7 +90,7 @@ HTTP 세션 없이 인증 상태를 유지합니다. 서버가 세션을 들고 
 | 액세스 토큰 | JWT (HS256) | httpOnly 쿠키 `ACCESS_TOKEN`, `Path=/` | 15분 |
 | 리프레시 토큰 | 32바이트 난수 | httpOnly 쿠키 `REFRESH_TOKEN`, `Path=/api/auth` + DB(SHA-256 해시) | 14일 |
 
-`JwtAuthenticationFilter`가 매 요청 `ACCESS_TOKEN` 쿠키를 검증해 SecurityContext를 재구성합니다(`SessionCreationPolicy.STATELESS`). 두 쿠키 모두 `HttpOnly`, `SameSite=Lax`이고 운영에서는 `Secure`를 강제합니다(`app.cookie.secure`). 리프레시 쿠키는 `Path=/api/auth`로 스코프를 좁혀 토큰 재발급·로그아웃 API(`/api/auth/*`)에만 전송됩니다. 액세스 토큰은 서버 렌더링 화면도 읽으므로 `Path=/`를 유지합니다.
+`JwtAuthenticationFilter`가 매 요청 `ACCESS_TOKEN` 쿠키를 검증해 SecurityContext를 재구성합니다(`SessionCreationPolicy.STATELESS`). 두 쿠키 모두 `HttpOnly`, `SameSite=Lax`이고 운영에서는 `Secure`를 강제합니다(`app.cookie.secure`). 리프레시 쿠키는 `Path=/api/auth`로 스코프를 좁혀 토큰 재발급·로그아웃 API(`/api/auth/*`)에만 전송됩니다. 액세스 토큰은 `Path=/`입니다. 로그아웃 대체 경로(`POST /auth/logout`)가 이 쿠키로 그 로그인의 리프레시 토큰을 찾습니다.
 
 리프레시 쿠키의 이전 Path는 `/auth`였습니다. 이전 쿠키는 새 경로로 전송되지 않으므로, 배포 시점에 로그인해 있던 사용자는 액세스 토큰이 만료되면(최대 15분) 한 번 다시 로그인합니다. 이전 경로를 잇는 브리지는 두지 않았습니다. 로그아웃은 두 Path의 리프레시 쿠키를 모두 `Max-Age=0`으로 지웁니다. 이전 쿠키의 토큰은 서버에서 폐기할 수 없고 14일 뒤 만료됩니다. 서명 시크릿(`APP_JWT_SECRET`)은 환경 변수로만 주입하며, 누락되거나 32바이트 미만이면 기동 시 fail-fast 합니다.
 
@@ -143,7 +143,7 @@ STATELESS로 바꿔도 Spring Security의 기본 구성 요소 몇 가지가 여
 |---------------|------|
 | OAuth2 인가 요청(state, nonce) 저장소 | `CookieOAuth2AuthorizationRequestRepository` — JSON → Base64URL + HMAC-SHA256 서명 쿠키, 10분 만료 |
 | CSRF 토큰 저장소 | `CookieCsrfTokenRepository` (`csrf.spa()`, 운영은 쿠키 이름만 `__Host-XSRF-TOKEN`) |
-| 리다이렉트 flash 속성 | `CookieFlashMapManager` |
+| 리다이렉트 flash 속성 | 서버 렌더링 화면이 쓰던 `CookieFlashMapManager`. 화면을 지우며 함께 지웠다(지금은 flash 를 쓰지 않는다) |
 
 CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기본 `CsrfAuthenticationStrategy`가 `XSRF-TOKEN` 쿠키를 삭제해, JSON 응답 뒤의 폼 POST가 403이 되는 회귀가 있었습니다. 세션이 없어 토큰 고정(fixation) 방어가 의미 없으므로 `NullAuthenticatedSessionStrategy`로 교체했고, `SecurityConfigCsrfCookieTest`로 재발을 막고 있습니다. 두 문제의 진단 과정은 [트러블슈팅](troubleshooting.md)에 있습니다.
 
@@ -171,15 +171,15 @@ CSRF 쿠키 전환 후에는 JWT 필터가 인증을 채운 매 요청마다 기
 - `GET /api/me`는 액세스 토큰 클레임이 아니라 DB의 현재 값을 줍니다. 닉네임을 바꾼 직후에도 맞고, 토큰의 사용자가 없거나 `ACTIVE`가 아니면 401입니다. 이 확인은 `ActiveUsers` 한곳에 있고 기록·마이페이지·관리자 API 가 함께 씁니다(공개 기록 조회는 401 대신 비로그인으로 봅니다).
 - 관리자 API(`/api/admin/**`)는 `SecurityConfig`가 토큰의 역할을 먼저 거르고, 서비스가 DB 의 역할을 다시 확인합니다. 응답에는 비밀번호 해시와 `providerId` 필드를 싣지 않습니다. 다만 소셜 회원의 `username`은 제공자 이름과 소셜 계정 번호로 만든 값(`CustomOAuth2UserService`)이라 그 번호가 들어 있습니다. 관리자 화면은 소셜 회원의 아이디를 보이지 않고 "구글 로그인"·"네이버 로그인"으로 적습니다. 닉네임이 없어 `nickname`이 `username`과 같은 소셜 회원도 "닉네임 없음"으로 보입니다.
 - JSON 로그인 요청에 이전 `REFRESH_TOKEN`이 실려 오면 새 쌍을 발급하기 전에 폐기합니다.
-- 서버 렌더링 화면의 로그아웃 폼(헤더, 마이페이지 사이드 메뉴)은 모두 `data-api-logout`을 달고, `/js/logout.js`가 `POST /api/auth/logout`(폼의 `_csrf` 값을 함께 보냄)을 먼저 불러 리프레시 토큰을 서버에서 폐기한 뒤 홈으로 이동합니다. 리프레시 쿠키가 `/auth/logout`으로는 전송되지 않기 때문입니다. API 가 2xx 가 아니거나 네트워크 오류면 원래 폼(`POST /auth/logout`, 인증 쿠키 3개 삭제 후 `redirect:/`)을 제출합니다. 이 대체 경로에는 리프레시 쿠키가 실리지 않으므로, 액세스 토큰 쿠키(`Path=/`)의 `sid` 클레임으로 그 로그인의 리프레시 토큰을 서버에서 폐기합니다. 액세스 토큰이 만료됐어도 서명이 유효하고 만료된 지 리프레시 토큰 수명(14일) 이내면 받습니다(폐기에만 쓰고 인증에는 쓰지 않음). 폐기는 그 family 의 토큰 중 액세스 토큰의 사용자와 같은 사용자의 것만 합니다. `sid`가 없는 예전 액세스 토큰(이 변경 배포 전 발급)은 폐기하지 못하고 쿠키만 지웁니다. 폐기가 실패해도(DB 장애 등) 경고 로그만 남기고 쿠키 삭제와 이동은 합니다. `AuthApiIntegrationTest`가 이 경로 뒤 재발급이 401 인지 확인합니다. `LogoutFormTemplateTest`가 속성 누락을, `backend/src/test/js/logout.test.mjs`(CI `backend-js` 잡)가 대체 경로를 검증합니다.
-- 예전 `POST /auth/token/refresh`는 없앴습니다. 리프레시 쿠키가 그 경로로 더 이상 전송되지 않고, 서버 렌더링 화면에서 부르는 코드도 없었습니다.
+- 로그아웃 대체 경로(`POST /auth/logout`): SPA 는 `POST /api/auth/logout`이 거듭 실패할 때만 이 경로를 fetch 로 부릅니다(CSRF 는 쿠키 원문을 헤더로, 302 를 따라가지 않음). 인증 쿠키 3개를 지우고 `redirect:/`로 302 를 줍니다. 이 경로에는 리프레시 쿠키(`Path=/api/auth`)가 실리지 않으므로, 액세스 토큰 쿠키(`Path=/`)의 `sid` 클레임으로 그 로그인의 리프레시 토큰을 서버에서 폐기합니다. 액세스 토큰이 만료됐어도 서명이 유효하고 만료된 지 리프레시 토큰 수명(14일) 이내면 받습니다(폐기에만 쓰고 인증에는 쓰지 않음). 폐기는 그 family 의 토큰 중 액세스 토큰의 사용자와 같은 사용자의 것만 합니다. `sid`가 없는 예전 액세스 토큰은 폐기하지 못하고 쿠키만 지웁니다. 폐기가 실패해도(DB 장애 등) 경고 로그만 남기고 쿠키 삭제와 이동은 합니다. `AuthApiIntegrationTest`가 이 경로 뒤 재발급이 401 인지, `ServerErrorResponseTest`가 실제 컨테이너에서 302 인지 확인합니다. 서버 렌더링 화면의 로그아웃 폼과 `/js/logout.js`는 화면과 함께 지웠습니다.
+- 예전 `POST /auth/token/refresh`는 없앴습니다. 리프레시 쿠키가 그 경로로 더 이상 전송되지 않습니다.
 
 **CSRF**
 
-`csrf.spa()`(Spring Security 7)를 씁니다. 저장소는 `CookieCsrfTokenRepository.withHttpOnlyFalse()`이고 쿠키 이름만 환경에 따라 다릅니다(`SecurityConfig.csrfTokenRepository`, 아래 쿠키 이름 전환). 요청 핸들러는 `spa()` 그대로이고 두 방식을 모두 받습니다.
+`csrf.spa()`(Spring Security 7)를 씁니다. 저장소는 `CookieCsrfTokenRepository.withHttpOnlyFalse()`이고 쿠키 이름만 환경에 따라 다릅니다(`SecurityConfig.csrfTokenRepository`, 아래 쿠키 이름 전환). 요청 핸들러는 `spa()` 그대로입니다.
 
 - SPA: CSRF 쿠키 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣습니다(평문 비교). `__Host-XSRF-TOKEN`이 있으면 그것을, 없으면 `XSRF-TOKEN`을 읽습니다(운영은 앞의 것, 로컬 http 는 뒤의 것).
-- 서버 렌더링 폼: Thymeleaf가 그리는 `_csrf` 숨은 필드(XOR 마스킹 값)를 보냅니다.
+- 폼 파라미터 `_csrf`는 XOR 마스킹 값만 받습니다(쿠키 원문을 넣으면 403). 이 값을 그리던 서버 렌더링 폼은 지웠으므로 지금 쓰는 곳은 없습니다.
 
 토큰은 매 요청 불러오고, 쿠키가 없으면 그 응답에 새로 설정합니다. SPA는 시작할 때 `GET /api/auth/csrf`로 쿠키를 확보합니다. 로그인 CSRF를 막기 위해 로그인·회원가입·토큰 재발급·로그아웃 API도 CSRF 검사 대상입니다. `NullAuthenticatedSessionStrategy`는 그대로 둡니다(인증된 요청마다 토큰이 바뀌지 않게).
 
@@ -206,13 +206,19 @@ Secure 쿠키를 쓰는 환경(운영)의 CSRF 쿠키 이름을 `__Host-XSRF-TOK
 
 **오류 응답 경계**
 
-| 상황 | `/api/**` | 서버 렌더링 경로 |
+화면이 모두 SPA 라 Spring 이 내는 오류는 경로·`Accept`와 관계없이 `Problem` JSON 입니다. 본문은 고정 문구이고 예외 메시지·스택은 싣지 않습니다(Whitelabel 오류 페이지 대신 `ProblemErrorController`가 `/error`를 맡습니다).
+
+| 상황 | `/api/**` | `/api` 밖(로그아웃 대체 경로 등) |
 |------|-----------|------------------|
-| 미인증 | 401 `Problem` `UNAUTHENTICATED` (`Accept`와 무관, 리다이렉트 없음) | SPA 로그인 화면 `/auth/login`으로 리다이렉트. GET 이면 원래 경로를 `?next=`로 넘긴다(같은 오리진 경로만, `SameOriginPaths`). JSON만 받는 요청은 기존 401 JSON |
-| 접근 거부 | 403 `Problem` `FORBIDDEN` | 기본 403 처리 |
-| CSRF 실패 | 403 `Problem` `CSRF_INVALID` | 기본 403 처리 |
-| `Accept`로 줄 형식 없음 / `Content-Type` 미지원 | 406 `NOT_ACCEPTABLE` / 415 `UNSUPPORTED_MEDIA_TYPE` `Problem` | 기존 오류 뷰(상태 코드만 406·415) |
+| 미인증 | 401 `Problem` `UNAUTHENTICATED` (`Accept`와 무관, 리다이렉트 없음) | 로그인이 필요한 경로가 없다(아래 "없는 경로") |
+| 접근 거부 | 403 `Problem` `FORBIDDEN` | 같음 |
+| CSRF 실패 | 403 `Problem` `CSRF_INVALID` | 같음(SPA 가 토큰을 다시 받아 한 번 더 보낸다) |
+| 없는 경로 | 비로그인 401 `UNAUTHENTICATED`(API 는 기본이 로그인 필요), 로그인하면 404 `NOT_FOUND` | 로그인 여부와 관계없이 404 `NOT_FOUND`(nginx 가 SPA 404 화면으로 바꾼다). 예전 화면 경로·예전 폼 POST 포함 |
+| 받지 않는 메서드 | 405 `METHOD_NOT_ALLOWED`(`Allow` 헤더) | 같음 |
+| `Accept`로 줄 형식 없음 / `Content-Type` 미지원 | 406 `NOT_ACCEPTABLE` / 415 `UNSUPPORTED_MEDIA_TYPE` `Problem` | 같음 |
 | 레이트리밋 초과(nginx) | 429 `Problem` `RATE_LIMITED`(인증 API 세 경로) | nginx 기본 응답 |
+
+`SecurityConfig`는 `/api/**`를 기본으로 로그인 필요(공개 조회와 인증 API 만 따로 열고, `/api/admin/**`는 관리자)로 두고, `/api` 밖은 모두 엽니다(`anyRequest().permitAll()`). `/api` 밖에는 로그아웃 대체 경로(CSRF 검사)와 `/error`, 그리고 앞단 필터가 처리하는 OAuth2 시작·콜백, 관리 포트의 actuator 말고는 처리기가 없어 열어도 404 이고, 로그인 화면으로 302 를 보내지 않으므로 nginx 가 SPA 404 화면을 보일 수 있습니다. `/api` 밖에 처리기를 새로 두면 `NonApiMappingsTest`가 실패하므로 그때 공개 여부를 정합니다.
 
 경로 분기는 `RestAuthenticationEntryPoint`와 `ApiAccessDeniedHandler` 안에서 합니다. `exceptionHandling().accessDeniedHandler(...)`로 등록해야 `CsrfFilter`도 같은 핸들러를 씁니다. `defaultAccessDeniedHandlerFor`는 매핑이 하나뿐이면 경로와 관계없이 모든 요청에 적용되므로 쓰지 않습니다. 이 연결은 `AuthApiIntegrationTest`가 고정합니다.
 
@@ -224,7 +230,7 @@ Secure 쿠키를 쓰는 환경(운영)의 CSRF 쿠키 이름을 `__Host-XSRF-TOK
 
 ## 4. SPA 로그인·회원가입 화면
 
-nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`location =`) SPA `index.html`을 주고, 그 밖의 `/auth/*`(서버 렌더링 화면의 로그아웃 대체 경로 `POST /auth/logout` 등)는 Spring 으로 보냅니다. 끝에 `/`가 붙은 주소는 쿼리를 살려 정규 경로로 301, 예전 폼이 보내는 `POST /auth/login`·`/auth/signup`은 같은 화면으로 303(GET) 입니다. Spring 의 `/auth/login`·`/auth/signup`은 열어 둔 채(permitAll) 화면이 없어 404 입니다(로컬처럼 nginx 없이 Spring 까지 와도 리다이렉트가 같은 경로로 돌지 않게).
+nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`location =`) SPA `index.html`을 주고, 그 밖의 `/auth/*`(로그아웃 대체 경로 `POST /auth/logout` 등)는 Spring 으로 보냅니다. 끝에 `/`가 붙은 주소는 쿼리를 살려 정규 경로로 301, 예전 폼이 보내는 `POST /auth/login`·`/auth/signup`은 같은 화면으로 303(GET) 입니다. Spring 의 `/auth/login`·`/auth/signup`은 열어 둔 채(permitAll) 화면이 없어 404 입니다(로컬처럼 nginx 없이 Spring 까지 와도 리다이렉트가 같은 경로로 돌지 않게).
 
 **fetch 래퍼(`frontend/src/api/http.ts`의 `customFetch`)**
 
@@ -241,7 +247,7 @@ nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`
 
 헤더는 로그인하면 닉네임·마이페이지·관리자 페이지(ADMIN)·로그아웃을, 비로그인이면 로그인 링크(지금 SPA 화면을 `next`로)를 보입니다. 확인이 실패하면(429·5xx) 상태를 모르므로 둘 다 두지 않습니다. 로그아웃 요청(API 와 대체 경로 모두)은 토큰 재발급과 순서를 맞춥니다. 탭 안에서 진행 중인 재발급이 끝나기를, 그다음 재발급과 같은 Web Lock 을 5초 안에서 기다렸다가 락 안에서 보냅니다. 시간 안에 못 잡거나 Web Locks 가 없으면 그대로 보내고, 보낸 시각을 `localStorage`(`auth:logoutAt`)에 남깁니다. 이 탭이나 다른 탭의 재발급이 그 시각 뒤에 끝나면(재발급 응답이 지운 쿠키를 다시 설정했으므로) 재발급한 탭이 로그아웃을 한 번 더 보내고 비로그인으로 끝냅니다. 이 판단에는 재발급을 시작한 뒤이면서 지금보다 앞선, 재발급 상한(120초)+30초 안의 기록만 씁니다(기기 시계가 바뀐 뒤 남은 기록 때문에 로그아웃이 되풀이되지 않게). 로그인에 성공하면 기록을 지웁니다. 로그아웃 요청 한 번은 30초에 끊고 실패로 봅니다(아래 실패 처리·대체 경로로). 로그아웃은 `POST /api/auth/logout`이 성공해야 캐시를 비우고 `/`로 전체 이동하고, 실패하면 오류를 알리고 로그인 상태를 그대로 둡니다(쿠키가 남은 채 로그아웃된 척하지 않습니다). 두 번째 실패부터는 서버 렌더링 화면의 대체 경로 `POST /auth/logout`을 fetch 로(CSRF 는 헤더) 불러 쿠키를 지우고 이동합니다. 폼 제출로는 할 수 없습니다: 폼의 `_csrf`는 XOR 마스킹 값만 받는데 SPA 는 쿠키 원문만 갖고 있습니다. 이 경로에는 리프레시 쿠키(`Path=/api/auth`)가 실리지 않지만, 서버가 액세스 토큰의 `sid`로 그 로그인의 리프레시 토큰을 폐기합니다(3장, logout.js 대체 경로와 같음). 그것도 실패하면 새로고침 후 다시 시도하라고 안내합니다.
 
-로그아웃하면 이 브라우저에 남은 감상평 임시 저장(`localStorage`의 `movierecord:record-draft:*`)을 모두 지웁니다. 서버 렌더링 화면의 `logout.js`도 같은 키를 지웁니다.
+로그아웃하면 이 브라우저에 남은 감상평 임시 저장(`localStorage`의 `movierecord:record-draft:*`)을 모두 지웁니다.
 
 **로그인이 필요한 SPA 화면**
 
@@ -251,10 +257,9 @@ nginx 는 `GET /auth/login`, `GET /auth/signup` 두 경로만 정확히 맞춰(`
 
 관리자 회원 관리(`/admin/members`)도 `RequireUser`를 씁니다. 로그인했지만 관리자가 아니면(`GET /api/me`의 `role`) 회원 API 를 부르지 않고 "관리자만 볼 수 있는 화면" 안내를 `noindex`로 보입니다. 목록이나 처리가 403 `FORBIDDEN`이면(그사이 역할이 바뀜) 같은 안내로 바꾸고 로그인 상태를 다시 확인합니다. 화면의 판단은 편의일 뿐이고 권한은 서버가 정합니다. 보는 중에 로그인이 만료되면 화면을 옮기지 않고 로그인 링크를 보이며, 만료된 사이 다른 사용자가 로그인했으면 승인·탈퇴·복구 요청을 보내지 않습니다(`confirmSameUser`). 회원 목록은 쿼리 키에 관리자 id 를 넣고 화면을 떠나면 캐시에서 바로 지웁니다(`gcTime: 0`).
 
-서버 렌더링 화면도 로그인 뒤 돌아오도록 `next`를 붙입니다(`LoginRedirects`): 미인증 리다이렉트, `/records?filter=mine`, 헤더 로그인 링크와 영화·TV 상세의 "감상평 남기기"(`LoginLinkAdvice`의 `loginUrl` 모델 속성). GET 의 경로+쿼리만, `SameOriginPaths`를 지키는 값만, 홈과 로그인 화면 자신(`/auth`, `/auth/*`, `/login`, `/login/*`)과 오류 화면(`/error`, `/error/*`)은 넣지 않습니다(SPA 와 같은 규칙).
 
 **화면**
 
-- `/auth/login`: 성공하면 `next`나 `/records`로 전체 페이지 이동합니다(`next`가 서버 렌더링 화면일 수 있고, 비로그인으로 받아 둔 SPA 캐시도 함께 비웁니다). `next`는 같은 오리진 경로만 받습니다: 원문을 검사하고(`//`, `/\`, 스킴, 공백·제어 문자 거절), URL 로 정리한(점 세그먼트 등) 결과를 다시 같은 규칙과 오리진으로 검사해 정리된 경로로 이동합니다. 로그인 화면 자신(`/auth`, `/auth/*`, `/login`, `/login/*`)과 오류 화면(`/error`, `/error/*`)은 `/records`로 바꿉니다(서버의 `LoginRedirects`와 같은 규칙). 이미 로그인돼 있으면(서버 화면에서 액세스 토큰 만료로 왔지만 재발급이 성공한 경우 등) 폼을 보이지 않고 바로 이동합니다. 오류 코드(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_WITHDRAWN`, `RATE_LIMITED`)마다 정해진 문구를 보이고, 쿼리 `?disabled`, `?withdrawn`, `?oauthError`(소셜 로그인 취소·실패), `?signup=success`와 예전 값 `?error`를 정해진 문구로 보입니다. 소셜 로그인은 `/oauth2/authorization/{google,naver}`로 가는 일반 링크입니다.
+- `/auth/login`: 성공하면 `next`나 `/records`로 전체 페이지 이동합니다(비로그인으로 받아 둔 SPA 캐시도 함께 비웁니다). `next`는 같은 오리진 경로만 받습니다: 원문을 검사하고(`//`, `/\`, 스킴, 공백·제어 문자 거절), URL 로 정리한(점 세그먼트 등) 결과를 다시 같은 규칙과 오리진으로 검사해 정리된 경로로 이동합니다. 로그인 화면 자신(`/auth`, `/auth/*`, `/login`, `/login/*`)과 오류 화면(`/error`, `/error/*`)은 `/records`로 바꿉니다. 이미 로그인돼 있으면(액세스 토큰 만료로 왔지만 재발급이 성공한 경우 등) 폼을 보이지 않고 바로 이동합니다. 오류 코드(`INVALID_CREDENTIALS`, `ACCOUNT_PENDING`, `ACCOUNT_WITHDRAWN`, `RATE_LIMITED`)마다 정해진 문구를 보이고, 쿼리 `?disabled`, `?withdrawn`, `?oauthError`(소셜 로그인 취소·실패), `?signup=success`와 예전 값 `?error`를 정해진 문구로 보입니다. 소셜 로그인은 `/oauth2/authorization/{google,naver}`로 가는 일반 링크입니다.
 - 알림 방식: 폼 수준 안내·오류는 항상 마운트된 화면 밖 라이브 영역(`Announcer`, 오류는 `role="alert"`, 안내는 `role="status"`)이 읽습니다. 영역을 빈 채로 먼저 그리고 내용은 다음 틱에 넣어, 클라이언트 라우팅으로 막 들어온 화면의 쿼리 안내(가입 완료 등)도 읽힙니다. 보이는 안내는 역할 없이 그리고 포커스도 옮기지 않습니다(두 번 읽히지 않게). 필드 오류는 첫 오류 필드로 포커스를 옮기고, 입력란의 `aria-describedby`로 읽힙니다. 연속 제출(더블 클릭)은 요청 한 건만 보냅니다.
 - `/auth/signup`: 클라이언트는 즉시 피드백용으로 같은 규칙(필수(Java `String.trim` 기준), 아이디 3~20자·`google_`/`naver_` 금지·줄 끝 문자 금지(Java `.`), 비밀번호 8~72자·72바이트, 확인 일치)만 검사하고, 최종 판단은 서버 400 의 `errors[]`를 필드마다 보여 줍니다. 409 `USERNAME_TAKEN`은 아이디 필드 오류입니다. 가입하면 `/auth/login?signup=success`로 갑니다. 손으로 옮긴 규칙이 서버와 어긋나지 않게 같은 경계값 표를 `SignupFormBoundaryTest`(서버)와 `signupRules.test.ts`(프런트)에 둡니다.

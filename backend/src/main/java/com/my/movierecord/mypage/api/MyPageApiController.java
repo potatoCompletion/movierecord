@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 /**
  * 마이페이지 API({@code /api/me/stats}, {@code /api/me/nickname*}). 계약은 {@code api/openapi.yaml}이다.
  *
- * <p>닉네임 규칙과 문구는 서버 렌더링 폼과 같은 {@link NicknameUpdateForm} 한곳에만 있다. 대상은 항상 인증 정보의 사용자다.
+ * <p>닉네임 규칙과 문구는 {@link NicknameUpdateForm} 한곳에만 있다. 대상은 항상 인증 정보의 사용자다.
  */
 @RequiredArgsConstructor
 @ApiController

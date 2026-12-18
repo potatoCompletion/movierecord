@@ -91,7 +91,7 @@ class CacheConfigTest {
 
     @Test
     void nowPlaying_값은_타입_고정_직렬화로_NowPlayingItem_인스턴스로_복원된다() {
-        // HomeController 가 값을 NowPlayingItem 으로 읽는다. Map 으로 복원되면 ClassCastException 으로 홈이 500 이 된다.
+        // 홈 API 가 값을 NowPlayingItem 으로 읽는다. Map 으로 복원되면 ClassCastException 으로 그 섹션이 빈 목록이 된다.
         SerializationPair<Object> values = cacheManager.getCacheConfigurations()
                 .get("nowPlaying").getValueSerializationPair();
         List<NowPlayingItem> original = List.of(
@@ -119,7 +119,7 @@ class CacheConfigTest {
     @ParameterizedTest
     @ValueSource(strings = {"lotteBookableMovies", "megaboxBookableMovies"})
     void 영화관_예매목록은_CinemaMovie_인스턴스로_복원되고_TTL은_6시간이다(String cacheName) {
-        // BookingLinkService 가 값을 CinemaMovie 로 읽는다. Map 으로 복원되면 상세 페이지가 500 이 된다.
+        // BookingLinkService 가 값을 CinemaMovie 로 읽는다. Map 으로 복원되면 예매 링크가 늘 빈 목록이 된다.
         RedisCacheConfiguration config = cacheManager.getCacheConfigurations().get(cacheName);
         SerializationPair<Object> values = config.getValueSerializationPair();
         List<CinemaMovie> original = List.of(new CinemaMovie("25121", "폭설"));

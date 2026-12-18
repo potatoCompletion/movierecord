@@ -1,6 +1,6 @@
 # frontend — 무라벨 React SPA
 
-Thymeleaf 화면을 옮긴 React SPA입니다. 홈(`/`), 검색(`/search?q=`), 영화·TV·인물 상세(`/movie/:movieId`, `/tv/:tvId`, `/person/:personId`), 감상평 목록·상세·작성·수정(`/records`, `/records/:recordId`, `/records/new`, `/records/:recordId/edit`), 마이페이지(`/my-page`, `/my-page/records`, `/my-page/profile`), 관리자 회원 관리(`/admin/members`)와 로그인·회원가입(`/auth/login`, `/auth/signup`)이 있습니다. 화면은 모두 옮겼고, 남은 서버 렌더링 코드는 정리 단계에서 지웁니다. 설계는 [docs/spa-migration](../docs/spa-migration/README.md)에 있고, 디자인 토큰은 [design-direction.md](../docs/spa-migration/design-direction.md)("영사실")를 따릅니다.
+Thymeleaf 화면을 옮긴 React SPA입니다. 홈(`/`), 검색(`/search?q=`), 영화·TV·인물 상세(`/movie/:movieId`, `/tv/:tvId`, `/person/:personId`), 감상평 목록·상세·작성·수정(`/records`, `/records/:recordId`, `/records/new`, `/records/:recordId/edit`), 마이페이지(`/my-page`, `/my-page/records`, `/my-page/profile`), 관리자 회원 관리(`/admin/members`)와 로그인·회원가입(`/auth/login`, `/auth/signup`)이 있습니다. 화면은 모두 옮겼고 서버 렌더링 코드(Thymeleaf 템플릿·정적 파일·화면 컨트롤러)는 정리 단계에서 지웠습니다. 설계는 [docs/spa-migration](../docs/spa-migration/README.md)에 있고, 디자인 토큰은 [design-direction.md](../docs/spa-migration/design-direction.md)("영사실")를 따릅니다.
 
 Vite, React, TypeScript(strict), React Router, TanStack Query를 씁니다. API 클라이언트는 [orval](https://orval.dev)로 `api/openapi.yaml`에서 생성합니다.
 
@@ -24,8 +24,8 @@ npm run dev
 
 http://localhost:5173/person/287, http://localhost:5173/auth/login 처럼 엽니다. Vite 개발 서버가 `/api` 요청을 `http://localhost:8080`으로 넘기므로 CORS 설정이 필요 없습니다. 헤더·푸터 로고(`/images/*`)는 [public/images/](public/images/)의 파일이라 개발 서버가 직접 줍니다.
 
-- 로그인 쿠키는 5173 에서 받으므로 SPA 화면끼리는 로그인 상태가 이어집니다. 정리 단계까지 남아 있는 서버 렌더링 화면은 Vite 가 넘기지 않으므로 http://localhost:8080 에서 따로 열어야 합니다(쿠키는 호스트 기준이라 같은 `localhost`면 공유됩니다).
-- 로컬 Spring 은 로그인·회원가입 화면을 그리지 않습니다(`/auth/login`은 404). 서버 렌더링 화면에서 로그인 링크를 누르면 8080 의 404 가 나오므로, 로그인은 5173 에서 합니다.
+- 로그인 쿠키는 5173 에서 받으므로 SPA 화면끼리는 로그인 상태가 이어집니다. 8080 의 Spring 은 화면을 그리지 않습니다(`/api/**`, OAuth2 리다이렉트, 로그아웃 대체 경로 `POST /auth/logout`만 받습니다).
+- 그래서 8080 에서 `/auth/login` 같은 화면 주소를 열면 404(`Problem` JSON)입니다. 화면과 로그인은 5173 에서 엽니다.
 - 소셜 로그인(`/oauth2/*`)은 Vite 가 넘기지 않습니다. 로컬에서 확인하려면 8080 에서 시작하고 IdP 콘솔 설정이 필요합니다(확인 필요).
 
 ## 스크립트
@@ -68,7 +68,7 @@ src/
 - 화면 사이는 라우터 `Link`(버튼 모양은 `ButtonRouterLink`)로 이동합니다. Spring 으로 가는 주소(`/oauth2/*` 등)만 일반 `<a>` 링크를 씁니다.
 - 확인 창은 `ConfirmDialog`(포커스, Esc, 요청 중 닫기 방지), 탭 모양 링크는 `TabLinks`, 펼침 메뉴는 `lib/useDisclosure.ts`를 함께 씁니다.
 - 소셜 회원의 `username`에는 소셜 계정 번호가 들어 있어 관리자 화면에 보이지 않습니다. 회원의 아이디와 닉네임은 `pages/admin/memberModel.ts`의 함수로만 꺼냅니다.
-- 감상평 임시 저장은 `src/lib/draftStorage.ts`가 맡습니다. 값의 모양(`RecordFormValues`)을 바꾸면 `DRAFT_VERSION`을 올리고, 키 이름을 바꾸면 `backend`의 `static/js/logout.js`도 함께 바꿉니다.
+- 감상평 임시 저장은 `src/lib/draftStorage.ts`가 맡습니다. 값의 모양(`RecordFormValues`)을 바꾸면 `DRAFT_VERSION`을 올리고, 키 이름(`DRAFT_KEY_PREFIX`, `DRAFTS_CLEARED_AT_KEY`)은 이미 배포된 브라우저에 남아 있으므로 바꾸지 않습니다(바꾸면 예전 임시 저장을 읽지도 지우지도 못합니다. `draftStorage.test.ts`가 이름을 고정합니다).
 - 홈의 가로 레일은 라이브러리 없이 CSS scroll-snap 으로 만들었습니다(`src/pages/home/Rail.tsx`). 스포트라이트는 8초마다 넘기고 정지 버튼이 있으며, 움직임 줄이기를 켜면 자동으로 넘기지 않습니다.
 
 ## Docker (웹 이미지)
@@ -92,9 +92,9 @@ bash scripts/ci/web-smoke.sh movierecord-web:local
 
 ## 헤더
 
-[SiteHeader](src/components/SiteHeader/SiteHeader.tsx)는 서버 렌더링 화면의 공통 헤더(`backend/src/main/resources/templates/fragments/layout.html`)와 같은 구성·문구를 둡니다.
+[SiteHeader](src/components/SiteHeader/SiteHeader.tsx)는 서버 렌더링 시절의 공통 헤더와 같은 구성·문구를 이어받았습니다(그 템플릿은 정리 단계에서 지웠습니다).
 
-- 로고(서버와 같은 `/images/murabel_logo.png`, alt `Murabel`, 높이 100px·좁은 화면 70px) → `/`, 메뉴 링크(홈 `/`, 감상평 `/records`, 마이페이지 `/my-page`). 모두 SPA 화면이라 라우터 `Link`로 이동하고 페이지를 다시 받지 않습니다. 로고 파일은 [public/images/](public/images/)에 있어 빌드 결과(`dist/images/`)에 들어가고, 운영 nginx가 이미지 안의 파일을 바로 줍니다. 같은 출처라 CSP `img-src 'self'`로 허용됩니다.
+- 로고(`/images/murabel_logo.png`, alt `Murabel`, 높이 100px·좁은 화면 70px) → `/`, 메뉴 링크(홈 `/`, 감상평 `/records`, 마이페이지 `/my-page`). 모두 SPA 화면이라 라우터 `Link`로 이동하고 페이지를 다시 받지 않습니다. 로고 파일은 [public/images/](public/images/)에 있어 빌드 결과(`dist/images/`)에 들어가고, 운영 nginx가 이미지 안의 파일을 바로 줍니다. 같은 출처라 CSP `img-src 'self'`로 허용됩니다.
 - 검색은 SPA 검색 화면(`/search?q=`)으로 라우터 이동합니다(폼의 `action`·`method`는 스크립트가 없을 때를 위해 같은 주소로 둡니다). 서버 헤더처럼 앞뒤 공백을 지우고 빈 검색어는 보내지 않습니다. 자동완성 드롭다운은 아직 옮기지 않았습니다.
 - 좁은 화면(600px 미만)에서는 메뉴 줄에 같은 링크가 있으므로 계정 영역의 마이페이지를 숨기고, 로고 칸이 먼저 폭을 잡은 뒤 계정 영역이 남은 폭에서 줄바꿈합니다.
 - 계정 영역은 `GET /api/me`로 정합니다([HeaderAccount](src/components/SiteHeader/HeaderAccount.tsx)). 로그인하면 닉네임, 마이페이지, 관리자 페이지(ADMIN 만, `/admin/members`), 로그아웃 버튼. 아니면 로그인 링크(`/auth/login?next=<지금 화면>`, SPA 로그인 화면으로 라우터 이동, 로그인 화면에서는 숨김). 확인 중이거나 확인이 실패했으면(429·5xx) 자리만 잡아 둡니다(로그인 상태를 모르므로 로그인 링크도 두지 않음).

@@ -270,7 +270,7 @@ class HomeApiContractTest {
                 .andExpect(jsonPath("$[0].rating").value(4.5))
                 .andExpect(jsonPath("$[0].oneLiner").value("재미있었다"))
                 .andExpect(jsonPath("$[0].goodPoints").value("연출이 좋았다"))
-                // 서버 렌더링 홈이 공개하지 않던 값은 내보내지 않는다
+                // 화면이 보이지 않는 값(사용자 ID 등)은 내보내지 않는다
                 .andExpect(jsonPath("$[0].userId").doesNotExist())
                 .andExpect(jsonPath("$[0].username").doesNotExist())
                 .andExpect(jsonPath("$[0].badPoints").doesNotExist())

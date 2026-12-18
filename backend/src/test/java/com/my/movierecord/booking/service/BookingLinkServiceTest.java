@@ -46,7 +46,7 @@ class BookingLinkServiceTest {
         given(catalog.megabox()).willReturn(List.of());
         given(tmdbHomeService.getNowPlaying()).willReturn(List.of(nowPlaying(99L)));
 
-        assertThat(service.linksFor(10L, "오래된 영화", "Old Movie")).isEmpty();
+        assertThat(service.lookup(10L, "오래된 영화", "Old Movie").links()).isEmpty();
     }
 
     @Test
@@ -54,7 +54,7 @@ class BookingLinkServiceTest {
         given(catalog.lotte()).willReturn(List.of(new CinemaMovie("25121", "폭설")));
         given(catalog.megabox()).willReturn(List.of(new CinemaMovie("26078700", "다른 영화")));
 
-        List<BookingLink> links = service.linksFor(10L, "폭설", "Snowstorm");
+        List<BookingLink> links = service.lookup(10L, "폭설", "Snowstorm").links();
 
         assertThat(links).extracting(BookingLink::cinema)
                 .containsExactly("CGV", "롯데시네마", "메가박스", "기타 영화관");
@@ -70,7 +70,7 @@ class BookingLinkServiceTest {
         given(catalog.lotte()).willReturn(List.of());
         given(catalog.megabox()).willReturn(List.of(new CinemaMovie("26078700", "어벤져스: 둠스데이")));
 
-        List<BookingLink> links = service.linksFor(10L, "어벤져스: 둠스데이", "Avengers: Doomsday");
+        List<BookingLink> links = service.lookup(10L, "어벤져스: 둠스데이", "Avengers: Doomsday").links();
 
         assertThat(links.get(2).url()).isEqualTo("https://www.megabox.co.kr/booking?rpstMovieNo=26078700");
         assertThat(links.get(2).kind()).isEqualTo(Kind.DIRECT);
@@ -82,7 +82,7 @@ class BookingLinkServiceTest {
         given(catalog.megabox()).willReturn(List.of());
         given(tmdbHomeService.getNowPlaying()).willReturn(List.of(nowPlaying(10L)));
 
-        List<BookingLink> links = service.linksFor(10L, "독립영화", "Indie");
+        List<BookingLink> links = service.lookup(10L, "독립영화", "Indie").links();
 
         assertThat(links).extracting(BookingLink::kind)
                 .containsExactly(Kind.MAIN, Kind.MAIN, Kind.MAIN, Kind.SEARCH);
@@ -93,7 +93,7 @@ class BookingLinkServiceTest {
         given(catalog.lotte()).willReturn(List.of(new CinemaMovie("1", "A&B 영화")));
         given(catalog.megabox()).willReturn(List.of());
 
-        List<BookingLink> links = service.linksFor(10L, "A&B 영화", null);
+        List<BookingLink> links = service.lookup(10L, "A&B 영화", null).links();
 
         assertThat(links.get(3).url())
                 .isEqualTo("https://search.naver.com/search.naver?query=A%26B%20%EC%98%81%ED%99%94%20%EC%98%88%EB%A7%A4");
@@ -118,7 +118,7 @@ class BookingLinkServiceTest {
             BookingLinkService parallel =
                     new BookingLinkService(catalog, tmdbHomeService, pool.executor(), Duration.ofSeconds(3));
 
-            assertThat(parallel.linksFor(10L, "폭설", null)).extracting(BookingLink::kind)
+            assertThat(parallel.lookup(10L, "폭설", null).links()).extracting(BookingLink::kind)
                     .containsExactly(Kind.MAIN, Kind.DIRECT, Kind.DIRECT, Kind.SEARCH);
         }
     }
@@ -137,7 +137,7 @@ class BookingLinkServiceTest {
                     new BookingLinkService(catalog, tmdbHomeService, pool.executor(), Duration.ofMillis(200));
 
             long start = System.nanoTime();
-            List<BookingLink> links = bounded.linksFor(10L, "폭설", null);
+            List<BookingLink> links = bounded.lookup(10L, "폭설", null).links();
             long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
 
             assertThat(elapsedMs).isLessThan(2_000);
@@ -153,7 +153,7 @@ class BookingLinkServiceTest {
         given(catalog.lotte()).willThrow(new IllegalStateException("redis down"));
         given(catalog.megabox()).willReturn(List.of(new CinemaMovie("26078700", "폭설")));
 
-        assertThat(service.linksFor(10L, "폭설", null)).extracting(BookingLink::kind)
+        assertThat(service.lookup(10L, "폭설", null).links()).extracting(BookingLink::kind)
                 .containsExactly(Kind.MAIN, Kind.MAIN, Kind.DIRECT, Kind.SEARCH);
     }
 

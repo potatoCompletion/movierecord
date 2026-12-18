@@ -18,7 +18,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * 마이페이지 API({@code /api/me/stats}, {@code /api/me/nickname*}). 요청한 사용자를 확정하고 결과를 응답 모델로 바꾼다. 집계는
- * 서버 렌더링 화면과 같은 {@link MyPageStatsService}가 한다.
+ * {@link MyPageStatsService}가 한다.
  *
  * <p>사용자는 {@link ActiveUsers}로 확정한다({@code GET /api/me}와 같은 기준).
  *
@@ -48,7 +48,7 @@ public class MyPageApiService {
         return userService.isNicknameAvailable(nickname, activeUsers.require(username).getId());
     }
 
-    /** 서버 렌더링 화면은 기록이 없을 때의 평균을 0 으로 받지만, API 는 값이 없다는 뜻의 null 로 준다. */
+    /** 집계는 기록이 없을 때의 평균을 0 으로 주지만, API 는 값이 없다는 뜻의 null 로 준다. */
     private static MyStats toMyStats(MyPageStats stats) {
         Double averageRating = stats.totalCount() == 0 ? null : stats.averageRating().doubleValue();
         return new MyStats(

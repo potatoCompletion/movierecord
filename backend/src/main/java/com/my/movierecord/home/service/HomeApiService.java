@@ -44,7 +44,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.ResourceAccessException;
 
 /**
- * 홈 화면 섹션 API({@code GET /api/home/*}) 응답을 만든다. 서버 렌더링 홈({@code HomeController})과 같은 서비스·캐시·규칙을 쓴다.
+ * 홈 화면 섹션 API({@code GET /api/home/*}) 응답을 만든다.
  *
  * <p>섹션은 서로 독립이다. 한 섹션의 외부 API·캐시·DB 오류가 다른 섹션이나 화면 전체를 막지 않도록, 섹션마다 실패를
  * 빈 목록으로 바꾼다({@link #degrade}). 외부 API 의 재시도·서킷·타임아웃은 각 클라이언트 설정을 그대로 따른다.
@@ -83,7 +83,7 @@ public class HomeApiService {
 
     /**
      * 현재 상영작. 개봉 예정작 목록에서 아직 개봉하지 않은 작품을 빼므로 개봉 예정작도 읽는다. 개봉 예정작을 읽지 못하면 빼지 않고
-     * 현재 상영작을 그대로 준다(서버 렌더링 홈에서 개봉 예정작이 빈 목록일 때와 같다).
+     * 현재 상영작을 그대로 준다(개봉 예정작이 빈 목록일 때와 같다).
      */
     public List<HomeNowPlayingMovie> nowPlaying() {
         return degrade("now-playing", () -> {
@@ -118,7 +118,7 @@ public class HomeApiService {
         });
     }
 
-    /** 서버 렌더링 홈이 보여 주던 필드만 준다(작성자는 닉네임만, 사용자 ID 등은 넣지 않는다). */
+    /** 화면이 보이는 필드만 준다(작성자는 닉네임만, 사용자 ID 등은 넣지 않는다). */
     public List<HomeRecentRecord> recentRecords() {
         return degrade("recent-records", () -> watchRecordRepository.findTop4ByOrderByCreatedAtDesc().stream()
                 .map(record -> toRecentRecord(RecentRecordItem.from(record, images)))
@@ -242,7 +242,7 @@ public class HomeApiService {
     }
 
     /**
-     * 작성일만 준다(서버 렌더링 홈도 "MM.dd" 날짜만 보였다). 작성 시각은 JPA auditing 이 {@code Clock}(Asia/Seoul) 로컬 시각으로
+     * 작성일만 준다(화면은 날짜만 보인다). 작성 시각은 JPA auditing 이 {@code Clock}(Asia/Seoul) 로컬 시각으로
      * 저장하므로 그 날짜 부분이 곧 한국 날짜다. 시·분·초 이하는 화면에 쓰지 않아 공개하지 않는다.
      */
     private static HomeRecentRecord toRecentRecord(RecentRecordItem item) {
