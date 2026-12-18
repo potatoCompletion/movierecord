@@ -62,7 +62,7 @@
 | 분류 | 기술 | 선택 이유 |
 |------|------|---------|
 | Backend | Java 21, Spring Boot 4.0.5, Spring Data JPA, Gradle 9.4 | Record·패턴 매칭으로 간결한 DTO·분기. 화면 없이 JSON API만 제공 |
-| Frontend | React 19, React Router 8, TanStack Query 5, TypeScript 6, Vite 8, Vitest | 화면 단위 점진 전환. 빌드 결과는 nginx 이미지에 넣어 별도 Node 서버 없이 서빙 |
+| Frontend | React 19, React Router 8, TanStack Query 5, TypeScript 6, Vite 8, Vitest | 화면 단위로 옮겨 모든 화면을 SPA로 전환 완료(2026-12). 빌드 결과는 nginx 이미지에 넣어 별도 Node 서버 없이 서빙 |
 | API 계약 | OpenAPI 3.0.3, openapi-generator 7.28(백엔드 인터페이스), orval 8(프런트 클라이언트), Redocly CLI(lint) | 스펙 하나에서 백엔드 인터페이스와 프런트 클라이언트를 함께 생성 |
 | Security | Spring Security, jjwt 0.12.6, OAuth2 Client(Google·Naver) | JSON 로그인과 OAuth2를 한 필터 체인에서 처리. 세션 없는 stateless 인증, 리프레시 토큰은 DB 원장(SHA-256 해시) |
 | Data | MySQL 8.4(운영) / H2(로컬·테스트), Flyway, Redis 8.6 | 스키마는 버전 관리되는 마이그레이션으로만 변경. Redis는 외부 API 결과의 TTL 캐시 전용 |
@@ -202,6 +202,7 @@ cd frontend && npm run lint && npm run typecheck && npm test   # 프런트엔드
 | `nginx-config` | 운영 nginx 설정 `nginx -t` 검사 |
 | `compose-config` | docker compose 설정 검사, nginx 마운트 목록 일치 검사 |
 | `deploy-scripts` | 배포 스크립트 `bash -n`·shellcheck, 이미지 빌드 계획 스크립트 테스트 |
+| `mysql-backup` | MySQL 백업·복구 리허설 스크립트를 일회용 `mysql:8.4` 컨테이너로 왕복 검사(`scripts/ci/mysql-backup.test.sh`) |
 
 master에서 CI가 성공하면 [CD](.github/workflows/cd.yml)가 이어서 실행됩니다.
 
@@ -233,7 +234,7 @@ master에서 CI가 성공하면 [CD](.github/workflows/cd.yml)가 이어서 실�
 | [docs/monitoring.md](docs/monitoring.md) | CloudWatch 지표·로그·헬스 체크·알람 |
 | [docs/deploy.md](docs/deploy.md) | CI와 Docker 빌드, CD(자동 배포)와 롤백, Flyway 마이그레이션 |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 개발·운영 중 겪은 문제와 해결, 설계 단계에서 막은 문제 |
-| [docs/spa-migration/README.md](docs/spa-migration/README.md) | React SPA 전환 설계: API 인벤토리, 인증, OpenAPI 도구, 디자인 방향 (진행 중) |
+| [docs/spa-migration/README.md](docs/spa-migration/README.md) | React SPA 전환 설계: API 인벤토리, 인증, OpenAPI 도구, 디자인 방향 (2026-12 완료) |
 | [frontend/README.md](frontend/README.md) | React SPA 로컬 실행, API 코드 생성, web 이미지 빌드 |
 
 ## 로컬 실행
@@ -265,7 +266,7 @@ SPRING_PROFILES_ACTIVE=local ./gradlew bootRun
 
 | 항목 | 값 |
 |------|---|
-| 앱 | http://localhost:8080 |
+| API(Spring) | http://localhost:8080 (화면은 아래 프런트엔드 개발 서버 http://localhost:5173) |
 | H2 콘솔 | http://localhost:8080/h2-console |
 | JDBC URL | `jdbc:h2:file:./data/movierecord;AUTO_SERVER=TRUE;MODE=MySQL` |
 
@@ -279,6 +280,6 @@ npm ci
 npm run dev
 ```
 
-Vite 개발 서버(http://localhost:5173)가 `/api`, `/images` 요청을 8080으로 프록시합니다. API 클라이언트는 `npm run dev`·`npm run build` 전에 `api/openapi.yaml`에서 자동 생성됩니다. 소셜 로그인 확인, web 이미지 빌드와 스모크 테스트는 [frontend/README.md](frontend/README.md)에 있습니다.
+Vite 개발 서버(http://localhost:5173)가 `/api` 요청만 8080으로 프록시하고, 헤더·푸터 로고(`/images/*`)는 `frontend/public/`의 파일을 직접 줍니다. API 클라이언트는 `npm run dev`·`npm run build` 전에 `api/openapi.yaml`에서 자동 생성됩니다. 소셜 로그인 확인, web 이미지 빌드와 스모크 테스트는 [frontend/README.md](frontend/README.md)에 있습니다.
 
 운영 배포와 스키마 마이그레이션 절차는 [docs/deploy.md](docs/deploy.md)에 있습니다.
