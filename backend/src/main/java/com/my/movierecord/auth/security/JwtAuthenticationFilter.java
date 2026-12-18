@@ -33,6 +33,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (SecurityContextHolder.getContext().getAuthentication() == null) {
             cookieUtil.readAccessToken(request)
                     .flatMap(jwtProvider::parseAccessToken)
+                    // 회원 id 클레임이 없는 토큰은 인증에 쓰지 않는다(비로그인으로 본다). 탈퇴로 행이 지워진 뒤 같은 아이디로 새로
+                    // 가입한 계정을 아이디만으로 구분할 수 없기 때문이다(ActiveUsers). 정상 클라이언트는 401 을 받고 재발급 한 번으로
+                    // 회원 id 가 실린 새 토큰을 받는다.
+                    .filter(claims -> claims.userId() != null)
                     .ifPresent(claims -> authenticate(claims, request));
         }
         filterChain.doFilter(request, response);

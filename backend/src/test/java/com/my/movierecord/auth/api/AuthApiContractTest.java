@@ -592,6 +592,25 @@ class AuthApiContractTest {
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
     }
 
+    /** 회원 id 클레임이 없는 액세스 토큰은 인증에 쓰지 않는다. 재발급으로 새 토큰을 받는다. */
+    @Test
+    void me_회원_id_클레임이_없는_토큰은_401_UNAUTHENTICATED() throws Exception {
+        String accessToken = jwtProvider.createAccessToken("no_uid", null, "ROLE_USER", "예전", null);
+        given(userRepository.findByUsername("no_uid")).willReturn(Optional.of(user(5L, "no_uid", "예전", "ROLE_USER", null)));
+
+        mockMvc.perform(get("/api/me").cookie(new Cookie(CookieUtil.ACCESS_TOKEN, accessToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        mockMvc.perform(withCsrf(post("/api/me/withdrawal"))
+                        .cookie(new Cookie(CookieUtil.ACCESS_TOKEN, accessToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"pw-123456\"}"))
+                .andExpect(status().isUnauthorized());
+
+        then(accountWithdrawalService).shouldHaveNoInteractions();
+    }
+
     // ===== POST /api/auth/social-signup =====
 
     @Test

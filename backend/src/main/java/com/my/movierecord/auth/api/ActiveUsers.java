@@ -41,7 +41,10 @@ public class ActiveUsers {
                 .filter(ActiveUsers::matchesTokenUserId);
     }
 
-    /** 액세스 토큰의 회원 id 가 있으면 DB 의 id 와 같은지. id 가 없는 인증(토큰 밖의 주체)은 아이디로만 판단한다. */
+    /**
+     * 액세스 토큰으로 인증했으면 토큰의 회원 id 가 DB 의 id 와 같은지. 회원 id 가 없는 토큰은 {@code JwtAuthenticationFilter}가
+     * 인증에 쓰지 않으므로 여기 오지 않는다. 토큰 밖의 주체(소셜 로그인 처리 중의 주체 등)는 아이디로만 판단한다.
+     */
     public static boolean matchesTokenUserId(User user) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication != null && authentication.getPrincipal() instanceof CustomUserPrincipal principal
