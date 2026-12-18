@@ -63,7 +63,7 @@ interface MembersProps {
 
 /** 확인 창을 연 회원과, 닫으면 포커스를 돌려줄 버튼. 그 창을 연 관리자와 목록에서만 보인다. */
 interface ConfirmTarget {
-  action: 'withdraw' | 'restore';
+  action: 'suspend' | 'restore';
   member: AdminUser;
   trigger: HTMLElement;
   adminId: number;
@@ -98,7 +98,7 @@ function Members({ adminId, view, query, expired, onForbidden }: MembersProps) {
     <div className={styles.page}>
       {!query.isError && (
         <>
-          <title>{view === 'withdrawn' ? '탈퇴 회원 — 무라벨' : '회원 관리 — 무라벨'}</title>
+          <title>{view === 'suspended' ? '이용 정지 회원 — 무라벨' : '회원 관리 — 무라벨'}</title>
           <h1 ref={titleRef} className={styles.title} tabIndex={-1}>
             회원 관리
           </h1>
@@ -108,7 +108,7 @@ function Members({ adminId, view, query, expired, onForbidden }: MembersProps) {
         label="회원 관리"
         links={[
           { to: membersHref('members'), label: '회원 목록', current: view === 'members' },
-          { to: membersHref('withdrawn'), label: '탈퇴 회원', current: view === 'withdrawn' },
+          { to: membersHref('suspended'), label: '이용 정지 회원', current: view === 'suspended' },
         ]}
       />
       {query.isError ? (
@@ -122,8 +122,8 @@ function Members({ adminId, view, query, expired, onForbidden }: MembersProps) {
         />
       ) : query.isPending ? (
         <MembersSkeleton label="회원 목록을 불러오는 중이에요" />
-      ) : view === 'withdrawn' ? (
-        <WithdrawnMembers
+      ) : view === 'suspended' ? (
+        <SuspendedMembers
           members={query.data}
           onRestore={(member, trigger) => {
             ask('restore', member, trigger);
@@ -136,8 +136,8 @@ function Members({ adminId, view, query, expired, onForbidden }: MembersProps) {
           onApproveStart={begin}
           onFinished={setNotice}
           onForbidden={onForbidden}
-          onWithdraw={(member, trigger) => {
-            ask('withdraw', member, trigger);
+          onSuspend={(member, trigger) => {
+            ask('suspend', member, trigger);
           }}
         />
       )}
@@ -167,11 +167,11 @@ interface CurrentMembersProps {
   onApproveStart: (trigger: HTMLElement) => void;
   onFinished: (notice: MemberNotice) => void;
   onForbidden: () => void;
-  onWithdraw: (member: AdminUser, trigger: HTMLElement) => void;
+  onSuspend: (member: AdminUser, trigger: HTMLElement) => void;
 }
 
-/** 탈퇴하지 않은 회원. 할 일이 있는 승인 대기를 위에 따로 모으고, 없으면 그 구역을 두지 않는다. */
-function CurrentMembers({ adminId, members, onApproveStart, onFinished, onForbidden, onWithdraw }: CurrentMembersProps) {
+/** 이용 정지되지 않은 회원. 할 일이 있는 승인 대기를 위에 따로 모으고, 없으면 그 구역을 두지 않는다. */
+function CurrentMembers({ adminId, members, onApproveStart, onFinished, onForbidden, onSuspend }: CurrentMembersProps) {
   if (members.length === 0) return <p className={styles.empty}>아직 회원이 없어요</p>;
   const pending = members.filter((member) => member.status === 'PENDING');
   const active = members.filter((member) => member.status !== 'PENDING');
@@ -179,8 +179,8 @@ function CurrentMembers({ adminId, members, onApproveStart, onFinished, onForbid
     <MemberMenu
       member={member}
       keepsPlace={keepsPlace}
-      onWithdraw={(trigger) => {
-        onWithdraw(member, trigger);
+      onSuspend={(trigger) => {
+        onSuspend(member, trigger);
       }}
     />
   );
@@ -219,16 +219,16 @@ function CurrentMembers({ adminId, members, onApproveStart, onFinished, onForbid
   );
 }
 
-interface WithdrawnMembersProps {
+interface SuspendedMembersProps {
   members: readonly AdminUser[];
   onRestore: (member: AdminUser, trigger: HTMLElement) => void;
 }
 
-function WithdrawnMembers({ members, onRestore }: WithdrawnMembersProps) {
-  if (members.length === 0) return <p className={styles.empty}>탈퇴한 회원이 없어요</p>;
+function SuspendedMembers({ members, onRestore }: SuspendedMembersProps) {
+  if (members.length === 0) return <p className={styles.empty}>이용 정지된 회원이 없어요</p>;
   return (
     <MemberSection
-      title="탈퇴 회원"
+      title="이용 정지 회원"
       members={members}
       actionsFor={(member) => (
         <RestoreButton

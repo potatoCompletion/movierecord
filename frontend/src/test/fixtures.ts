@@ -315,7 +315,6 @@ export function adminUser(overrides: Partial<AdminUser> & Pick<AdminUser, 'id'>)
   return {
     username: `fake_user_${number}`,
     nickname: `가짜닉네임${number}`,
-    name: `가짜이름${number}`,
     status: 'ACTIVE',
     role: 'USER',
     provider: null,

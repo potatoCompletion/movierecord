@@ -8,7 +8,7 @@ import { renderRoute } from '../../test/renderRoute';
 import { ACTIVE_LOCAL, LIST, mockMembers, PENDING_LOCAL, SELF } from '../../test/mockMembers';
 
 const PATH = '/admin/members';
-const WITHDRAWN_PATH = '/admin/members?view=withdrawn';
+const SUSPENDED_PATH = '/admin/members?view=suspended';
 
 function rowsOf(table: HTMLElement) {
   return within(table)
@@ -22,7 +22,7 @@ function robots() {
 }
 
 describe('회원 관리 접근', () => {
-  it.each([PATH, WITHDRAWN_PATH])('비로그인으로 %s 를 열면 회원 API 를 부르지 않고 next 를 붙여 로그인 화면으로 보낸다', async (path) => {
+  it.each([PATH, SUSPENDED_PATH])('비로그인으로 %s 를 열면 회원 API 를 부르지 않고 next 를 붙여 로그인 화면으로 보낸다', async (path) => {
     const api = mockMembers({ user: null });
     const { router } = renderRoute(path);
     await waitFor(() => {
@@ -79,7 +79,7 @@ describe('회원 관리 접근', () => {
 });
 
 describe('회원 관리 탭', () => {
-  it('주소가 있는 링크 둘이고 지금 화면만 aria-current 다. 탈퇴 회원은 status=WITHDRAWN 으로 조회한다', async () => {
+  it('주소가 있는 링크 둘이고 지금 화면만 aria-current 다. 이용 정지 회원은 status=SUSPENDED 로 조회한다', async () => {
     const api = mockMembers();
     const { router } = renderRoute(PATH);
     await screen.findByRole('table', { name: /활성 회원/ });
@@ -88,14 +88,14 @@ describe('회원 관리 탭', () => {
       within(nav).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')]);
     expect(state()).toEqual([
       ['회원 목록', PATH, 'page'],
-      ['탈퇴 회원', WITHDRAWN_PATH, null],
+      ['이용 정지 회원', SUSPENDED_PATH, null],
     ]);
-    expect(clickAndCheckPrevented(within(nav).getByRole('link', { name: '탈퇴 회원' }))).toBe(true);
-    expect(await screen.findByRole('table', { name: /탈퇴 회원/ })).toBeTruthy();
-    expect(router.state.location.search).toBe('?view=withdrawn');
+    expect(clickAndCheckPrevented(within(nav).getByRole('link', { name: '이용 정지 회원' }))).toBe(true);
+    expect(await screen.findByRole('table', { name: /이용 정지 회원/ })).toBeTruthy();
+    expect(router.state.location.search).toBe('?view=suspended');
     expect(state().map(([, , current]) => current)).toEqual([null, 'page']);
-    expect(api.calls.filter((call) => call.key === LIST).map((call) => call.search)).toEqual(['', '?status=WITHDRAWN']);
-    expect(document.title).toBe('탈퇴 회원 — 무라벨');
+    expect(api.calls.filter((call) => call.key === LIST).map((call) => call.search)).toEqual(['', '?status=SUSPENDED']);
+    expect(document.title).toBe('이용 정지 회원 — 무라벨');
   });
 
   it.each(['?view=all', '?view=', '?view=WITHDRAWN'])('허용 밖 값(%s)은 회원 목록으로 본다', async (search) => {
@@ -116,19 +116,19 @@ describe('회원 목록', () => {
     expect(api.count(LIST)).toBe(1);
 
     expect(within(active).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      '닉네임', '이름', '로그인 방법', '가입일', '최근 로그인', '관리',
+      '닉네임', '로그인 방법', '가입일', '최근 로그인', '관리',
     ]);
     const rows = rowsOf(active);
-    expect(rows.map((cells) => cells.slice(1, 5))).toEqual([
-      ['가짜관리자', '아이디 booth_admin', '2026.11.02', '2026.12.16 23:59'],
-      ['가짜이름11', '아이디 fake_user_11', '2026.11.02', '2026.12.16 23:59'],
-      ['가짜이름31', '아이디 fake_user_31', '2026.11.02', '2026.12.16 23:59'],
-      ['가짜이름32', '구글 로그인', '2026.11.02', '없음'],
+    expect(rows.map((cells) => cells.slice(1, 4))).toEqual([
+      ['아이디 booth_admin', '2026.11.02', '2026.12.16 23:59'],
+      ['아이디 fake_user_11', '2026.11.02', '2026.12.16 23:59'],
+      ['아이디 fake_user_31', '2026.11.02', '2026.12.16 23:59'],
+      ['구글 로그인', '2026.11.02', '없음'],
     ]);
     expect(rows.map((cells) => cells[0])).toEqual(['관리인 관리자 본인', '가짜닉네임11 관리자', '가짜닉네임31', '가짜닉네임32']);
-    expect(rowsOf(pending).map((cells) => cells.slice(0, 3))).toEqual([
-      ['닉네임 없음', '가짜이름21', '네이버 로그인'],
-      ['가짜닉네임22', '가짜이름22', '아이디 fake_user_22'],
+    expect(rowsOf(pending).map((cells) => cells.slice(0, 2))).toEqual([
+      ['닉네임 없음', '네이버 로그인'],
+      ['가짜닉네임22', '아이디 fake_user_22'],
     ]);
     expect(within(pending).getAllByRole('button', { name: /승인$/ })).toHaveLength(2);
     expect(within(active).queryByRole('button', { name: /승인$/ })).toBeNull();
@@ -151,7 +151,7 @@ describe('회원 목록', () => {
     expect(within(other).getByRole('button', { name: /관리$/ })).toBeTruthy();
   });
 
-  it.each([PATH, WITHDRAWN_PATH])('%s: 소셜 회원의 username 은 화면 어디에도 없다(속성과 확인 창 포함)', async (path) => {
+  it.each([PATH, SUSPENDED_PATH])('%s: 소셜 회원의 username 은 화면 어디에도 없다(속성과 확인 창 포함)', async (path) => {
     mockMembers();
     renderRoute(path);
     await screen.findAllByRole('table');
@@ -164,23 +164,23 @@ describe('회원 목록', () => {
     expect(buttons.length).toBeGreaterThan(0);
     for (const button of buttons) {
       fireEvent.click(button);
-      const withdraw = screen.queryByRole('button', { name: '탈퇴' });
-      if (withdraw) fireEvent.click(withdraw);
+      const suspend = screen.queryByRole('button', { name: '이용 정지' });
+      if (suspend) fireEvent.click(suspend);
       check();
       fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '취소' }));
     }
   });
 
-  it('탈퇴 회원에는 최근 로그인이 없고 복구가 있다', async () => {
+  it('이용 정지 회원에는 최근 로그인이 없고 복구가 있다', async () => {
     mockMembers();
-    renderRoute(WITHDRAWN_PATH);
-    const table = await screen.findByRole('table', { name: '탈퇴 회원 2명' });
+    renderRoute(SUSPENDED_PATH);
+    const table = await screen.findByRole('table', { name: '이용 정지 회원 2명' });
     expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      '닉네임', '이름', '로그인 방법', '가입일', '관리',
+      '닉네임', '로그인 방법', '가입일', '관리',
     ]);
-    expect(rowsOf(table).map((cells) => cells.slice(0, 4))).toEqual([
-      ['가짜닉네임41', '가짜이름41', '아이디 fake_user_41', '2026.11.02'],
-      ['닉네임 없음', '가짜이름42', '구글 로그인', '2026.11.02'],
+    expect(rowsOf(table).map((cells) => cells.slice(0, 3))).toEqual([
+      ['가짜닉네임41', '아이디 fake_user_41', '2026.11.02'],
+      ['닉네임 없음', '구글 로그인', '2026.11.02'],
     ]);
     expect(within(table).getAllByRole('button', { name: /복구$/ })).toHaveLength(2);
   });
@@ -189,7 +189,7 @@ describe('회원 목록', () => {
 describe('회원 목록의 상태', () => {
   it.each([
     [PATH, '아직 회원이 없어요'],
-    [WITHDRAWN_PATH, '탈퇴한 회원이 없어요'],
+    [SUSPENDED_PATH, '이용 정지된 회원이 없어요'],
   ])('%s: 불러오는 중을 알리고, 비었으면 그렇게 보인다', async (path, empty) => {
     let finish: (response: Response) => void = () => undefined;
     mockMembers({ routes: { [LIST]: () => new Promise<Response>((resolve) => { finish = resolve; }) } });
@@ -213,7 +213,7 @@ describe('회원 목록의 상태', () => {
   it.each([
     [PATH, '네트워크 오류', () => Promise.reject<Response>(new TypeError('Failed to fetch')), /네트워크에 연결/],
     [PATH, '429', () => problemResponse(429, 'RATE_LIMITED'), /요청이 너무 많아요/],
-    [WITHDRAWN_PATH, '서버 오류', () => problemResponse(500, 'INTERNAL_ERROR'), /일시적인 오류/],
+    [SUSPENDED_PATH, '서버 오류', () => problemResponse(500, 'INTERNAL_ERROR'), /일시적인 오류/],
   ] as const)('%s: %s면 안내하고 다시 시도할 수 있다', async (path, _name, failure, message) => {
     let fail = true;
     const ok = jsonResponse([ACTIVE_LOCAL]);
@@ -229,10 +229,10 @@ describe('회원 목록의 상태', () => {
 
   it('목록을 부르다 로그인이 만료됐으면 로그인 링크를 준다', async () => {
     mockMembers({ routes: { [LIST]: () => problemResponse(401, 'UNAUTHENTICATED') } });
-    renderRoute(WITHDRAWN_PATH);
+    renderRoute(SUSPENDED_PATH);
     expect(await screen.findByRole('heading', { name: '로그인이 만료됐어요' })).toBeTruthy();
     const login = within(screen.getByRole('main')).getByRole('link', { name: '로그인하기' });
-    expect(login.getAttribute('href')).toBe(`/auth/login?next=${encodeURIComponent(WITHDRAWN_PATH)}`);
+    expect(login.getAttribute('href')).toBe(`/auth/login?next=${encodeURIComponent(SUSPENDED_PATH)}`);
   });
 });
 
