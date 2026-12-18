@@ -24,7 +24,9 @@ describe('validateSignup 경계값 (backend SignupFormBoundaryTest 와 같은 �
     ['a'.repeat(21), SIGNUP_MESSAGES.usernameSize],
     ['google_abc', SIGNUP_MESSAGES.usernamePattern],
     ['naver_abc', SIGNUP_MESSAGES.usernamePattern],
-    ['Google_abc', undefined],
+    // 대소문자를 구분하지 않는다(서버와 같음).
+    ['Google_abc', SIGNUP_MESSAGES.usernamePattern],
+    ['NAVER_abc', SIGNUP_MESSAGES.usernamePattern],
     ['mygoogle_abc', undefined],
     ['google', undefined],
     ['   ', SIGNUP_MESSAGES.usernameRequired],

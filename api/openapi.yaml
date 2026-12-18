@@ -2125,7 +2125,7 @@ components:
       properties:
         username:
           type: string
-          description: 필수, 3~20자. `google_`, `naver_`로 시작할 수 없다(소셜 로그인 계정 아이디와 겹치지 않게)
+          description: 필수, 3~20자. `google_`, `naver_`로 시작할 수 없다(대소문자 무관, 소셜 로그인 계정 아이디와 겹치지 않게)
         password:
           type: string
           format: password

@@ -21,7 +21,9 @@ public class SignupForm {
 
     @NotBlank(message = "아이디를 입력해주세요.")
     @Size(min = 3, max = 20, message = "아이디는 3~20자 사이여야 합니다.")
-    @Pattern(regexp = "^(?!(google|naver)_).*", message = "사용할 수 없는 아이디 형식입니다.")
+    // 소셜 계정 아이디(google_·naver_ 접두사)와 겹치지 않게 한다. 아이디 조회·유니크 제약이 대소문자를 구분하지 않으므로
+    // (V1__init.sql 의 utf8mb4_unicode_ci) 접두사도 대소문자 없이 막는다.
+    @Pattern(regexp = "^(?!(?i:google|naver)_).*", message = "사용할 수 없는 아이디 형식입니다.")
     private String username;
 
     @NotBlank(message = "비밀번호를 입력해주세요.")

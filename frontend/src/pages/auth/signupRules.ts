@@ -20,11 +20,12 @@ export const SIGNUP_LIMITS = {
 } as const;
 
 /**
- * SignupForm 의 @Pattern("^(?!(google|naver)_).*"). 소셜 로그인 계정 아이디와 겹치지 않게 한다. 대소문자를 구분한다.
+ * SignupForm 의 @Pattern("^(?!(?i:google|naver)_).*"). 소셜 로그인 계정 아이디와 겹치지 않게 한다. 대소문자를 구분하지 않는다
+ * (서버의 아이디 조회·유니크 제약이 대소문자를 구분하지 않으므로).
  * Bean Validation 은 전체 일치(matches)이고 Java 의 `.` 은 줄 끝 문자(\n, \r, \u0085, \u2028, \u2029)와 맞지 않으므로,
  * 그런 문자가 하나라도 있으면 같은 패턴 위반이다.
  */
-const RESERVED_USERNAME = /^(google|naver)_/;
+const RESERVED_USERNAME = /^(google|naver)_/i;
 const JAVA_LINE_TERMINATOR = /[\n\r\u0085\u2028\u2029]/;
 
 export const SIGNUP_MESSAGES = {

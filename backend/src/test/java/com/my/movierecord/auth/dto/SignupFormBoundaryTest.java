@@ -44,7 +44,9 @@ class SignupFormBoundaryTest {
                 Arguments.of("a".repeat(21), "아이디는 3~20자 사이여야 합니다."),
                 Arguments.of("google_abc", "사용할 수 없는 아이디 형식입니다."),
                 Arguments.of("naver_abc", "사용할 수 없는 아이디 형식입니다."),
-                Arguments.of("Google_abc", null),
+                // 대소문자를 구분하지 않는다(아이디 조회·유니크 제약과 같음).
+                Arguments.of("Google_abc", "사용할 수 없는 아이디 형식입니다."),
+                Arguments.of("NAVER_abc", "사용할 수 없는 아이디 형식입니다."),
                 Arguments.of("mygoogle_abc", null),
                 Arguments.of("google", null),
                 Arguments.of("   ", "아이디를 입력해주세요."),
