@@ -27,6 +27,7 @@ class RefreshTokenCleanupSchedulerTest {
         scheduler.purgeExpiredTokens();
 
         verify(cleanupService).purgeExpired(LocalDateTime.of(2026, 12, 11, 4, 0));
+        verify(cleanupService).purgeOrphaned();
     }
 
     @Test
@@ -36,6 +37,17 @@ class RefreshTokenCleanupSchedulerTest {
         scheduler.purgeExpiredTokens();
 
         verify(cleanupService).purgeExpired(any());
+        // 만료 정리가 실패해도 고아 정리는 따로 시도한다.
+        verify(cleanupService).purgeOrphaned();
+    }
+
+    @Test
+    void 고아_정리가_실패해도_예외를_스케줄러_밖으로_던지지_않는다() {
+        given(cleanupService.purgeOrphaned()).willThrow(new IllegalStateException("실패"));
+
+        scheduler.purgeExpiredTokens();
+
+        verify(cleanupService).purgeOrphaned();
     }
 
     @Test

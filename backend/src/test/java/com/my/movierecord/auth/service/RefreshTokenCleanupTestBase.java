@@ -139,6 +139,23 @@ abstract class RefreshTokenCleanupTestBase {
                 .hasMessageContaining("Unknown");
     }
 
+    @Test
+    @DisplayName("사용자 행이 없는 토큰(탈퇴와 동시에 진행된 재발급이 남긴 것)은 만료 여부와 관계없이 지우고, 있는 사용자의 토큰은 남긴다")
+    void purgeOrphaned_deletesOnlyTokensWithoutUser() {
+        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+        Long orphanActive = save(now.plusDays(14), null);
+        Long orphanRevoked = save(now.plusDays(13), now.minusDays(1));
+        User user = createUser();
+        Long owned = save(user.getId(), sha256(UUID.randomUUID().toString()), now.plusDays(14), null);
+
+        int deleted = cleanupService.purgeOrphaned();
+
+        assertThat(deleted).isGreaterThanOrEqualTo(2);
+        assertThat(repository.findAllById(List.of(orphanActive, orphanRevoked))).isEmpty();
+        assertThat(repository.findById(owned)).isPresent();
+        assertThat(cleanupService.purgeOrphaned()).isZero();
+    }
+
     private long countExpiredBefore(LocalDateTime cutoff) {
         return repository.findAll().stream().filter(t -> t.getExpiresAt().isBefore(cutoff)).count();
     }
@@ -149,8 +166,12 @@ abstract class RefreshTokenCleanupTestBase {
     }
 
     private Long save(String hash, LocalDateTime expiresAt, LocalDateTime revokedAt) {
+        return save(TOKEN_ONLY_USER_ID, hash, expiresAt, revokedAt);
+    }
+
+    private Long save(Long userId, String hash, LocalDateTime expiresAt, LocalDateTime revokedAt) {
         RefreshToken token = RefreshToken.builder()
-                .userId(TOKEN_ONLY_USER_ID)
+                .userId(userId)
                 .tokenHash(hash)
                 .familyId(UUID.randomUUID().toString())
                 .issuedAt(expiresAt.minusDays(14))
