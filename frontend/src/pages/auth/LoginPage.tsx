@@ -18,12 +18,12 @@ import { SocialLoginLinks } from './SocialLoginLinks';
 import styles from './AuthPages.module.css';
 
 /**
- * 로그인 뒤 갈 곳(감상평 목록, SPA). next 는 서버 렌더링 화면일 수 있어 대상과 관계없이 전체 페이지로 이동한다.
+ * 로그인 뒤 갈 곳(감상평 목록, SPA). next 는 대상과 관계없이 전체 페이지로 이동한다.
  * 비로그인으로 받아 둔 SPA 캐시도 이때 함께 비워진다.
  */
 export const DEFAULT_AFTER_LOGIN = '/records';
 
-/** 서버 렌더링 로그인 화면(templates/auth/login.html)과 같은 문구. */
+/** 로그인 화면 안내 문구. 일부는 서버 렌더링 시절 로그인 화면의 문구를 그대로 이어받았다. */
 export const LOGIN_MESSAGES = {
   invalidCredentials: '아이디 또는 비밀번호가 올바르지 않습니다.',
   oauthFailed: '소셜 로그인을 마치지 못했습니다. 다시 시도해주세요.',
@@ -98,7 +98,7 @@ export function LoginPage() {
   const [params] = useSearchParams();
   const target = afterLoginTarget(params.get('next'));
   const queryNotice = noticeFromQuery(params);
-  // 서버 렌더링 화면에서 액세스 토큰이 만료돼 튕겨 왔지만 리프레시 토큰은 살아 있는 경우, 헤더와 같은 /api/me 확인
+  // 액세스 토큰이 만료된 채 로그인 화면으로 왔지만 리프레시 토큰은 살아 있는 경우, 헤더와 같은 /api/me 확인
   // (silent refresh 포함)이 사용자를 돌려준다. 그때는 폼을 보이지 않고 가려던 곳으로 보낸다.
   const { data: currentUser } = useCurrentUser();
   const alreadyLoggedIn = Boolean(currentUser);

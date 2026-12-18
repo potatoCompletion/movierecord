@@ -1,8 +1,8 @@
 import styles from './SiteFooter.module.css';
 
 /**
- * 서버 렌더링 화면 공통 푸터(backend 의 templates/fragments/layout.html `footer`)와 로고·문구·순서를 같게 둔다.
- * 로고는 헤더 로고처럼 Spring 정적 경로의 파일을 그대로 쓴다. width/height 는 원본 비율(273.42 × 35.52)에 맞춘 값이다.
+ * 사이트 공통 푸터. 로고·문구·순서는 서버 렌더링 시절의 공통 푸터를 이어받았다.
+ * 로고는 헤더 로고처럼 frontend/public/images/ 의 파일을 쓴다(nginx 가 /images/ 로 서빙). width/height 는 원본 비율(273.42 × 35.52)에 맞춘 값이다.
  */
 export function SiteFooter() {
   return (

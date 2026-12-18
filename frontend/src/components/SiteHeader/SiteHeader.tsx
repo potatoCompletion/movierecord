@@ -5,13 +5,13 @@ import { HeaderAccount } from './HeaderAccount';
 import styles from './SiteHeader.module.css';
 
 /**
- * 서버 렌더링 화면 공통 헤더(backend 의 templates/fragments/layout.html `header`)와 같은 구성·문구를 둔다.
+ * 사이트 공통 헤더. 구성·문구는 서버 렌더링 시절의 공통 헤더를 이어받았다.
  * 로고, 검색, 메뉴 링크, 계정 영역(로그인 링크 또는 닉네임·마이페이지·관리자 페이지·로그아웃).
  * 로고와 메뉴 링크는 모두 SPA 화면으로 가는 라우터 Link 라 페이지를 다시 받지 않는다.
- * 서버 헤더의 모바일 서랍 메뉴와 하단 탭 바는 옮기지 않았다. 메뉴 링크는 헤더 안에 그대로 둔다.
+ * 예전 서버 헤더의 모바일 서랍 메뉴와 하단 탭 바는 옮기지 않았다. 메뉴 링크는 헤더 안에 그대로 둔다.
  */
 
-/** 서버 헤더와 같은 로고. Spring 정적 경로라 nginx 가 Spring 으로 넘겨 그대로 나온다(같은 출처라 CSP img-src 'self'). */
+/** 로고(frontend/public/images/). nginx 가 /images/ 로 직접 서빙한다(같은 출처라 CSP img-src 'self'). */
 export const BRAND_LOGO_SRC = '/images/murabel_logo.png';
 
 /** 서버 헤더의 탭 바(모바일)와 같은 순서·문구. 서랍 메뉴의 링크도 이 셋이다. */
@@ -47,7 +47,7 @@ export function SiteHeader() {
 }
 
 /**
- * 검색 화면(/search?q=, SPA)으로 간다(header-search.js 와 같은 파라미터). 라우터로 이동하므로 페이지를 다시 받지 않는다.
+ * 검색 화면(/search?q=, SPA)으로 간다(서버 렌더링 시절 헤더 검색과 같은 파라미터). 라우터로 이동하므로 페이지를 다시 받지 않는다.
  * 폼의 action·method 는 스크립트가 없을 때를 위해 그대로 둔다(같은 주소). 서버 헤더처럼 앞뒤 공백을 지우고,
  * 비어 있으면 이동하지 않는다. 자동완성 드롭다운은 아직 옮기지 않았다.
  */

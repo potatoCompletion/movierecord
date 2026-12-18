@@ -2,7 +2,7 @@ import type { RecordEmotion, RecordImmersion, RecordStory, RecordTaste } from '.
 
 /**
  * 감상 기록 선택지의 표시 이름. API 는 enum 이름만 주고받으므로(docs/spa-migration 결정 표) 화면 문구는 여기 한 곳에 둔다.
- * 서버 enum(backend 의 record/enums)의 displayName 과 같은 값이다. 서버 렌더링 화면과 어긋나지 않게 함께 바꾼다.
+ * 서버 enum(backend 의 record/enums)의 displayName 과 같은 값이다. 어긋나지 않게 함께 바꾼다.
  */
 export const EMOTION_LABELS: Readonly<Record<RecordEmotion, string>> = {
   FUNNY: '웃김',

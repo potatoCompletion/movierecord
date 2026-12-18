@@ -33,8 +33,8 @@ interface RecordFormLinkInput {
 }
 
 /**
- * 작품을 미리 고른 감상평 작성 화면. 서버 렌더링 영화·TV 상세 템플릿의
- * `@{/records/new(tmdbId=..., mediaType=..., title=..., posterPath=...)}`와 같은 파라미터다(그 화면의 링크도 이 화면으로 온다).
+ * 작품을 미리 고른 감상평 작성 화면. 파라미터(tmdbId, mediaType, title, posterPath)는 서버 렌더링 시절 영화·TV 상세의
+ * 작성 링크와 같은 이름이라 예전 링크도 이 화면으로 온다.
  * 포스터가 없으면 posterPath 를 빼고 보낸다.
  */
 export function recordFormHref({ tmdbId, mediaType, title, posterPath }: RecordFormLinkInput): string {
