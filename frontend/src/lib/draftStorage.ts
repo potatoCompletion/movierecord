@@ -2,7 +2,7 @@
  * 감상평 임시 저장이 쓰는 localStorage 칸. 사용자 id 와 화면(작성 / 수정할 기록 id)별로 하나씩 둔다.
  * 읽은 값의 모양은 호출하는 쪽이 검사한다(pages/records/form/draftValues.ts).
  *
- * 배포 전에 열어 둔 서버 렌더링 화면의 로그아웃도 임시 저장을 지운다. 아래 두 키 이름을 바꾸면 backend 의 static/js/logout.js 도 함께 바꾼다.
+ * 로그아웃하면 헤더(HeaderAccount)가 clearAllDrafts 로 모두 지운다. 키 이름을 바꾸면 예전 이름으로 남은 임시 저장은 읽지도 지우지도 않는다.
  */
 export const DRAFT_KEY_PREFIX = 'movierecord:record-draft:';
 /** 마지막으로 로그아웃하며 모두 지운 시각. 그 전에 열어 둔 화면(다른 탭 포함)은 이 뒤로 임시 저장을 쓰지 않는다. */

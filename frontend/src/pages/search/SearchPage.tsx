@@ -16,7 +16,7 @@ export const MAX_QUERY_LENGTH = 100;
 const SKELETON_POSTERS = 12;
 
 /**
- * 통합 검색(`/search?q=`). 서버 렌더링 검색 화면과 같은 주소·파라미터다(헤더 검색, 서버 렌더링 화면의 자동완성 "전체 결과"가 이리로 온다).
+ * 통합 검색(`/search?q=`). 서버 렌더링 시절 검색 화면과 같은 주소·파라미터다(헤더 검색이 이리로 온다).
  * 검색어는 앞뒤 공백을 지우고 쓴다. 비어 있으면 검색하지 않고 입력란만 둔다.
  */
 export function SearchPage() {

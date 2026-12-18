@@ -29,7 +29,7 @@ export const routes: RouteObject[] = [
       { path: 'movie/:movieId', element: <MoviePage /> },
       { path: 'tv/:tvId', element: <TvPage /> },
       { path: 'person/:personId', element: <PersonPage /> },
-      // nginx 는 이 네 경로의 GET 만 SPA 로 보낸다({id} 는 숫자). 서버 렌더링 폼이 보내는 POST 는 Spring 이다.
+      // nginx 는 이 네 경로의 GET·HEAD 만 SPA 로 보낸다({id} 는 숫자). 그 밖의 메서드(예전 서버 렌더링 폼의 POST 등)는 nginx 가 405 로 끝낸다.
       { path: 'records', element: <RecordsPage /> },
       { path: 'records/new', element: <NewRecordPage /> },
       { path: 'records/:recordId', element: <RecordPage /> },
@@ -55,7 +55,7 @@ export const routes: RouteObject[] = [
 ];
 
 /**
- * 전체 페이지로 연 화면(주소 입력, 서버 렌더링 화면에서 온 링크·리다이렉트)에도 고유한 history 키를 준다. 라우터는 키가 없으면 모두
+ * 전체 페이지로 연 화면(주소 입력, 바깥에서 온 링크·리다이렉트)에도 고유한 history 키를 준다. 라우터는 키가 없으면 모두
  * 'default' 로 봐서, 한 탭에서 그렇게 연 화면끼리 스크롤 위치(ScrollRestoration)를 물려받는다. 새로고침이나 뒤로 가기로 다시 연
  * 화면은 이미 키가 있으므로 그대로 둬 보던 위치로 돌아간다.
  */
