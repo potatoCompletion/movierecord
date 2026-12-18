@@ -340,7 +340,7 @@ for path in /my-page/profile /my-page /my-page/records '/my-page/profile?from=we
 done
 
 # 1-0-4) 회원 관리는 정확히 /admin/members 의 GET·HEAD 만 SPA. 쿼리(?view=)는 SPA 가 읽는다.
-for path in /admin/members '/admin/members?view=withdrawn'; do
+for path in /admin/members '/admin/members?view=suspended'; do
     fetch "$path" admin_page
     expect_status admin_page 200
     expect_header admin_page '^content-type: text/html'
@@ -358,17 +358,17 @@ expect_header admin_head '^content-type: text/html'
 expect_header admin_head '^cache-control: no-cache$'
 reject_header admin_head '^x-stub-method:'
 # 끝 / 는 쿼리를 살려 정규 경로로 301. 요청의 Host 는 Location 에 들어가지 않는다.
-fetch '/admin/members/?view=withdrawn' admin_slash GET -H 'Host: other.example'
+fetch '/admin/members/?view=suspended' admin_slash GET -H 'Host: other.example'
 expect_status admin_slash 301
-expect_header admin_slash '^location: /admin/members?view=withdrawn$'
+expect_header admin_slash '^location: /admin/members?view=suspended$'
 reject_header admin_slash 'other.example'
 # 정확히 /admin/members 의 POST 는 405 로 Spring 에 닿지 않는다.
 for path in /admin/members '/admin/members?from=web-smoke'; do
     expect_spa_method_not_allowed "$path" POST --data '_csrf=csrf-smoke' -b 'ACCESS_TOKEN=web-smoke; XSRF-TOKEN=csrf-smoke'
 done
-# SPA 화면이 아닌 하위 경로(예전 서버 렌더링 화면의 승인·탈퇴·복구, 감상평 삭제)는 다른 경로처럼 Spring 이다. location / 가 POST 의
+# SPA 화면이 아닌 하위 경로(예전 서버 렌더링 화면의 승인·이용 정지·복구, 감상평 삭제)는 다른 경로처럼 Spring 이다. location / 가 POST 의
 # 메서드·본문·쿠키·URI 와 전달 헤더를 그대로 넘기고 SPA 응답의 보안 헤더·Cache-Control 은 붙이지 않는지 이 경로들로 본다.
-for path in /admin/members/1/approve /admin/members/1/withdraw /admin/members/1/restore /records/1/delete; do
+for path in /admin/members/1/approve /admin/members/1/suspend /admin/members/1/restore /records/1/delete; do
     fetch "$path" admin_post POST --data '_csrf=csrf-smoke' -b 'ACCESS_TOKEN=web-smoke; XSRF-TOKEN=csrf-smoke' \
         -H 'Host: www.mu-ra-bel.com' -H 'X-Forwarded-Host: other.example' -H 'X-Forwarded-For: 192.0.2.10'
     expect_status admin_post 200
@@ -591,13 +591,13 @@ expect_header logout_not_found '^x-stub-method: post$'
 reject_header logout_not_found '^content-security-policy:'
 
 # 4-1) Spring 으로 가는 전달 헤더는 nginx 가 정한 값이다. 클라이언트가 보낸 X-Forwarded-*·Forwarded 는 넘어가지 않는다.
-# 프록시하는 location(/api/auth/login|signup, /api/auth/refresh, /)이 같은 snippet 을 쓰는지(location / 는 /api/me 로 본다.
+# 프록시하는 location(/api/auth/login|signup|social-signup·/api/me/withdrawal, /api/auth/refresh, /)이 같은 snippet 을 쓰는지(location / 는 /api/me 로 본다.
 # 정확히 / 는 SPA 홈이다. location / 의 POST 는 위 1-0-4 에서 본다) 함께 본다(GET 은 인증 존이 세지 않는다).
 spoofed=(-H 'X-Forwarded-Host: other.example' -H 'X-Forwarded-Proto: http' -H 'X-Forwarded-For: 192.0.2.10'
     -H 'X-Real-IP: 192.0.2.10'
     -H 'X-Forwarded-Port: 8443' -H 'X-Forwarded-Prefix: /prefix' -H 'X-Forwarded-Ssl: off'
     -H 'Forwarded: for=192.0.2.10;host=other.example;proto=http')
-for path in /api/me /api/auth/login /api/auth/refresh; do
+for path in /api/me /api/auth/login /api/auth/social-signup /api/me/withdrawal /api/auth/refresh; do
     fetch "$path" forwarded GET "${spoofed[@]}"
     expect_status forwarded 200
     expect_body forwarded "^app-stub $path\$"
@@ -642,6 +642,13 @@ codes="$(post_codes /api/auth/login 8)"
 # 회원가입 API 는 로그인과 같은 auth_post 존(IP 당 합산)이라 이미 소진돼 있다.
 codes="$(post_codes /api/auth/signup 1)"
 [[ "$codes" == "429 " ]] || fail "POST /api/auth/signup: want 429 from shared auth_post zone ($codes)"
+# 소셜 첫 가입과 회원 탈퇴(비밀번호 확인)도 같은 auth_post 존이다. 429 본문의 instance 는 그 경로다.
+for path in /api/auth/social-signup /api/me/withdrawal; do
+    fetch "$path" limited_shared POST
+    expect_status limited_shared 429
+    expect_header limited_shared '^content-type: application/problem+json'
+    expect_body limited_shared "\"instance\":\"$path\""
+done
 # 토큰 재발급은 리프레시 쿠키가 실린 POST 만 센다(auth_refresh_session). 쿠키 없는 재발급(비로그인 방문자의 확인)은
 # 같은 횟수를 보내도 재발급 한도에 걸리지 않는다.
 codes="$(post_codes /api/auth/refresh 14)"
