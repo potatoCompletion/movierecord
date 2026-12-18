@@ -77,9 +77,21 @@ server {
 }
 server {
     listen 127.0.0.1:8081;
+    # Spring 이 오류로 답하는 자리. 요청 URI(쿼리 포함)에 web-smoke-missing 이 있으면 404, web-smoke-error 가 있으면 500 이다.
     location / {
         default_type text/plain;
+        if ($request_uri ~ web-smoke-missing) {
+            return 404 "app-stub-404 $request_uri\n";
+        }
+        if ($request_uri ~ web-smoke-error) {
+            return 500 "app-stub-500 $request_uri\n";
+        }
         return 200 "app-stub $request_uri\n";
+    }
+    # API 의 404 는 Spring 처럼 Problem JSON 이다.
+    location ~ ^/api/.*web-smoke-missing {
+        default_type application/problem+json;
+        return 404 '{"type":"about:blank","title":"Not Found","status":404,"detail":"app-stub-404"}';
     }
 }
 EOF
@@ -180,6 +192,19 @@ expect_status() { [[ "$(cat "$work/$1.status")" == "$2" ]] || fail "$1: status $
 expect_header() { grep -q -- "$2" "$work/$1.h" || fail "$1: header '$2' missing"; }
 reject_header() { ! grep -q -- "$2" "$work/$1.h" || fail "$1: header '$2' must not be present"; }
 expect_body() { grep -q -- "$2" "$work/$1.body" || fail "$1: body does not contain '$2'"; }
+reject_body() { ! grep -q -- "$2" "$work/$1.body" || fail "$1: body must not contain '$2'"; }
+# 응답을 nginx 가 만들었고 Spring(스텁)까지 가지 않았는지 본다. 스텁을 거치면 x-stub-* 헤더와 app-stub 본문이 붙는다.
+expect_not_proxied() {
+    reject_header "$1" '^x-stub-'
+    reject_body "$1" 'app-stub'
+}
+# SPA 화면 경로에 GET·HEAD 가 아닌 메서드를 보내면 nginx 가 405 로 끝낸다. $1 경로, $2 메서드, 나머지는 curl 에 그대로 넘긴다.
+expect_spa_method_not_allowed() {
+    fetch "$1" spa_not_allowed "$2" "${@:3}"
+    expect_status spa_not_allowed 405
+    expect_not_proxied spa_not_allowed
+    expect_header spa_not_allowed '^x-content-type-options: nosniff$'
+}
 
 # 1) /person/* 은 SPA index.html 과 보안 헤더
 fetch /person/1 person
@@ -222,11 +247,9 @@ for path in /movie/27205 /tv/1399 '/search?q=test'; do
     expect_header spa_head '^content-type: text/html'
     expect_header spa_head '^cache-control: no-cache$'
 done
-# 정적 파일이라 POST 는 받지 않는다(405). 서버 렌더링 검색 폼은 GET 이었다. Spring 으로 넘어가지 않는다.
-for path in /search /movie/27205 /tv/1399; do
-    fetch "$path" spa_post POST
-    expect_status spa_post 405
-    ! grep -q 'app-stub' "$work/spa_post.body" || fail "POST $path must not reach Spring"
+# 정적 파일이라 POST 는 받지 않는다(405). Spring 으로 넘어가지 않는다.
+for path in /search /movie/27205 /tv/1399 /person/1; do
+    expect_spa_method_not_allowed "$path" POST
 done
 
 # 1-0-1) 홈은 정확히 / 만 SPA(쿼리는 무시하고 같은 화면). HEAD 는 GET 과 같고, 정적 파일이라 POST 는 405 로 Spring 에 닿지 않는다.
@@ -277,27 +300,15 @@ for path in /records/1 /records/new /records/1/edit; do
     expect_status records_slash 301
     expect_header records_slash "^location: $path?tmdbid=1&mediatype=movie\$"
 done
-# 서버 렌더링 폼이 보내는 저장·삭제(POST)는 같은 경로라도 Spring 이다. 메서드·본문·쿠키·URI 와 전달 헤더가 그대로 가고,
-# SPA 응답의 보안 헤더·Cache-Control 은 붙지 않는다. 모두 배포 전에 열어 둔 화면이 보낸다.
-for path in /records /records/1 /records/1/delete '/records?from=web-smoke'; do
-    fetch "$path" records_post POST --data 'title=web-smoke&rating=4.5' -b 'ACCESS_TOKEN=web-smoke; XSRF-TOKEN=csrf-smoke' \
-        -H 'Host: www.mu-ra-bel.com' -H 'X-Forwarded-Host: other.example' -H 'X-Forwarded-For: 192.0.2.10'
-    expect_status records_post 200
-    expect_body records_post "^app-stub $path\$"
-    expect_header records_post '^x-stub-method: post$'
-    expect_header records_post '^x-stub-body: title=web-smoke&rating=4.5$'
-    expect_header records_post '^x-stub-content-type: application/x-www-form-urlencoded$'
-    expect_header records_post '^x-stub-cookie: access_token=web-smoke; xsrf-token=csrf-smoke$'
-    expect_header records_post '^x-stub-host: www.mu-ra-bel.com$'
-    expect_header records_post '^x-stub-forwarded-host: www.mu-ra-bel.com$'
-    expect_header records_post '^x-stub-forwarded-proto: https$'
-    reject_header records_post '192.0.2.10'
-    reject_header records_post '^content-security-policy:'
-    reject_header records_post '^cache-control:'
+# 정적 파일이라 GET·HEAD 말고는 받지 않는다(405). 예전 서버 렌더링 폼이 보내던 저장(POST)도 Spring 으로 넘어가지 않는다.
+for path in /records /records/1 /records/new /records/1/edit '/records?from=web-smoke'; do
+    expect_spa_method_not_allowed "$path" POST --data 'title=web-smoke&rating=4.5' -b 'ACCESS_TOKEN=web-smoke; XSRF-TOKEN=csrf-smoke'
+done
+for method in PUT DELETE PATCH; do
+    expect_spa_method_not_allowed /records/1 "$method"
 done
 
-# 1-0-3) 마이페이지 세 화면(정확히 /my-page, /my-page/records, /my-page/profile)도 GET·HEAD 만 SPA. 쿼리는 SPA 가 읽는다
-# (?success 는 배포 전에 연 폼이 저장한 뒤의 리다이렉트다).
+# 1-0-3) 마이페이지 세 화면(정확히 /my-page, /my-page/records, /my-page/profile)도 GET·HEAD 만 SPA. 쿼리는 SPA 가 읽는다.
 for path in /my-page '/my-page?utm_source=web-smoke' /my-page/records '/my-page/records?page=2&sort=rating' \
     /my-page/profile '/my-page/profile?success'; do
     fetch "$path" my_page
@@ -323,22 +334,9 @@ for path in /my-page /my-page/records /my-page/profile; do
     expect_header my_page_slash "^location: $path?page=2&sort=title\$"
     reject_header my_page_slash 'other.example'
 done
-# 배포 전에 연 폼의 닉네임 저장(POST /my-page/profile)은 메서드·본문·쿠키·URI 그대로 Spring 이다. 나머지 두 경로의 POST 도 같다.
+# 예전 서버 렌더링 폼이 보내던 닉네임 저장(POST /my-page/profile)과 나머지 두 경로의 POST 도 405 로 Spring 에 닿지 않는다.
 for path in /my-page/profile /my-page /my-page/records '/my-page/profile?from=web-smoke'; do
-    fetch "$path" my_page_post POST --data 'nickname=web_smoke&_csrf=csrf-smoke' -b 'ACCESS_TOKEN=web-smoke; XSRF-TOKEN=csrf-smoke' \
-        -H 'Host: www.mu-ra-bel.com' -H 'X-Forwarded-Host: other.example' -H 'X-Forwarded-For: 192.0.2.10'
-    expect_status my_page_post 200
-    expect_body my_page_post "^app-stub $path\$"
-    expect_header my_page_post '^x-stub-method: post$'
-    expect_header my_page_post '^x-stub-body: nickname=web_smoke&_csrf=csrf-smoke$'
-    expect_header my_page_post '^x-stub-content-type: application/x-www-form-urlencoded$'
-    expect_header my_page_post '^x-stub-cookie: access_token=web-smoke; xsrf-token=csrf-smoke$'
-    expect_header my_page_post '^x-stub-host: www.mu-ra-bel.com$'
-    expect_header my_page_post '^x-stub-forwarded-host: www.mu-ra-bel.com$'
-    expect_header my_page_post '^x-stub-forwarded-proto: https$'
-    reject_header my_page_post '192.0.2.10'
-    reject_header my_page_post '^content-security-policy:'
-    reject_header my_page_post '^cache-control:'
+    expect_spa_method_not_allowed "$path" POST --data 'nickname=web_smoke&_csrf=csrf-smoke' -b 'ACCESS_TOKEN=web-smoke; XSRF-TOKEN=csrf-smoke'
 done
 
 # 1-0-4) 회원 관리는 정확히 /admin/members 의 GET·HEAD 만 SPA. 쿼리(?view=)는 SPA 가 읽는다.
@@ -364,8 +362,13 @@ fetch '/admin/members/?view=withdrawn' admin_slash GET -H 'Host: other.example'
 expect_status admin_slash 301
 expect_header admin_slash '^location: /admin/members?view=withdrawn$'
 reject_header admin_slash 'other.example'
-# 배포 전에 연 화면의 승인·탈퇴·복구(POST)는 메서드·본문·쿠키·URI 그대로 Spring 이다. 정확히 /admin/members 의 POST 도 같다.
-for path in /admin/members/1/approve /admin/members/1/withdraw /admin/members/1/restore /admin/members '/admin/members?from=web-smoke'; do
+# 정확히 /admin/members 의 POST 는 405 로 Spring 에 닿지 않는다.
+for path in /admin/members '/admin/members?from=web-smoke'; do
+    expect_spa_method_not_allowed "$path" POST --data '_csrf=csrf-smoke' -b 'ACCESS_TOKEN=web-smoke; XSRF-TOKEN=csrf-smoke'
+done
+# SPA 화면이 아닌 하위 경로(예전 서버 렌더링 화면의 승인·탈퇴·복구, 감상평 삭제)는 다른 경로처럼 Spring 이다. location / 가 POST 의
+# 메서드·본문·쿠키·URI 와 전달 헤더를 그대로 넘기고 SPA 응답의 보안 헤더·Cache-Control 은 붙이지 않는지 이 경로들로 본다.
+for path in /admin/members/1/approve /admin/members/1/withdraw /admin/members/1/restore /records/1/delete; do
     fetch "$path" admin_post POST --data '_csrf=csrf-smoke' -b 'ACCESS_TOKEN=web-smoke; XSRF-TOKEN=csrf-smoke' \
         -H 'Host: www.mu-ra-bel.com' -H 'X-Forwarded-Host: other.example' -H 'X-Forwarded-For: 192.0.2.10'
     expect_status admin_post 200
@@ -476,21 +479,120 @@ for path in /api/people/1 /api/me /api/auth/csrf /api/auth/refresh /person /inde
     /api/me/stats '/api/me/nickname-availability?nickname=web_smoke' \
     /api/home/spotlights /api/home/box-office /api/home/now-playing /api/home/upcoming /api/home/top-ratings \
     /api/home/recent-records /home \
-    /images/murabel_logo.png /login /auth/other /auth/login/x /login/oauth2/code/google /oauth2/authorization/naver; do
+    /login /auth/other /auth/login/x /login/oauth2/code/google /oauth2/authorization/naver; do
     fetch "$path" proxied
     expect_status proxied 200
     expect_body proxied "^app-stub $path\$"
     reject_header proxied '^content-security-policy:'
 done
-# 서버 렌더링 화면의 로그아웃 대체 경로(logout.js 가 API 로그아웃에 실패하면 제출하는 폼)는 계속 Spring.
+# 로그아웃 대체 경로(SPA 가 API 로그아웃에 실패하면 제출하는 폼)는 계속 Spring.
 fetch /auth/logout ssr_logout POST
 expect_status ssr_logout 200
 expect_body ssr_logout '^app-stub /auth/logout$'
 reject_header ssr_logout '^content-security-policy:'
 
+# 4-0) 헤더·푸터 로고(/images/*)는 웹 이미지의 정적 파일(frontend/public/images)을 nginx 가 바로 준다. 저장소의 파일과 바이트가
+# 같고 Spring 으로 넘어가지 않는다. 파일명에 해시가 없으므로 매번 재검증한다(no-cache + ETag/Last-Modified).
+for image_file in murabel_logo.png:image/png tmdb-logo.svg:image/svg+xml; do
+    name="${image_file%%:*}"
+    fetch "/images/$name" image
+    expect_status image 200
+    expect_header image "^content-type: ${image_file#*:}"
+    cmp -s "$work/image.body" "$repo_root/frontend/public/images/$name" || fail "/images/$name: body differs from frontend/public/images/$name"
+    expect_not_proxied image
+    expect_header image '^cache-control: no-cache$'
+    expect_header image '^x-content-type-options: nosniff$'
+    expect_header image "^content-security-policy: .*default-src 'self'"
+    etag="$(sed -n 's/^etag: //p' "$work/image.h")"
+    [[ -n "$etag" ]] || fail "/images/$name: no etag"
+    fetch "/images/$name" image_revalidate GET -H "If-None-Match: $etag"
+    expect_status image_revalidate 304
+    fetch "/images/$name" image_head HEAD -I
+    expect_status image_head 200
+    expect_header image_head "^content-type: ${image_file#*:}"
+    expect_not_proxied image_head
+done
+# 없는 파일(SPA 가 쓰지 않아 옮기지 않은 poster-fallback.svg 포함)과 디렉터리는 404 이고, Spring 으로 넘어가지 않으며 캐시 헤더가 없다.
+for path in /images/web-smoke-missing.png /images/poster-fallback.svg /images/ /images/sub/murabel_logo.png; do
+    fetch "$path" image_missing
+    expect_status image_missing 404
+    expect_not_proxied image_missing
+    expect_header image_missing '^x-content-type-options: nosniff$'
+    reject_header image_missing '^cache-control:'
+done
+expect_spa_method_not_allowed /images/murabel_logo.png POST
+
+# 4-0-1) SPA 에 없는 주소. /api 밖의 경로에서 Spring 이 404 를 주면 nginx 가 SPA index.html 을 404 상태로 준다(SPA 가
+# "페이지를 찾을 수 없어요" 화면을 그린다). Spring 의 응답 헤더·본문은 버리고 SPA 응답과 같은 보안 헤더·Cache-Control 을 붙인다.
+# 스텁은 경로나 쿼리에 web-smoke-missing 이 있으면 404 를 준다.
+for path in /web-smoke-missing '/web-smoke-missing?q=1' /records/abc/web-smoke-missing /my-page/web-smoke-missing \
+    /admin/web-smoke-missing /apix/web-smoke-missing '/index.html?web-smoke-missing'; do
+    fetch "$path" not_found
+    expect_status not_found 404
+    expect_header not_found '^content-type: text/html'
+    expect_body not_found '<div id="root">'
+    expect_not_proxied not_found
+    expect_header not_found '^cache-control: no-cache$'
+    expect_header not_found '^x-frame-options: sameorigin$'
+    expect_header not_found '^x-content-type-options: nosniff$'
+    expect_header not_found '^x-xss-protection: 0$'
+    expect_header not_found '^strict-transport-security: max-age=31536000; includesubdomains$'
+    expect_header not_found '^referrer-policy: strict-origin-when-cross-origin$'
+    expect_header not_found "^content-security-policy: .*img-src 'self' data: https://image.tmdb.org"
+done
+# HEAD 는 본문 없이 같은 상태·헤더. 다른 메서드의 404 도 같은 SPA 화면(nginx 가 GET 으로 바꿔 index.html 을 준다).
+fetch /web-smoke-missing not_found_head HEAD -I
+expect_status not_found_head 404
+expect_header not_found_head '^content-type: text/html'
+expect_header not_found_head '^cache-control: no-cache$'
+expect_not_proxied not_found_head
+for method in POST PUT DELETE; do
+    fetch /web-smoke-missing not_found_method "$method" --data 'web-smoke=1'
+    expect_status not_found_method 404
+    expect_body not_found_method '<div id="root">'
+    expect_not_proxied not_found_method
+done
+# SPA 404 화면을 내주는 내부 location 은 바깥에서 직접 열리지 않는다.
+fetch /.spa-not-found spa_not_found_direct
+expect_status spa_not_found_direct 404
+expect_not_proxied spa_not_found_direct
+reject_body spa_not_found_direct '<div id="root">'
+# 404 가 아닌 오류는 가로채지 않는다(Spring 응답 그대로).
+for path in /web-smoke-error /records/abc/web-smoke-error; do
+    fetch "$path" app_error
+    expect_status app_error 500
+    expect_body app_error "^app-stub-500 $path\$"
+    expect_header app_error '^x-stub-method: get$'
+    reject_header app_error '^content-security-policy:'
+done
+# /api 아래의 404 는 Spring 의 Problem JSON 그대로다. 정확히 /api 도 API 경로로 본다(Spring Security 의 /api/** 와 같다).
+for path in /api/web-smoke-missing /api/auth/web-smoke-missing /api/records/web-smoke-missing; do
+    fetch "$path" api_not_found
+    expect_status api_not_found 404
+    expect_header api_not_found '^content-type: application/problem+json'
+    expect_body api_not_found '"status":404'
+    expect_header api_not_found '^x-stub-method: get$'
+    reject_header api_not_found '^content-security-policy:'
+done
+fetch '/api?web-smoke-missing' api_root_not_found
+expect_status api_root_not_found 404
+expect_body api_root_not_found '^app-stub-404 /api?web-smoke-missing$'
+# OAuth2 경로와 로그아웃 대체 경로의 응답은 404 라도 Spring 그대로다(가로채지 않는다).
+for path in /oauth2/authorization/web-smoke-missing /login/oauth2/code/web-smoke-missing; do
+    fetch "$path" oauth2_not_found
+    expect_status oauth2_not_found 404
+    expect_body oauth2_not_found "^app-stub-404 $path\$"
+    reject_header oauth2_not_found '^content-security-policy:'
+done
+fetch '/auth/logout?web-smoke-missing' logout_not_found POST
+expect_status logout_not_found 404
+expect_body logout_not_found '^app-stub-404 /auth/logout?web-smoke-missing$'
+expect_header logout_not_found '^x-stub-method: post$'
+reject_header logout_not_found '^content-security-policy:'
+
 # 4-1) Spring 으로 가는 전달 헤더는 nginx 가 정한 값이다. 클라이언트가 보낸 X-Forwarded-*·Forwarded 는 넘어가지 않는다.
 # 프록시하는 location(/api/auth/login|signup, /api/auth/refresh, /)이 같은 snippet 을 쓰는지(location / 는 /api/me 로 본다.
-# 정확히 / 는 SPA 홈이다. /records·/my-page·/admin/members 의 POST 는 위 1-0-2 ~ 1-0-4 에서 본다) 함께 본다(GET 은 인증 존이 세지 않는다).
+# 정확히 / 는 SPA 홈이다. location / 의 POST 는 위 1-0-4 에서 본다) 함께 본다(GET 은 인증 존이 세지 않는다).
 spoofed=(-H 'X-Forwarded-Host: other.example' -H 'X-Forwarded-Proto: http' -H 'X-Forwarded-For: 192.0.2.10'
     -H 'X-Real-IP: 192.0.2.10'
     -H 'X-Forwarded-Port: 8443' -H 'X-Forwarded-Prefix: /prefix' -H 'X-Forwarded-Ssl: off'
