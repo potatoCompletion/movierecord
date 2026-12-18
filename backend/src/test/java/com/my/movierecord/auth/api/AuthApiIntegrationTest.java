@@ -79,11 +79,10 @@ class AuthApiIntegrationTest {
     void setUp() {
         save(formUser("ai_active", UserStatus.ACTIVE));
         save(formUser("ai_pending", UserStatus.PENDING));
-        save(formUser("ai_withdrawn", UserStatus.WITHDRAWN));
+        save(formUser("ai_suspended", UserStatus.SUSPENDED));
         save(User.builder()
                 .username("ai_oauth")
                 .password("{noop}" + OAUTH_SENTINEL)
-                .name("소셜사용자")
                 .status(UserStatus.ACTIVE)
                 .role("ROLE_USER")
                 .provider("NAVER")
@@ -109,8 +108,8 @@ class AuthApiIntegrationTest {
             "ai_active     , " + WRONG_PASSWORD + "   , 401 , INVALID_CREDENTIALS",
             "ai_pending    , " + PASSWORD + "         , 403 , ACCOUNT_PENDING",
             "ai_pending    , " + WRONG_PASSWORD + "   , 401 , INVALID_CREDENTIALS",
-            "ai_withdrawn  , " + PASSWORD + "         , 403 , ACCOUNT_WITHDRAWN",
-            "ai_withdrawn  , " + WRONG_PASSWORD + "   , 401 , INVALID_CREDENTIALS",
+            "ai_suspended  , " + PASSWORD + "         , 403 , ACCOUNT_SUSPENDED",
+            "ai_suspended  , " + WRONG_PASSWORD + "   , 401 , INVALID_CREDENTIALS",
             "ai_oauth      , " + OAUTH_SENTINEL + "   , 401 , INVALID_CREDENTIALS",
             "ai_oauth      , " + WRONG_PASSWORD + "   , 401 , INVALID_CREDENTIALS",
     })
@@ -327,14 +326,14 @@ class AuthApiIntegrationTest {
     }
 
     /**
-     * OAuth2 실패는 SPA 로그인 화면이 읽는 안내 쿼리(?disabled, ?withdrawn, 취소·실패는 ?oauthError)로, 성공은 기록 목록 화면으로
+     * OAuth2 실패는 SPA 로그인 화면이 읽는 안내 쿼리(?disabled, ?suspended, 취소·실패는 ?oauthError)로, 처음 로그인한 소셜 사용자는 회원가입 화면의 만 14세 확인(?social)으로, 성공은 기록 목록 화면으로
      * 보낸다. 쿼리 값은 설정에만 있고 요청에서 받지 않는다.
      */
     @Test
     void OAuth2_리다이렉트_기본값은_SPA_로그인_화면의_안내_쿼리다() {
         assertThat(oauth2Redirects).isEqualTo(new OAuth2RedirectProperties(
-                "/records", "/auth/login?disabled", "/auth/login?withdrawn", "/auth/login?oauthError",
-                "/auth/login?oauthError"));
+                "/records", "/auth/login?disabled", "/auth/login?suspended", "/auth/signup?social",
+                "/auth/login?oauthError", "/auth/login?oauthError"));
     }
 
     // ===== 도우미 =====
@@ -373,7 +372,7 @@ class AuthApiIntegrationTest {
     }
 
     private static String signupJson(String username) {
-        return "{\"name\":\"가입자\",\"username\":\"%s\",\"password\":\"pass12345\",\"passwordConfirm\":\"pass12345\"}"
+        return "{\"username\":\"%s\",\"password\":\"pass12345\",\"passwordConfirm\":\"pass12345\",\"ageConfirmed\":true}"
                 .formatted(username);
     }
 
@@ -385,7 +384,6 @@ class AuthApiIntegrationTest {
         return User.builder()
                 .username(username)
                 .password(passwordEncoder.encode(PASSWORD))
-                .name("테스터")
                 .status(status)
                 .role("ROLE_USER")
                 .build();

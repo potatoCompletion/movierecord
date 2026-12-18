@@ -17,7 +17,10 @@ import java.util.regex.Pattern;
  * 회원.
  *
  * <p>{@link DynamicUpdate}로 바뀐 컬럼만 저장한다. 기본값은 읽어 둔 모든 컬럼을 다시 쓰는 것이라, 로그인 시각이나 닉네임을 저장하는
- * 요청이 그사이 커밋된 탈퇴를 예전 {@code status}로 되돌린다.
+ * 요청이 그사이 커밋된 이용 정지를 예전 {@code status}로 되돌린다.
+ *
+ * <p>실명은 받지 않는다. {@code users.full_name} 컬럼은 {@code V4}에서 비우고 NULL 을 허용했으며 엔티티에 매핑하지 않는다
+ * (롤백한 이전 앱이 뜨도록 컬럼 삭제는 후속 마이그레이션에서 한다).
  */
 @Entity
 @Table(name = "users", uniqueConstraints = @UniqueConstraint(name = "uk_user_provider", columnNames = {"provider", "provider_id"}))
@@ -43,9 +46,6 @@ public class User {
     @Column(nullable = false)
     private String password;
 
-    @Column(name = "full_name", nullable = false, length = 50)
-    private String name;
-
     @Column(length = 50, unique = true)
     private String nickname;
 
@@ -70,10 +70,9 @@ public class User {
     private LocalDateTime lastLoginAt;
 
     @Builder
-    private User(String username, String password, String name, String nickname, UserStatus status, String role, String provider, String providerId) {
+    private User(String username, String password, String nickname, UserStatus status, String role, String provider, String providerId) {
         this.username = username;
         this.password = password;
-        this.name = name;
         this.nickname = nickname;
         this.status = status != null ? status : UserStatus.PENDING;
         this.role = role != null ? role : "ROLE_USER";
@@ -83,10 +82,6 @@ public class User {
 
     public void approve() {
         this.status = UserStatus.ACTIVE;
-    }
-
-    public void withdraw() {
-        this.status = UserStatus.WITHDRAWN;
     }
 
     /** 본인과 관리자에게 보이는 이름. 다른 사람에게 보이는 곳에는 {@link #getPublicNickname()}을 쓴다. */

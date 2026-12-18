@@ -2,6 +2,7 @@ package com.my.movierecord.auth.service;
 
 import com.my.movierecord.auth.domain.User;
 import com.my.movierecord.auth.enums.UserStatus;
+import com.my.movierecord.auth.oauth.SocialSignupRequiredException;
 import com.my.movierecord.auth.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -19,20 +20,24 @@ import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+/** OAuth2(비 OIDC) 경로, 지금은 Naver. 판정은 {@link SocialLoginResolver}가 한다. */
 @ExtendWith(MockitoExtension.class)
 class CustomOAuth2UserServiceTest {
+
+    /** 제공 정보 설정이 남아 이름·이메일까지 온 Naver 프로필 응답. */
+    private static final Map<String, Object> NAVER_PROFILE = Map.of("resultcode", "00", "message", "success",
+            "response", Map.of("id", "n001", "name", "김철수", "email", "kim@naver.com"));
 
     @Mock
     private UserRepository userRepository;
@@ -44,120 +49,98 @@ class CustomOAuth2UserServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new CustomOAuth2UserService(userRepository, new NewUserSaver(userRepository), delegate);
+        service = new CustomOAuth2UserService(new SocialLoginResolver(userRepository), delegate);
     }
 
     @Test
-    @DisplayName("신규 Google 사용자 — PENDING 상태로 저장 후 account_pending 예외 발생")
-    void loadUser_newGoogleUser_savedAsPendingAndThrows() {
-        OAuth2UserRequest request = buildGoogleRequest();
-        OAuth2User oAuth2User = buildOAuth2User(Map.of("sub", "g001", "name", "홍길동", "email", "hong@gmail.com"), "sub");
-        when(delegate.loadUser(request)).thenReturn(oAuth2User);
-        when(userRepository.findByProviderAndProviderId("GOOGLE", "g001")).thenReturn(Optional.empty());
-        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+    @DisplayName("처음 로그인한 사용자 — 계정을 만들지 않고 signup_required(식별자만 실음)")
+    void newUser_isNotSavedAndRequiresSignup() {
+        OAuth2UserRequest request = naverRequest();
+        when(delegate.loadUser(request)).thenReturn(naverUser(NAVER_PROFILE));
+        when(userRepository.findByProviderAndProviderId("NAVER", "n001")).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.loadUser(request))
-                .isInstanceOf(OAuth2AuthenticationException.class)
-                .satisfies(ex -> assertThat(((OAuth2AuthenticationException) ex).getError().getErrorCode())
-                        .isEqualTo("account_pending"));
-
-        verify(userRepository).saveAndFlush(argThat(u ->
-                "google_g001".equals(u.getUsername())
-                        && u.getStatus() == UserStatus.PENDING
-                        && "GOOGLE".equals(u.getProvider())
-                        && "g001".equals(u.getProviderId())
-                        // OAuth role must always be ROLE_USER — never derived from OAuth attributes
-                        && "ROLE_USER".equals(u.getRole())
-                        && u.getNickname().matches("관객_\\d{5}")
-        ));
-    }
-
-    @Test
-    @DisplayName("기존 활성 사용자 — 저장 없이 OAuth2User 반환, 권한·식별자 확인")
-    void loadUser_existingActiveUser_returnsPrincipalWithoutSave() {
-        OAuth2UserRequest request = buildGoogleRequest();
-        OAuth2User oAuth2User = buildOAuth2User(Map.of("sub", "g002", "name", "김철수"), "sub");
-        when(delegate.loadUser(request)).thenReturn(oAuth2User);
-
-        User existing = buildActiveUser("g002");
-        when(userRepository.findByProviderAndProviderId("GOOGLE", "g002")).thenReturn(Optional.of(existing));
-
-        OAuth2User result = service.loadUser(request);
-
-        assertThat(result).isNotNull();
-        assertThat(result.getName()).isEqualTo("g002");
-        assertThat(result.getAuthorities())
-                .anyMatch(a -> "ROLE_USER".equals(a.getAuthority()));
-        assertThat(result.getAttributes()).containsKey("sub");
+                .isInstanceOfSatisfying(SocialSignupRequiredException.class, ex -> {
+                    assertThat(ex.getError().getErrorCode()).isEqualTo("signup_required");
+                    assertThat(ex.getProvider()).isEqualTo("NAVER");
+                    assertThat(ex.getProviderId()).isEqualTo("n001");
+                    assertThat(ex.getMessage()).doesNotContain("n001", "김철수", "kim@naver.com");
+                });
+        verify(userRepository, never()).save(any());
         verify(userRepository, never()).saveAndFlush(any());
     }
 
     @Test
-    @DisplayName("기존 PENDING 사용자 — account_pending 예외 발생")
-    void loadUser_existingPendingUser_throwsAccountPending() {
-        OAuth2UserRequest request = buildGoogleRequest();
-        OAuth2User oAuth2User = buildOAuth2User(Map.of("sub", "g003", "name", "이영희"), "sub");
-        when(delegate.loadUser(request)).thenReturn(oAuth2User);
+    @DisplayName("기존 활성 사용자 — 저장 없이 주체를 돌려주고 속성은 식별자 하나뿐이다")
+    void activeUser_returnsPrincipalWithIdOnly() {
+        OAuth2UserRequest request = naverRequest();
+        when(delegate.loadUser(request)).thenReturn(naverUser(NAVER_PROFILE));
+        when(userRepository.findByProviderAndProviderId("NAVER", "n001")).thenReturn(Optional.of(user(UserStatus.ACTIVE)));
 
-        User pending = buildPendingUser("g003");
-        when(userRepository.findByProviderAndProviderId("GOOGLE", "g003")).thenReturn(Optional.of(pending));
+        OAuth2User result = service.loadUser(request);
+
+        assertThat(result.getName()).isEqualTo("n001");
+        assertThat(result.getAuthorities()).anyMatch(a -> "ROLE_USER".equals(a.getAuthority()));
+        assertThat(result.getAttributes()).containsExactly(Map.entry("id", "n001"));
+        verify(userRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("승인 대기 — account_pending")
+    void pendingUser_throwsAccountPending() {
+        assertRejected(UserStatus.PENDING, "account_pending");
+    }
+
+    @Test
+    @DisplayName("이용 정지 — account_suspended")
+    void suspendedUser_throwsAccountSuspended() {
+        assertRejected(UserStatus.SUSPENDED, "account_suspended");
+    }
+
+    private void assertRejected(UserStatus status, String code) {
+        OAuth2UserRequest request = naverRequest();
+        when(delegate.loadUser(request)).thenReturn(naverUser(NAVER_PROFILE));
+        when(userRepository.findByProviderAndProviderId("NAVER", "n001")).thenReturn(Optional.of(user(status)));
 
         assertThatThrownBy(() -> service.loadUser(request))
                 .isInstanceOf(OAuth2AuthenticationException.class)
-                .satisfies(ex -> assertThat(((OAuth2AuthenticationException) ex).getError().getErrorCode())
-                        .isEqualTo("account_pending"));
-
+                .isNotInstanceOf(SocialSignupRequiredException.class)
+                .satisfies(ex -> assertThat(((OAuth2AuthenticationException) ex).getError().getErrorCode()).isEqualTo(code));
         verify(userRepository, never()).saveAndFlush(any());
     }
 
     // ─── helpers ───────────────────────────────────────────────────────────────
 
-    private OAuth2UserRequest buildGoogleRequest() {
+    private static OAuth2UserRequest naverRequest() {
         ClientRegistration registration = ClientRegistration
-                .withRegistrationId("google")
+                .withRegistrationId("naver")
                 .clientId("test-client")
                 .clientSecret("test-secret")
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
                 .redirectUri("{baseUrl}/login/oauth2/code/{registrationId}")
-                .scope("profile", "email")
-                .authorizationUri("https://accounts.google.com/o/oauth2/auth")
-                .tokenUri("https://oauth2.googleapis.com/token")
-                .userInfoUri("https://www.googleapis.com/oauth2/v3/userinfo")
-                .userNameAttributeName("sub")
-                .clientName("Google")
+                .authorizationUri("https://nid.naver.com/oauth2.0/authorize")
+                .tokenUri("https://nid.naver.com/oauth2.0/token")
+                .userInfoUri("https://openapi.naver.com/v1/nid/me")
+                .userNameAttributeName("response")
+                .clientName("Naver")
                 .build();
-
         OAuth2AccessToken token = new OAuth2AccessToken(
                 OAuth2AccessToken.TokenType.BEARER, "token", Instant.now(), Instant.now().plusSeconds(3600));
         return new OAuth2UserRequest(registration, token);
     }
 
-    private OAuth2User buildOAuth2User(Map<String, Object> rawAttributes, String nameAttributeKey) {
-        Map<String, Object> attrs = new HashMap<>(rawAttributes);
-        return new DefaultOAuth2User(Set.of(), attrs, nameAttributeKey);
+    private static OAuth2User naverUser(Map<String, Object> attributes) {
+        return new DefaultOAuth2User(Set.of(), attributes, "response");
     }
 
-    private User buildActiveUser(String providerId) {
+    private static User user(UserStatus status) {
         return User.builder()
-                .username("google_" + providerId)
+                .username("naver_n001")
                 .password("{noop}OAUTH_ACCOUNT_NO_PASSWORD")
-                .name("테스트")
-                .status(UserStatus.ACTIVE)
+                .status(status)
                 .role("ROLE_USER")
-                .provider("GOOGLE")
-                .providerId(providerId)
-                .build();
-    }
-
-    private User buildPendingUser(String providerId) {
-        return User.builder()
-                .username("google_" + providerId)
-                .password("{noop}OAUTH_ACCOUNT_NO_PASSWORD")
-                .name("테스트")
-                .status(UserStatus.PENDING)
-                .role("ROLE_USER")
-                .provider("GOOGLE")
-                .providerId(providerId)
+                .provider("NAVER")
+                .providerId("n001")
                 .build();
     }
 }

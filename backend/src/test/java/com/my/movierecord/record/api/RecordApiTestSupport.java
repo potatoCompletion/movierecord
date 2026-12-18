@@ -92,7 +92,6 @@ abstract class RecordApiTestSupport {
         return userRepository.save(User.builder()
                 .username(username)
                 .password("{noop}unused")
-                .name("이름")
                 .nickname(nickname)
                 .status(status)
                 .role(role)

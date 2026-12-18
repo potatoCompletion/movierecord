@@ -6,7 +6,7 @@ import type { SignupRequest } from '../../api/generated/model';
  * 서버 규칙(SignupForm)을 손으로 옮긴 것이 어긋나지 않는지 경계값으로 확인한다.
  * 같은 표가 backend 의 SignupFormBoundaryTest 에 있다. 한쪽을 바꾸면 다른 쪽도 바꾼다.
  */
-const VALID: SignupRequest = { name: '홍길동', username: 'newuser', password: 'pass1234', passwordConfirm: 'pass1234' };
+const VALID: SignupRequest = { username: 'newuser', password: 'pass1234', passwordConfirm: 'pass1234', ageConfirmed: true };
 
 function withPassword(password: string): SignupRequest {
   return { ...VALID, password, passwordConfirm: password };
@@ -24,7 +24,9 @@ describe('validateSignup 경계값 (backend SignupFormBoundaryTest 와 같은 �
     ['a'.repeat(21), SIGNUP_MESSAGES.usernameSize],
     ['google_abc', SIGNUP_MESSAGES.usernamePattern],
     ['naver_abc', SIGNUP_MESSAGES.usernamePattern],
-    ['Google_abc', undefined],
+    // 대소문자를 구분하지 않는다(서버와 같음).
+    ['Google_abc', SIGNUP_MESSAGES.usernamePattern],
+    ['NAVER_abc', SIGNUP_MESSAGES.usernamePattern],
     ['mygoogle_abc', undefined],
     ['google', undefined],
     ['   ', SIGNUP_MESSAGES.usernameRequired],
@@ -53,11 +55,10 @@ describe('validateSignup 경계값 (backend SignupFormBoundaryTest 와 같은 �
   });
 
   it.each([
-    ['가'.repeat(50), undefined],
-    ['가'.repeat(51), SIGNUP_MESSAGES.nameSize],
-    ['', SIGNUP_MESSAGES.nameRequired],
-  ])('이름 %j → %s', (name, message) => {
-    expect(validateSignup({ ...VALID, name }).name?.[0]).toBe(message);
+    [true, undefined],
+    [false, SIGNUP_MESSAGES.ageRequired],
+  ])('만 14세 확인 %j → %s', (ageConfirmed, message) => {
+    expect(validateSignup({ ...VALID, ageConfirmed }).ageConfirmed?.[0]).toBe(message);
   });
 
   it('비밀번호 확인이 다르면 passwordConfirm 오류다', () => {

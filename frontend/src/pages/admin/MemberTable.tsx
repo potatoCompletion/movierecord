@@ -5,7 +5,7 @@ import { nicknameOf, signInMethod } from './memberModel';
 import styles from './MemberTable.module.css';
 
 interface MemberSectionProps {
-  /** "승인 대기", "활성 회원", "탈퇴 회원". 뒤에 인원을 붙여 제목과 표의 이름으로 쓴다. */
+  /** "승인 대기", "활성 회원", "이용 정지 회원". 뒤에 인원을 붙여 제목과 표의 이름으로 쓴다. */
   title: string;
   members: readonly AdminUser[];
   /** 회원이 없을 때의 문구 */
@@ -35,7 +35,6 @@ export function MemberSection({ title, members, empty, showLastLogin = false, pr
           <thead className={styles.head} role="rowgroup">
             <tr role="row">
               <th scope="col" role="columnheader">닉네임</th>
-              <th scope="col" role="columnheader">이름</th>
               <th scope="col" role="columnheader">로그인 방법</th>
               <th scope="col" role="columnheader" className={styles.dateColumn}>가입일</th>
               {showLastLogin && (
@@ -67,7 +66,6 @@ function MemberRow({ member, showLastLogin, children }: { member: AdminUser; sho
         {member.role === 'ADMIN' && <> <span className={styles.badge}>관리자</span></>}
         {member.self && <> <span className={`${styles.badge} ${styles.selfBadge}`}>본인</span></>}
       </th>
-      <td role="cell" data-label="이름">{member.name}</td>
       <td role="cell" data-label="로그인 방법">
         {method.kind === 'social' ? (
           method.label

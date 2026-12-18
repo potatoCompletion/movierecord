@@ -6,16 +6,23 @@ import com.my.movierecord.auth.dto.TokenPair;
 import com.my.movierecord.auth.enums.UserStatus;
 import com.my.movierecord.auth.exception.ExpiredRefreshTokenException;
 import com.my.movierecord.auth.exception.InvalidRefreshTokenException;
+import com.my.movierecord.auth.exception.AdminWithdrawalException;
+import com.my.movierecord.auth.exception.SocialAccountExistsException;
 import com.my.movierecord.auth.exception.UserAlreadyExistsException;
 import com.my.movierecord.auth.oauth.CustomUserPrincipal;
 import com.my.movierecord.auth.repository.UserRepository;
 import com.my.movierecord.auth.security.CookieUtil;
 import com.my.movierecord.auth.security.JwtProvider;
+import com.my.movierecord.auth.security.SocialSignupCookie;
+import com.my.movierecord.auth.service.AccountWithdrawalService;
 import com.my.movierecord.auth.service.AuthSessionService;
 import com.my.movierecord.auth.service.CustomOAuth2UserService;
 import com.my.movierecord.auth.service.TokenService;
 import com.my.movierecord.auth.service.UserService;
+import com.my.movierecord.common.api.ApiProblems.FieldViolation;
+import com.my.movierecord.common.api.FieldValidationException;
 import com.my.movierecord.config.SecurityConfig;
+import com.my.movierecord.config.TimeConfig;
 import com.my.movierecord.support.SecurityTestConfig;
 import jakarta.servlet.http.Cookie;
 import java.nio.file.Path;
@@ -76,7 +83,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 저장소를 세션 기반 테스트 저장소로 바꿔 두므로, 같은 클래스의 다른 테스트에서 {@code XSRF-TOKEN} 쿠키가 더 이상 발급되지 않는다.
  */
 @WebMvcTest(AuthApiController.class)
-@Import({SecurityConfig.class, SecurityTestConfig.class, ActiveUsers.class})
+@Import({SecurityConfig.class, SecurityTestConfig.class, ActiveUsers.class, SocialSignupCookie.class, TimeConfig.class})
 @ActiveProfiles("test")
 // XSRF-TOKEN 쿠키 발급을 단언하므로, csrf() 후처리기가 저장소를 바꿔 둔 컨텍스트를 이어 받지 않게 새로 시작한다(docs/testing.md).
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
@@ -110,6 +117,12 @@ class AuthApiContractTest {
 
     @MockitoBean
     CustomOAuth2UserService customOAuth2UserService;
+
+    @MockitoBean
+    AccountWithdrawalService accountWithdrawalService;
+
+    @Autowired
+    SocialSignupCookie socialSignupCookie;
 
     // ===== GET /api/auth/csrf =====
 
@@ -198,10 +211,10 @@ class AuthApiContractTest {
     }
 
     @Test
-    void login_탈퇴_403_ACCOUNT_WITHDRAWN() throws Exception {
-        given(authenticationManager.authenticate(any())).willThrow(new LockedException("withdrawn"));
+    void login_이용_정지_403_ACCOUNT_SUSPENDED() throws Exception {
+        given(authenticationManager.authenticate(any())).willThrow(new LockedException("suspended"));
 
-        loginExpectingProblem(403, "ACCOUNT_WITHDRAWN");
+        loginExpectingProblem(403, "ACCOUNT_SUSPENDED");
     }
 
     @Test
@@ -284,7 +297,7 @@ class AuthApiContractTest {
     void signup_성공_201_PENDING() throws Exception {
         mockMvc.perform(withCsrf(post("/api/auth/signup"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(signupJson("홍길동", "newuser", "pass1234", "pass1234")))
+                        .content(signupJson("newuser", "pass1234", "pass1234")))
                 .andExpect(status().isCreated())
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(jsonPath("$.username").value("newuser"))
@@ -292,7 +305,7 @@ class AuthApiContractTest {
 
         ArgumentCaptor<SignupForm> form = ArgumentCaptor.forClass(SignupForm.class);
         then(userService).should().signup(form.capture());
-        assertThat(form.getValue().getName()).isEqualTo("홍길동");
+        assertThat(form.getValue().getAgeConfirmed()).isTrue();
         assertThat(form.getValue().getUsername()).isEqualTo("newuser");
         assertThat(form.getValue().getPassword()).isEqualTo("pass1234");
     }
@@ -301,7 +314,7 @@ class AuthApiContractTest {
     void signup_비밀번호_확인_불일치_400_mismatch() throws Exception {
         mockMvc.perform(withCsrf(post("/api/auth/signup"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(signupJson("홍길동", "newuser", "pass1234", "different")))
+                        .content(signupJson("newuser", "pass1234", "different")))
                 .andExpect(status().isBadRequest())
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -319,12 +332,12 @@ class AuthApiContractTest {
      */
     @ParameterizedTest(name = "{0}")
     @CsvSource(delimiter = '|', textBlock = """
-            짧은 아이디     | {"name":"홍길동","username":"ab","password":"pass1234","passwordConfirm":"pass1234"}         | username        | Size         | 아이디는 3~20자 사이여야 합니다.
-            예약 접두사     | {"name":"홍길동","username":"naver_abc","password":"pass1234","passwordConfirm":"pass1234"}  | username        | Pattern      | 사용할 수 없는 아이디 형식입니다.
-            이름 누락       | {"username":"newuser","password":"pass1234","passwordConfirm":"pass1234"}                    | name            | NotBlank     | 이름을 입력해주세요.
-            공백 이름       | {"name":"   ","username":"newuser","password":"pass1234","passwordConfirm":"pass1234"}         | name            | NotBlank     | 이름을 입력해주세요.
-            짧은 비밀번호   | {"name":"홍길동","username":"newuser","password":"short","passwordConfirm":"short"}           | password        | Size         | 비밀번호는 8~72자 사이여야 합니다.
-            확인 불일치     | {"name":"홍길동","username":"newuser","password":"pass1234","passwordConfirm":"different"}    | passwordConfirm | mismatch     | 비밀번호가 일치하지 않습니다.
+            짧은 아이디     | {"username":"ab","password":"pass1234","passwordConfirm":"pass1234","ageConfirmed":true}         | username        | Size         | 아이디는 3~20자 사이여야 합니다.
+            예약 접두사     | {"username":"naver_abc","password":"pass1234","passwordConfirm":"pass1234","ageConfirmed":true}  | username        | Pattern      | 사용할 수 없는 아이디 형식입니다.
+            짧은 비밀번호   | {"username":"newuser","password":"short","passwordConfirm":"short","ageConfirmed":true}           | password        | Size         | 비밀번호는 8~72자 사이여야 합니다.
+            확인 불일치     | {"username":"newuser","password":"pass1234","passwordConfirm":"different","ageConfirmed":true}    | passwordConfirm | mismatch     | 비밀번호가 일치하지 않습니다.
+            만14세_누락     | {"username":"newuser","password":"pass1234","passwordConfirm":"pass1234"}                         | ageConfirmed    | NotNull      | 만 14세 이상만 가입할 수 있습니다.
+            만14세_false    | {"username":"newuser","password":"pass1234","passwordConfirm":"pass1234","ageConfirmed":false}    | ageConfirmed    | AssertTrue   | 만 14세 이상만 가입할 수 있습니다.
             """)
     void signup_검증_오류는_SignupForm의_code와_한국어_메시지(String caseName, String body, String field, String code,
                                                     String message) throws Exception {
@@ -352,7 +365,7 @@ class AuthApiContractTest {
 
         mockMvc.perform(withCsrf(post("/api/auth/signup"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(signupJson("홍길동", "newuser", password, password)))
+                        .content(signupJson("newuser", password, password)))
                 .andExpect(status().isBadRequest())
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(jsonPath("$.errors", hasSize(1)))
@@ -368,7 +381,7 @@ class AuthApiContractTest {
 
         mockMvc.perform(withCsrf(post("/api/auth/signup"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(signupJson("홍길동", "existing", "pass1234", "pass1234")))
+                        .content(signupJson("existing", "pass1234", "pass1234")))
                 .andExpect(status().isConflict())
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(jsonPath("$.code").value("USERNAME_TAKEN"));
@@ -555,16 +568,227 @@ class AuthApiContractTest {
     }
 
     @Test
-    void me_토큰의_사용자가_탈퇴했으면_401_UNAUTHENTICATED() throws Exception {
-        String accessToken = jwtProvider.createAccessToken("gone", 3L, "ROLE_USER", "탈퇴자", null);
-        User withdrawn = user(3L, "gone", "탈퇴자", "ROLE_USER", null);
-        withdrawn.withdraw();
-        given(userRepository.findByUsername("gone")).willReturn(Optional.of(withdrawn));
+    void me_토큰의_사용자가_이용_정지됐으면_401_UNAUTHENTICATED() throws Exception {
+        String accessToken = jwtProvider.createAccessToken("gone", 3L, "ROLE_USER", "정지자", null);
+        User suspended = user(3L, "gone", "정지자", "ROLE_USER", null);
+        ReflectionTestUtils.setField(suspended, "status", UserStatus.SUSPENDED);
+        given(userRepository.findByUsername("gone")).willReturn(Optional.of(suspended));
 
         mockMvc.perform(get("/api/me").cookie(new Cookie(CookieUtil.ACCESS_TOKEN, accessToken)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    /** 탈퇴로 행이 지워진 뒤 같은 아이디로 새로 가입한 계정에는 예전 액세스 토큰이 통하지 않는다(토큰의 회원 id 가 다르다). */
+    @Test
+    void me_같은_아이디의_다른_회원_id면_401_UNAUTHENTICATED() throws Exception {
+        String accessToken = jwtProvider.createAccessToken("reused", 3L, "ROLE_USER", "예전", null);
+        given(userRepository.findByUsername("reused")).willReturn(Optional.of(user(9L, "reused", "새회원", "ROLE_USER", null)));
+
+        mockMvc.perform(get("/api/me").cookie(new Cookie(CookieUtil.ACCESS_TOKEN, accessToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    /** 회원 id 클레임이 없는 액세스 토큰은 인증에 쓰지 않는다. 재발급으로 새 토큰을 받는다. */
+    @Test
+    void me_회원_id_클레임이_없는_토큰은_401_UNAUTHENTICATED() throws Exception {
+        String accessToken = jwtProvider.createAccessToken("no_uid", null, "ROLE_USER", "예전", null);
+        given(userRepository.findByUsername("no_uid")).willReturn(Optional.of(user(5L, "no_uid", "예전", "ROLE_USER", null)));
+
+        mockMvc.perform(get("/api/me").cookie(new Cookie(CookieUtil.ACCESS_TOKEN, accessToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        mockMvc.perform(withCsrf(post("/api/me/withdrawal"))
+                        .cookie(new Cookie(CookieUtil.ACCESS_TOKEN, accessToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"pw-123456\"}"))
+                .andExpect(status().isUnauthorized());
+
+        then(accountWithdrawalService).shouldHaveNoInteractions();
+    }
+
+    // ===== POST /api/auth/social-signup =====
+
+    @Test
+    void socialSignup_성공_201_PENDING_쿠키를_지운다() throws Exception {
+        Cookie pending = socialSignupCookie("NAVER", "naver-id-1");
+
+        MvcResult result = mockMvc.perform(withCsrf(post("/api/auth/social-signup")).cookie(pending)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ageConfirmed\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.username").doesNotExist())
+                .andReturn();
+
+        then(userService).should().socialSignup("NAVER", "naver-id-1");
+        assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anySatisfy(c -> assertThat(c).startsWith(SocialSignupCookie.COOKIE_NAME + "=;").contains("Max-Age=0"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', textBlock = """
+            누락  | {}                      | NotNull
+            false | {"ageConfirmed":false}  | AssertTrue
+            """)
+    void socialSignup_만_14세_확인이_없으면_400_계정을_만들지_않고_쿠키는_남긴다(String caseName, String body, String code)
+            throws Exception {
+        MvcResult result = mockMvc.perform(withCsrf(post("/api/auth/social-signup"))
+                        .cookie(socialSignupCookie("GOOGLE", "g-1"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].field").value("ageConfirmed"))
+                .andExpect(jsonPath("$.errors[0].code").value(code))
+                .andExpect(jsonPath("$.errors[0].message").value("만 14세 이상만 가입할 수 있습니다."))
+                .andReturn();
+
+        then(userService).shouldHaveNoInteractions();
+        assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .noneMatch(c -> c.startsWith(SocialSignupCookie.COOKIE_NAME + "="));
+    }
+
+    @Test
+    void socialSignup_쿠키가_없으면_400_SOCIAL_SIGNUP_EXPIRED() throws Exception {
+        mockMvc.perform(withCsrf(post("/api/auth/social-signup"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ageConfirmed\":true}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("SOCIAL_SIGNUP_EXPIRED"));
+
+        then(userService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void socialSignup_위조한_쿠키는_400_SOCIAL_SIGNUP_EXPIRED_쿠키를_지운다() throws Exception {
+        Cookie forged = new Cookie(SocialSignupCookie.COOKIE_NAME, socialSignupCookie("GOOGLE", "g-1").getValue() + "x");
+
+        MvcResult result = mockMvc.perform(withCsrf(post("/api/auth/social-signup")).cookie(forged)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ageConfirmed\":true}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SOCIAL_SIGNUP_EXPIRED"))
+                .andReturn();
+
+        then(userService).shouldHaveNoInteractions();
+        assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anySatisfy(c -> assertThat(c).startsWith(SocialSignupCookie.COOKIE_NAME + "=;").contains("Max-Age=0"));
+    }
+
+    @Test
+    void socialSignup_이미_가입한_계정은_409_SOCIAL_ACCOUNT_EXISTS() throws Exception {
+        willThrow(new SocialAccountExistsException()).given(userService).socialSignup("GOOGLE", "g-1");
+
+        mockMvc.perform(withCsrf(post("/api/auth/social-signup")).cookie(socialSignupCookie("GOOGLE", "g-1"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ageConfirmed\":true}"))
+                .andExpect(status().isConflict())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("SOCIAL_ACCOUNT_EXISTS"));
+    }
+
+    @Test
+    void socialSignup_CSRF_토큰이_없으면_403() throws Exception {
+        mockMvc.perform(post("/api/auth/social-signup").cookie(socialSignupCookie("GOOGLE", "g-1"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ageConfirmed\":true}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+
+        then(userService).shouldHaveNoInteractions();
+    }
+
+    // ===== POST /api/me/withdrawal =====
+
+    @Test
+    void withdraw_성공_204_인증_쿠키를_지운다() throws Exception {
+        MvcResult result = mockMvc.perform(withCsrf(post("/api/me/withdrawal"))
+                        .cookie(accessCookie("alice", 1L))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"pw-123456\"}"))
+                .andExpect(status().isNoContent())
+                .andExpect(openApi().isValid(SPEC))
+                .andReturn();
+
+        then(accountWithdrawalService).should().withdraw("alice", "pw-123456", null);
+        assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anySatisfy(c -> assertThat(c).startsWith(CookieUtil.ACCESS_TOKEN + "=;").contains("Max-Age=0"))
+                .anySatisfy(c -> assertThat(c).startsWith(CookieUtil.REFRESH_TOKEN + "=;").contains("Max-Age=0"));
+    }
+
+    @Test
+    void withdraw_비로그인은_401() throws Exception {
+        mockMvc.perform(withCsrf(post("/api/me/withdrawal"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"pw-123456\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+
+        then(accountWithdrawalService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void withdraw_CSRF_토큰이_없으면_403() throws Exception {
+        mockMvc.perform(post("/api/me/withdrawal")
+                        .cookie(accessCookie("alice", 1L))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"pw-123456\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+
+        then(accountWithdrawalService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void withdraw_본인_확인_실패는_400이고_쿠키를_지우지_않는다() throws Exception {
+        willThrow(new FieldValidationException(List.of(new FieldViolation("password", "mismatch", "비밀번호가 맞지 않습니다."))))
+                .given(accountWithdrawalService).withdraw(any(), any(), any());
+
+        MvcResult result = mockMvc.perform(withCsrf(post("/api/me/withdrawal"))
+                        .cookie(accessCookie("alice", 1L))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"wrong\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].field").value("password"))
+                .andExpect(jsonPath("$.errors[0].code").value("mismatch"))
+                .andReturn();
+
+        assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .noneMatch(c -> c.startsWith(CookieUtil.ACCESS_TOKEN + "="));
+    }
+
+    @Test
+    void withdraw_관리자는_409_CANNOT_WITHDRAW_ADMIN() throws Exception {
+        willThrow(new AdminWithdrawalException()).given(accountWithdrawalService).withdraw(any(), any(), any());
+
+        mockMvc.perform(withCsrf(post("/api/me/withdrawal"))
+                        .cookie(accessCookie("admin", 1L))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"pw-123456\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(openApi().isValid(SPEC))
+                .andExpect(jsonPath("$.code").value("CANNOT_WITHDRAW_ADMIN"));
+    }
+
+    /** 다른 회원을 지정하는 값은 받지 않는다. 본문에 id 를 넣어도 대상은 토큰의 본인이다. */
+    @Test
+    void withdraw_본문의_회원_id는_무시하고_토큰의_본인만_처리한다() throws Exception {
+        mockMvc.perform(withCsrf(post("/api/me/withdrawal"))
+                        .cookie(accessCookie("alice", 1L))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"pw-123456\",\"userId\":2,\"username\":\"bob\"}"))
+                .andExpect(status().isNoContent());
+
+        then(accountWithdrawalService).should().withdraw("alice", "pw-123456", null);
     }
 
     // ===== 도우미 =====
@@ -574,6 +798,15 @@ class AuthApiContractTest {
         Cookie xsrf = mockMvc.perform(get("/api/auth/csrf")).andReturn().getResponse().getCookie(XSRF_COOKIE);
         assertThat(xsrf).as("GET /api/auth/csrf 가 XSRF-TOKEN 쿠키를 줘야 한다").isNotNull();
         return request.cookie(xsrf).header(XSRF_HEADER, xsrf.getValue());
+    }
+
+    private Cookie socialSignupCookie(String provider, String providerId) {
+        String value = socialSignupCookie.issue(provider, providerId).getValue();
+        return new Cookie(SocialSignupCookie.COOKIE_NAME, value);
+    }
+
+    private Cookie accessCookie(String username, Long userId) {
+        return new Cookie(CookieUtil.ACCESS_TOKEN, jwtProvider.createAccessToken(username, userId, "ROLE_USER", username, "sid"));
     }
 
     private void loginExpectingProblem(int status, String code) throws Exception {
@@ -597,17 +830,16 @@ class AuthApiContractTest {
                 .willReturn(UsernamePasswordAuthenticationToken.authenticated(principal, null, principal.getAuthorities()));
     }
 
-    private static String signupJson(String name, String username, String password, String passwordConfirm) {
+    private static String signupJson(String username, String password, String passwordConfirm) {
         return """
-                {"name":"%s","username":"%s","password":"%s","passwordConfirm":"%s"}
-                """.formatted(name, username, password, passwordConfirm);
+                {"username":"%s","password":"%s","passwordConfirm":"%s","ageConfirmed":true}
+                """.formatted(username, password, passwordConfirm);
     }
 
     private static User user(Long id, String username, String nickname, String role, String provider) {
         User user = User.builder()
                 .username(username)
                 .password("{noop}x")
-                .name(username)
                 .nickname(nickname)
                 .status(UserStatus.ACTIVE)
                 .role(role)

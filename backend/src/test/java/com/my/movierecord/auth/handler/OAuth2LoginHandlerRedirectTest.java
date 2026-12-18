@@ -1,5 +1,10 @@
 package com.my.movierecord.auth.handler;
 
+import com.my.movierecord.auth.oauth.SocialSignupRequiredException;
+import com.my.movierecord.auth.security.SocialSignupCookie;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import com.my.movierecord.auth.domain.User;
 import com.my.movierecord.auth.dto.TokenPair;
 import com.my.movierecord.auth.oauth.CustomUserPrincipal;
@@ -31,17 +36,21 @@ class OAuth2LoginHandlerRedirectTest {
 
     /** application.properties 의 기본값(SPA 로그인 화면의 안내 쿼리)과 같은 값. */
     private static final OAuth2RedirectProperties CURRENT = new OAuth2RedirectProperties(
-            "/records", "/auth/login?disabled", "/auth/login?withdrawn", "/auth/login?oauthError", "/auth/login?oauthError");
+            "/records", "/auth/login?disabled", "/auth/login?suspended", "/auth/signup?social", "/auth/login?oauthError",
+            "/auth/login?oauthError");
 
     /** 다른 값(예: 별도 콜백 화면). 설정만 바꾸면 대상이 바뀌는지 본다. */
     private static final OAuth2RedirectProperties SPA = new OAuth2RedirectProperties(
-            "/auth/callback", "/auth/callback?error=account_pending", "/auth/callback?error=account_withdrawn",
-            "/auth/callback?error=oauth_cancelled", "/auth/callback?error=oauth_failed");
+            "/auth/callback", "/auth/callback?error=account_pending", "/auth/callback?error=account_suspended",
+            "/auth/callback?step=age", "/auth/callback?error=oauth_cancelled", "/auth/callback?error=oauth_failed");
+
+    private static final SocialSignupCookie SIGNUP_COOKIE = new SocialSignupCookie(
+            "test-secret-for-social-signup-cookie-32b+", false, Clock.fixed(Instant.parse("2026-12-18T00:00:00Z"), ZoneOffset.UTC));
 
     @ParameterizedTest(name = "{0} → {1}")
     @CsvSource({
             "account_pending   , /auth/login?disabled",
-            "account_withdrawn , /auth/login?withdrawn",
+            "account_suspended , /auth/login?suspended",
             "access_denied     , /auth/login?oauthError",
             "missing_provider_id, /auth/login?oauthError",
             "unsupported_provider, /auth/login?oauthError",
@@ -53,7 +62,7 @@ class OAuth2LoginHandlerRedirectTest {
     @ParameterizedTest(name = "{0} → {1}")
     @CsvSource({
             "account_pending   , /auth/callback?error=account_pending",
-            "account_withdrawn , /auth/callback?error=account_withdrawn",
+            "account_suspended , /auth/callback?error=account_suspended",
             "access_denied     , /auth/callback?error=oauth_cancelled",
             "invalid_token_response, /auth/callback?error=oauth_failed",
     })
@@ -75,16 +84,44 @@ class OAuth2LoginHandlerRedirectTest {
         OAuth2AuthenticationException exception = new OAuth2AuthenticationException(
                 new OAuth2Error("account_pending", "<script>피싱 문구</script>", "https://evil.example/uri"));
 
-        new OAuth2LoginFailureHandler(SPA).onAuthenticationFailure(request, response, exception);
+        new OAuth2LoginFailureHandler(SPA, SIGNUP_COOKIE).onAuthenticationFailure(request, response, exception);
 
         assertThat(response.getRedirectedUrl()).isEqualTo("/auth/callback?error=account_pending");
+    }
+
+    /** 처음 로그인한 소셜 사용자: 계정 없이 서명 쿠키만 설정하고 만 14세 확인 화면으로 보낸다. 쿠키에 식별자 말고는 없다. */
+    @Test
+    void 가입이_필요한_소셜_사용자는_서명_쿠키와_함께_확인_화면으로_보낸다() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        new OAuth2LoginFailureHandler(CURRENT, SIGNUP_COOKIE).onAuthenticationFailure(new MockHttpServletRequest(), response,
+                new SocialSignupRequiredException("GOOGLE", "g-123"));
+
+        assertThat(response.getRedirectedUrl()).isEqualTo("/auth/signup?social");
+        String setCookie = response.getHeader("Set-Cookie");
+        assertThat(setCookie).startsWith(SocialSignupCookie.COOKIE_NAME + "=")
+                .contains("HttpOnly", "Path=/api/auth/social-signup", "Max-Age=600", "SameSite=Lax")
+                .doesNotContain("g-123");
+        String value = setCookie.substring(setCookie.indexOf('=') + 1, setCookie.indexOf(';'));
+        assertThat(SIGNUP_COOKIE.read(value))
+                .contains(new SocialSignupCookie.PendingSocialSignup("GOOGLE", "g-123"));
+    }
+
+    @Test
+    void 다른_실패는_가입_쿠키를_설정하지_않는다() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        new OAuth2LoginFailureHandler(CURRENT, SIGNUP_COOKIE).onAuthenticationFailure(new MockHttpServletRequest(), response,
+                oauthError("account_pending"));
+
+        assertThat(response.getHeader("Set-Cookie")).isNull();
     }
 
     @Test
     void 성공은_토큰_쿠키를_쓰고_설정의_고정_경로로_보낸다() throws Exception {
         AuthSessionService sessions = mock(AuthSessionService.class);
         given(sessions.establish(eq("google_1"), any())).willReturn(new AuthSessionService.AuthSession(
-                User.builder().username("google_1").password("{noop}x").name("n").build(),
+                User.builder().username("google_1").password("{noop}x").build(),
                 new TokenPair("access", "refresh")));
         CookieUtil cookieUtil = new CookieUtil(false, 900, 1209600);
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/login/oauth2/code/google");
@@ -105,7 +142,7 @@ class OAuth2LoginHandlerRedirectTest {
                                           org.springframework.security.core.AuthenticationException exception)
             throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
-        new OAuth2LoginFailureHandler(properties)
+        new OAuth2LoginFailureHandler(properties, SIGNUP_COOKIE)
                 .onAuthenticationFailure(new MockHttpServletRequest(), response, exception);
         return response.getRedirectedUrl();
     }

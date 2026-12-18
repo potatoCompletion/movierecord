@@ -84,7 +84,7 @@ describe('LoginPage', () => {
   it.each([
     ['INVALID_CREDENTIALS', 401, LOGIN_MESSAGES.invalidCredentials],
     ['ACCOUNT_PENDING', 403, LOGIN_MESSAGES.pending],
-    ['ACCOUNT_WITHDRAWN', 403, LOGIN_MESSAGES.withdrawn],
+    ['ACCOUNT_SUSPENDED', 403, LOGIN_MESSAGES.suspended],
     ['RATE_LIMITED', 429, LOGIN_MESSAGES.rateLimited],
     ['INTERNAL_ERROR', 500, LOGIN_MESSAGES.failed],
   ])('%s 이면 정해진 문구를 보이고, 처음부터 있던 alert 영역이 읽는다', async (code, status, message) => {
@@ -150,7 +150,9 @@ describe('LoginPage', () => {
 
   it.each([
     ['?disabled', LOGIN_MESSAGES.pending],
-    ['?withdrawn', LOGIN_MESSAGES.withdrawn],
+    ['?suspended', LOGIN_MESSAGES.suspended],
+    // 관리자 처리를 "탈퇴"라 부르던 때의 쿼리. 같은 상태(이용 정지)다.
+    ['?withdrawn', LOGIN_MESSAGES.suspended],
     ['?oauthError', LOGIN_MESSAGES.oauthFailed],
     ['?error', LOGIN_MESSAGES.invalidCredentials],
     ['?signup=success', LOGIN_MESSAGES.signupSuccess],
@@ -171,10 +173,10 @@ describe('LoginPage', () => {
   it('가입 화면에서 클라이언트 라우팅으로 넘어와도 가입 완료 안내가 라이브 영역에 들어간다', async () => {
     mockAuthApi({ routes: { 'POST /api/auth/signup': () => jsonResponse({ username: 'newuser', status: 'PENDING' }, 201) } });
     renderRoute('/auth/signup');
-    fireEvent.change(screen.getByLabelText('이름'), { target: { value: '홍길동' } });
     fireEvent.change(screen.getByLabelText('아이디'), { target: { value: 'newuser' } });
     fireEvent.change(screen.getByLabelText('비밀번호', { exact: true }), { target: { value: 'pass1234' } });
     fireEvent.change(screen.getByLabelText('비밀번호 확인'), { target: { value: 'pass1234' } });
+    fireEvent.click(screen.getByLabelText('만 14세 이상입니다'));
     fireEvent.click(screen.getByRole('button', { name: '회원가입' }));
 
     await screen.findByRole('heading', { name: '다시 돌아오셨군요' });

@@ -78,3 +78,33 @@
     }
   }
 }
+
+/* 만 14세 확인(AgeConfirmField). 가입 화면 디자인은 다음 작업에서 다듬는다. 여기서는 기본 배치만 둔다. */
+@layer components {
+  .ageConfirm {
+    display: grid;
+    gap: var(--space-1);
+  }
+
+  .checkboxLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    color: var(--color-text);
+    font-size: var(--text-body);
+    cursor: pointer;
+  }
+
+  .checkboxLabel input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--color-accent);
+  }
+
+  .checkboxNote {
+    color: var(--color-text-tertiary);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+  }
+}

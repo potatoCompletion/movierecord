@@ -38,7 +38,7 @@ class MyPageStatsApiTest extends MyPageApiTestSupport {
 
     @Test
     void 탈퇴한_사용자의_남은_토큰은_401() throws Exception {
-        User withdrawn = saveUser("mp_gone", "떠난이", UserStatus.WITHDRAWN);
+        User withdrawn = saveUser("mp_gone", "떠난이", UserStatus.SUSPENDED);
 
         mockMvc.perform(as(withdrawn, get("/api/me/stats")))
                 .andExpect(status().isUnauthorized())

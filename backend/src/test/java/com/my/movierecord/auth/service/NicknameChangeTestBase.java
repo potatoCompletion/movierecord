@@ -95,7 +95,6 @@ abstract class NicknameChangeTestBase {
         return userRepository.saveAndFlush(User.builder()
                 .username(username)
                 .password("{noop}x")
-                .name("이름")
                 .nickname(nickname)
                 .status(UserStatus.ACTIVE)
                 .build());

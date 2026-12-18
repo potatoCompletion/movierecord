@@ -202,7 +202,6 @@ class ContentServiceFirstSaveMySqlTest {
         User user = userRepository.save(User.builder()
                 .username(username)
                 .password("{noop}pw")
-                .name("마이에스큐엘")
                 .nickname(username)
                 .status(UserStatus.ACTIVE)
                 .role("ROLE_USER")

@@ -168,7 +168,7 @@ class TokenServiceTest {
     @Test
     @DisplayName("refresh: WITHDRAWN 사용자면 family 폐기 후 401 (재발급할 때마다 상태 재확인)")
     void refresh_withdrawnUser_rejected() {
-        User withdrawn = user(1L, "alice", UserStatus.WITHDRAWN);
+        User withdrawn = user(1L, "alice", UserStatus.SUSPENDED);
         RefreshToken current = validToken(1L, "fam-1");
         given(refreshTokenRepository.findByTokenHash(anyString())).willReturn(Optional.of(current));
         given(refreshTokenRepository.revokeIfActive(anyString(), any())).willReturn(1);
@@ -248,7 +248,6 @@ class TokenServiceTest {
         User user = User.builder()
                 .username(username)
                 .password("{noop}pw")
-                .name("이름")
                 .nickname(username)
                 .status(status)
                 .role("ROLE_USER")

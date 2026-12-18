@@ -52,7 +52,6 @@ class DataInitializerTest {
         verify(userRepository).save(captor.capture());
         User admin = captor.getValue();
         assertThat(admin.getUsername()).isEqualTo("admin");
-        assertThat(admin.getName()).isEqualTo("관리자");
         assertThat(admin.getStatus()).isEqualTo(UserStatus.ACTIVE);
         assertThat(admin.getRole()).isEqualTo("ROLE_ADMIN");
         assertThat(admin.getPassword()).isEqualTo("encoded:seed-pw");

@@ -5,12 +5,21 @@ import com.my.movierecord.api.generated.model.CurrentUser;
 import com.my.movierecord.api.generated.model.LoginRequest;
 import com.my.movierecord.api.generated.model.SignupRequest;
 import com.my.movierecord.api.generated.model.SignupResponse;
+import com.my.movierecord.api.generated.model.SocialSignupRequest;
+import com.my.movierecord.api.generated.model.SocialSignupResponse;
+import com.my.movierecord.api.generated.model.WithdrawalRequest;
 import com.my.movierecord.auth.dto.SignupForm;
+import com.my.movierecord.auth.dto.SocialSignupForm;
 import com.my.movierecord.auth.dto.TokenPair;
 import com.my.movierecord.auth.exception.ExpiredRefreshTokenException;
 import com.my.movierecord.auth.exception.InvalidRefreshTokenException;
+import com.my.movierecord.auth.exception.SocialAccountExistsException;
+import com.my.movierecord.auth.exception.SocialSignupExpiredException;
 import com.my.movierecord.auth.oauth.CustomUserPrincipal;
 import com.my.movierecord.auth.security.CookieUtil;
+import com.my.movierecord.auth.security.SocialSignupCookie;
+import com.my.movierecord.auth.security.SocialSignupCookie.PendingSocialSignup;
+import com.my.movierecord.auth.service.AccountWithdrawalService;
 import com.my.movierecord.auth.service.AuthSessionService;
 import com.my.movierecord.auth.service.TokenService;
 import com.my.movierecord.auth.service.UserService;
@@ -55,6 +64,8 @@ public class AuthApiController implements AuthApi {
     private final ActiveUsers activeUsers;
     private final TokenService tokenService;
     private final CookieUtil cookieUtil;
+    private final SocialSignupCookie socialSignupCookie;
+    private final AccountWithdrawalService accountWithdrawalService;
     private final Validator validator;
 
     /**
@@ -107,6 +118,33 @@ public class AuthApiController implements AuthApi {
                 .body(new SignupResponse(form.getUsername(), SignupResponse.StatusEnum.PENDING));
     }
 
+    /**
+     * 소셜 첫 가입. 쿠키를 먼저 본다(없거나 만료면 소셜 로그인부터 다시 해야 하므로). 만 14세 확인이 없으면 쿠키를 그대로 두고
+     * 400 이라 화면에서 확인한 뒤 다시 보낼 수 있다. 계정을 만들면 쿠키를 지운다.
+     */
+    @Override
+    public ResponseEntity<SocialSignupResponse> socialSignup(SocialSignupRequest socialSignupRequest,
+                                                             @Nullable String socialSignupCookieValue) {
+        PendingSocialSignup pending = socialSignupCookie.read(socialSignupCookieValue)
+                .orElseThrow(SocialSignupExpiredException::new);
+        List<FieldViolation> errors = socialSignupErrors(socialSignupRequest);
+        if (!errors.isEmpty()) {
+            throw new FieldValidationException(errors);
+        }
+        userService.socialSignup(pending.provider(), pending.providerId());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .header(HttpHeaders.SET_COOKIE, socialSignupCookie.clearing().toString())
+                .body(new SocialSignupResponse(SocialSignupResponse.StatusEnum.PENDING));
+    }
+
+    /** 본인 계정 탈퇴. 대상은 인증 정보의 사용자뿐이다. 끝나면 인증 쿠키를 지운다(로그아웃). */
+    @Override
+    public ResponseEntity<Void> withdraw(WithdrawalRequest withdrawalRequest) {
+        accountWithdrawalService.withdraw(ActiveUsers.currentUsername(),
+                withdrawalRequest.getPassword(), withdrawalRequest.getConfirmation());
+        return ResponseEntity.noContent().headers(setCookies(cookieUtil.clearingCookies())).build();
+    }
+
     @Override
     public ResponseEntity<Void> refreshTokens(@Nullable String refreshToken) {
         if (refreshToken == null || refreshToken.isBlank()) {
@@ -135,6 +173,7 @@ public class AuthApiController implements AuthApi {
         List<FieldViolation> errors = switch (target) {
             case SignupRequest request -> signupErrors(toForm(request));
             case LoginRequest request -> loginErrors(request);
+            case SocialSignupRequest request -> socialSignupErrors(request);
             case null, default -> List.of();
         };
         if (errors.isEmpty()) {
@@ -161,6 +200,26 @@ public class AuthApiController implements AuthApi {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .headers(setCookies(List.of(cookieUtil.clearingRefreshCookie())))
                 .body(body);
+    }
+
+    /** 소셜 첫 가입 쿠키가 쓸 수 없음(400). 남은 쿠키를 지워 소셜 로그인부터 다시 하게 한다. */
+    @ExceptionHandler(SocialSignupExpiredException.class)
+    public ResponseEntity<ProblemDetail> handleSocialSignupExpired(SocialSignupExpiredException ex, HttpServletRequest request) {
+        log.warn("400 Bad Request at {}: {}", request.getRequestURI(), ex.getMessage());
+        return ResponseEntity.badRequest()
+                .header(HttpHeaders.SET_COOKIE, socialSignupCookie.clearing().toString())
+                .body(ApiProblems.of(HttpStatus.BAD_REQUEST, ApiErrorCode.SOCIAL_SIGNUP_EXPIRED,
+                        "가입 확인 시간이 지났습니다. 소셜 로그인을 다시 해주세요."));
+    }
+
+    /** 이미 가입한 소셜 계정(409). 쿠키는 더 쓸 데가 없으므로 지운다. */
+    @ExceptionHandler(SocialAccountExistsException.class)
+    public ResponseEntity<ProblemDetail> handleSocialAccountExists(SocialAccountExistsException ex, HttpServletRequest request) {
+        log.warn("409 Conflict at {}: {}", request.getRequestURI(), ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .header(HttpHeaders.SET_COOKIE, socialSignupCookie.clearing().toString())
+                .body(ApiProblems.of(HttpStatus.CONFLICT, ApiErrorCode.SOCIAL_ACCOUNT_EXISTS,
+                        "이미 가입한 소셜 계정입니다. 소셜 로그인으로 들어와 주세요."));
     }
 
     /** 리프레시 쿠키 자체가 없는 재발급 요청. 응답은 다른 재발급 실패와 같고(401 REFRESH_INVALID) 로그 수준만 다르다. */
@@ -192,12 +251,18 @@ public class AuthApiController implements AuthApi {
         return errors;
     }
 
+    private List<FieldViolation> socialSignupErrors(SocialSignupRequest request) {
+        SocialSignupForm form = new SocialSignupForm();
+        form.setAgeConfirmed(request.getAgeConfirmed());
+        return ApiProblems.violationsOf(validator.validate(form));
+    }
+
     private static SignupForm toForm(SignupRequest request) {
         SignupForm form = new SignupForm();
-        form.setName(request.getName());
         form.setUsername(request.getUsername());
         form.setPassword(request.getPassword());
         form.setPasswordConfirm(request.getPasswordConfirm());
+        form.setAgeConfirmed(request.getAgeConfirmed());
         return form;
     }
 

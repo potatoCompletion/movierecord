@@ -10,25 +10,14 @@ import com.my.movierecord.config.PasswordEncoderConfig;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.security.config.oauth2.client.CommonOAuth2Provider;
-import org.springframework.security.oauth2.client.registration.ClientRegistration;
-import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
-import org.springframework.security.oauth2.core.OAuth2AccessToken;
-import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
-import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Instant;
-import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,21 +43,8 @@ class UserServiceSignupNicknameRaceTest {
 
     private static final String AUTO_NICKNAME = "관객_\\d{5}";
 
-    /** 제공자에게 사용자 정보를 묻는 부분만 바꾼다. 트랜잭션 경계까지 보려고 실제처럼 빈으로 올린다. */
-    @TestConfiguration
-    static class SocialUserServiceConfig {
-        @Bean
-        CustomOAuth2UserService socialUserService(UserRepository userRepository, NewUserSaver newUserSaver) {
-            return new CustomOAuth2UserService(userRepository, newUserSaver, request ->
-                    new DefaultOAuth2User(Set.of(), Map.of("sub", request.getAdditionalParameters().get("sub")), "sub"));
-        }
-    }
-
     @Autowired
     UserService userService;
-
-    @Autowired
-    CustomOAuth2UserService socialUserService;
 
     @MockitoSpyBean
     UserRepository userRepository;
@@ -96,11 +72,8 @@ class UserServiceSignupNicknameRaceTest {
     void 소셜_가입도_자동_닉네임을_다른_가입이_먼저_차지하면_새로_뽑아_한_번_더_저장한다() {
         AtomicReference<String> taken = takeFirstCandidateAfterLookup();
 
-        // 저장은 커밋되고, 승인 대기라 로그인은 거절된다.
-        assertThatThrownBy(() -> socialUserService.loadUser(googleRequest("nr-social")))
-                .isInstanceOf(OAuth2AuthenticationException.class)
-                .satisfies(e -> assertThat(((OAuth2AuthenticationException) e).getError().getErrorCode())
-                        .isEqualTo("account_pending"));
+        // 만 14세 확인을 받은 소셜 첫 가입(POST /api/auth/social-signup)
+        userService.socialSignup("GOOGLE", "nr-social");
 
         User created = userRepository.findByProviderAndProviderId("GOOGLE", "nr-social").orElseThrow();
         assertThat(created.getNickname()).matches(AUTO_NICKNAME).isNotEqualTo(taken.get());
@@ -139,25 +112,14 @@ class UserServiceSignupNicknameRaceTest {
         userRepository.saveAndFlush(User.builder()
                 .username(username)
                 .password("{noop}x")
-                .name("먼저 가입")
                 .nickname(nickname)
                 .status(UserStatus.PENDING)
                 .build());
     }
 
-    private static OAuth2UserRequest googleRequest(String subject) {
-        ClientRegistration registration = CommonOAuth2Provider.GOOGLE.getBuilder("google")
-                .clientId("test-client")
-                .clientSecret("test-secret")
-                .build();
-        OAuth2AccessToken token = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "token",
-                Instant.now(), Instant.now().plusSeconds(60));
-        return new OAuth2UserRequest(registration, token, Map.of("sub", subject));
-    }
-
     private static SignupForm form(String username) {
         SignupForm form = new SignupForm();
-        form.setName("나중 가입");
+        form.setAgeConfirmed(true);
         form.setUsername(username);
         form.setPassword("pass12345");
         form.setPasswordConfirm("pass12345");

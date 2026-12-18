@@ -78,11 +78,11 @@ abstract class AdminUserStatusRaceTestBase {
 
         assertThatThrownBy(() -> inTransaction(() -> {
             assertThat(userRepository.findById(target.getId()).orElseThrow().getStatus()).isEqualTo(UserStatus.PENDING);
-            inOtherThread(() -> adminUserApiService.withdraw(target.getId(), ADMIN));
+            inOtherThread(() -> adminUserApiService.suspend(target.getId(), ADMIN));
             adminUserApiService.approve(target.getId(), ADMIN);
         })).isInstanceOf(InvalidStatusTransitionException.class);
 
-        assertThat(storedStatus(target)).isEqualTo(UserStatus.WITHDRAWN);
+        assertThat(storedStatus(target)).isEqualTo(UserStatus.SUSPENDED);
     }
 
     /**
@@ -96,11 +96,11 @@ abstract class AdminUserStatusRaceTestBase {
 
         inTransaction(() -> {
             User loggingIn = userRepository.findById(target.getId()).orElseThrow();
-            inOtherThread(() -> adminUserApiService.withdraw(target.getId(), ADMIN));
+            inOtherThread(() -> adminUserApiService.suspend(target.getId(), ADMIN));
             loggingIn.recordLogin(loginAt);
         });
 
-        assertThat(storedStatus(target)).isEqualTo(UserStatus.WITHDRAWN);
+        assertThat(storedStatus(target)).isEqualTo(UserStatus.SUSPENDED);
         assertThat(userRepository.findById(target.getId()).orElseThrow().getLastLoginAt()).isEqualTo(loginAt);
     }
 
@@ -110,11 +110,11 @@ abstract class AdminUserStatusRaceTestBase {
 
         inTransaction(() -> {
             User renaming = userRepository.findById(target.getId()).orElseThrow();
-            inOtherThread(() -> adminUserApiService.withdraw(target.getId(), ADMIN));
+            inOtherThread(() -> adminUserApiService.suspend(target.getId(), ADMIN));
             renaming.updateNickname("race_renamed");
         });
 
-        assertThat(storedStatus(target)).isEqualTo(UserStatus.WITHDRAWN);
+        assertThat(storedStatus(target)).isEqualTo(UserStatus.SUSPENDED);
     }
 
     /** 승인 → 탈퇴 순서로 처리되면 둘 다 성공하는 것이 맞다. 어느 순서든 탈퇴가 성공했으면 마지막 상태는 탈퇴여야 한다. */
@@ -124,11 +124,11 @@ abstract class AdminUserStatusRaceTestBase {
 
         List<Optional<AdminUser>> results = runTogether(
                 () -> adminUserApiService.approve(target.getId(), ADMIN),
-                () -> adminUserApiService.withdraw(target.getId(), ADMIN));
+                () -> adminUserApiService.suspend(target.getId(), ADMIN));
 
         results.get(0).ifPresent(approved -> assertThat(approved.getStatus()).isEqualTo(AdminUserStatus.ACTIVE));
         assertThat(results.get(1)).as("탈퇴는 승인 앞뒤 어느 쪽이든 허용되는 전이다").isPresent();
-        assertThat(storedStatus(target)).isEqualTo(UserStatus.WITHDRAWN);
+        assertThat(storedStatus(target)).isEqualTo(UserStatus.SUSPENDED);
     }
 
     @RepeatedTest(5)
@@ -138,11 +138,11 @@ abstract class AdminUserStatusRaceTestBase {
         tokenService.issueTokenPair(target);
 
         List<Optional<AdminUser>> results = runTogether(
-                () -> adminUserApiService.withdraw(target.getId(), ADMIN),
-                () -> adminUserApiService.withdraw(target.getId(), ADMIN));
+                () -> adminUserApiService.suspend(target.getId(), ADMIN),
+                () -> adminUserApiService.suspend(target.getId(), ADMIN));
 
         assertThat(results.stream().filter(Optional::isPresent)).hasSize(1);
-        assertThat(storedStatus(target)).isEqualTo(UserStatus.WITHDRAWN);
+        assertThat(storedStatus(target)).isEqualTo(UserStatus.SUSPENDED);
         assertThat(refreshTokenRepository.findAll().stream().filter(t -> t.getUserId().equals(target.getId())))
                 .hasSize(2).allMatch(RefreshToken::isRevoked);
     }
@@ -197,7 +197,6 @@ abstract class AdminUserStatusRaceTestBase {
         User user = userRepository.save(User.builder()
                 .username(username)
                 .password("{noop}x")
-                .name("이름")
                 .nickname(username)
                 .status(status)
                 .role(role)

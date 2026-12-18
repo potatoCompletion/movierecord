@@ -36,7 +36,7 @@ public class FormLoginAuthenticationConfig {
         provider.setPasswordEncoder(passwordEncoder);
         // 비밀번호 비교 전에는 아무 상태도 검사하지 않는다.
         provider.setPreAuthenticationChecks(user -> { });
-        // 비밀번호가 맞은 뒤 잠금(WITHDRAWN) → 비활성(PENDING) → 만료 순으로 검사한다.
+        // 비밀번호가 맞은 뒤 잠금(SUSPENDED, 이용 정지) → 비활성(PENDING) → 만료 순으로 검사한다.
         provider.setPostAuthenticationChecks(new AccountStatusUserDetailsChecker());
         return provider;
     }

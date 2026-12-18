@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
-import { approveUser, getListAdminUsersQueryKey, listAdminUsers, restoreUser, withdrawUser } from '../../api/generated/admin/admin';
+import { approveUser, getListAdminUsersQueryKey, listAdminUsers, restoreUser, suspendUser } from '../../api/generated/admin/admin';
 import type { AdminUser, CurrentUser, ListAdminUsersParams } from '../../api/generated/model';
 import { ApiError, isApiError, problemCode } from '../../api/http';
 import { confirmSameUser } from '../../auth/confirmSameUser';
@@ -11,7 +11,7 @@ import { memberName, type MemberView } from './memberModel';
 /** 회원 목록은 status 없이 한 번에 받아 화면에서 승인 대기와 활성으로 나눈다. */
 const LIST_PARAMS: Readonly<Record<MemberView, ListAdminUsersParams | undefined>> = {
   members: undefined,
-  withdrawn: { status: ['WITHDRAWN'] },
+  suspended: { status: ['SUSPENDED'] },
 };
 
 function cachedUser(queryClient: QueryClient): CurrentUser | null | undefined {
@@ -54,17 +54,17 @@ export function useMembers(adminId: number, view: MemberView, enabled: boolean) 
   });
 }
 
-export type MemberAction = 'approve' | 'withdraw' | 'restore';
+export type MemberAction = 'approve' | 'suspend' | 'restore';
 
 const REQUESTS: Readonly<Record<MemberAction, (userId: number) => Promise<AdminUser>>> = {
   approve: approveUser,
-  withdraw: withdrawUser,
+  suspend: suspendUser,
   restore: restoreUser,
 };
 
 const DONE_MESSAGES = {
   approve: MEMBER_MESSAGES.approved,
-  withdraw: MEMBER_MESSAGES.withdrawn,
+  suspend: MEMBER_MESSAGES.suspended,
   restore: MEMBER_MESSAGES.restored,
 } as const satisfies Record<MemberAction, (name: string) => string>;
 
@@ -118,7 +118,7 @@ export function useMemberAction({ action, member, adminId, onFinished, onForbidd
         return undefined;
       }
       // 목록의 "본인" 표시가 지금 로그인과 다르다는 뜻이다.
-      if (problemCode(error) === 'CANNOT_WITHDRAW_SELF') {
+      if (problemCode(error) === 'CANNOT_SUSPEND_SELF') {
         recheckCurrentUser(queryClient);
         void refreshMembers();
       }

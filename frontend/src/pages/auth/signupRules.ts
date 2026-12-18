@@ -12,7 +12,6 @@ export type SignupField = keyof SignupRequest;
 export type SignupErrors = Partial<Record<SignupField, string[]>>;
 
 export const SIGNUP_LIMITS = {
-  nameMax: 50,
   usernameMin: 3,
   usernameMax: 20,
   passwordMin: 8,
@@ -21,16 +20,15 @@ export const SIGNUP_LIMITS = {
 } as const;
 
 /**
- * SignupForm 의 @Pattern("^(?!(google|naver)_).*"). 소셜 로그인 계정 아이디와 겹치지 않게 한다. 대소문자를 구분한다.
+ * SignupForm 의 @Pattern("^(?!(?i:google|naver)_).*"). 소셜 로그인 계정 아이디와 겹치지 않게 한다. 대소문자를 구분하지 않는다
+ * (서버의 아이디 조회·유니크 제약이 대소문자를 구분하지 않으므로).
  * Bean Validation 은 전체 일치(matches)이고 Java 의 `.` 은 줄 끝 문자(\n, \r, \u0085, \u2028, \u2029)와 맞지 않으므로,
  * 그런 문자가 하나라도 있으면 같은 패턴 위반이다.
  */
-const RESERVED_USERNAME = /^(google|naver)_/;
+const RESERVED_USERNAME = /^(google|naver)_/i;
 const JAVA_LINE_TERMINATOR = /[\n\r\u0085\u2028\u2029]/;
 
 export const SIGNUP_MESSAGES = {
-  nameRequired: '이름을 입력해주세요.',
-  nameSize: '이름은 50자 이내여야 합니다.',
   usernameRequired: '아이디를 입력해주세요.',
   usernameSize: '아이디는 3~20자 사이여야 합니다.',
   usernamePattern: '사용할 수 없는 아이디 형식입니다.',
@@ -40,6 +38,8 @@ export const SIGNUP_MESSAGES = {
   passwordBytes: '비밀번호가 너무 깁니다. 한글은 한 글자가 3바이트로 계산되어 72바이트 이내여야 합니다.',
   passwordConfirmRequired: '비밀번호 확인을 입력해주세요.',
   passwordMismatch: '비밀번호가 일치하지 않습니다.',
+  /** SignupForm.AGE_CONFIRMATION_MESSAGE */
+  ageRequired: '만 14세 이상만 가입할 수 있습니다.',
 } as const;
 
 /**
@@ -68,9 +68,8 @@ function check(...rules: [boolean, string][]): string[] | undefined {
 }
 
 export function validateSignup(values: SignupRequest): SignupErrors {
-  const { name, username, password, passwordConfirm } = values;
+  const { username, password, passwordConfirm, ageConfirmed } = values;
   const checks: Record<SignupField, string[] | undefined> = {
-    name: check([isBlank(name), SIGNUP_MESSAGES.nameRequired], [length(name) > SIGNUP_LIMITS.nameMax, SIGNUP_MESSAGES.nameSize]),
     username: check(
       [isBlank(username), SIGNUP_MESSAGES.usernameRequired],
       [
@@ -88,6 +87,7 @@ export function validateSignup(values: SignupRequest): SignupErrors {
       [utf8Bytes(password) > SIGNUP_LIMITS.passwordMaxBytes, SIGNUP_MESSAGES.passwordBytes],
     ),
     passwordConfirm: check([isBlank(passwordConfirm), SIGNUP_MESSAGES.passwordConfirmRequired]),
+    ageConfirmed: check([!ageConfirmed, SIGNUP_MESSAGES.ageRequired]),
   };
   // 서버와 같이, 두 비밀번호 필드가 모두 규칙을 통과했을 때만 일치 여부를 본다.
   if (!checks.password && !checks.passwordConfirm && password !== passwordConfirm) {

@@ -7,13 +7,13 @@ import { SIGNUP_FORM_MESSAGES } from './SignupPage';
 import { SIGNUP_MESSAGES } from './signupRules';
 
 const LABELS: Record<keyof SignupRequest, string> = {
-  name: '이름',
   username: '아이디',
   password: '비밀번호',
   passwordConfirm: '비밀번호 확인',
+  ageConfirmed: '만 14세 이상입니다',
 };
 
-const VALID: SignupRequest = { name: '홍길동', username: 'newuser', password: 'pass1234', passwordConfirm: 'pass1234' };
+const VALID: SignupRequest = { username: 'newuser', password: 'pass1234', passwordConfirm: 'pass1234', ageConfirmed: true };
 
 function input(field: keyof SignupRequest): HTMLInputElement {
   const element = screen.getByLabelText(LABELS[field], { exact: true });
@@ -23,7 +23,12 @@ function input(field: keyof SignupRequest): HTMLInputElement {
 
 function fill(values: SignupRequest) {
   for (const field of Object.keys(values) as (keyof SignupRequest)[]) {
-    fireEvent.change(input(field), { target: { value: values[field] } });
+    const value = values[field];
+    if (typeof value === 'boolean') {
+      if (input(field).checked !== value) fireEvent.click(input(field));
+    } else {
+      fireEvent.change(input(field), { target: { value } });
+    }
   }
 }
 
@@ -35,8 +40,9 @@ function signupRoute(route: Route) {
   return mockAuthApi({ routes: { 'POST /api/auth/signup': route } });
 }
 
+/** 입력란이 가리키는 첫 설명(오류가 있으면 오류). 체크박스는 오류와 안내를 함께 가리킨다. */
 function errorTextOf(field: keyof SignupRequest): string | null | undefined {
-  const describedBy = input(field).getAttribute('aria-describedby');
+  const describedBy = input(field).getAttribute('aria-describedby')?.split(' ')[0];
   return describedBy ? document.getElementById(describedBy)?.textContent : null;
 }
 
@@ -70,6 +76,32 @@ describe('SignupPage', () => {
     expect(api.keys()).not.toContain('POST /api/auth/signup');
   });
 
+  it('이름 입력란이 없다(실명을 받지 않는다)', () => {
+    mockAuthApi();
+    renderRoute('/auth/signup');
+    expect(screen.queryByLabelText('이름', { exact: true })).toBeNull();
+    expect(screen.queryByPlaceholderText(/실명/)).toBeNull();
+  });
+
+  it('만 14세 이상 확인을 체크하지 않으면 보내지 않고 체크박스로 포커스한다. 14세 미만 안내가 늘 보인다', async () => {
+    const api = mockAuthApi();
+    renderRoute('/auth/signup');
+    expect(screen.getByText('만 14세 미만은 가입할 수 없어요.')).toBeTruthy();
+
+    fill({ ...VALID, ageConfirmed: false });
+    submit();
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(input('ageConfirmed'));
+    });
+    expect(errorTextOf('ageConfirmed')).toBe(SIGNUP_MESSAGES.ageRequired);
+    expect(input('ageConfirmed').getAttribute('aria-invalid')).toBe('true');
+    expect(api.keys()).not.toContain('POST /api/auth/signup');
+
+    fireEvent.click(input('ageConfirmed'));
+    expect(input('ageConfirmed').getAttribute('aria-invalid')).toBeNull();
+  });
+
   it('비밀번호 확인이 다르면 그 필드에 알린다', async () => {
     mockAuthApi();
     renderRoute('/auth/signup');
@@ -98,7 +130,7 @@ describe('SignupPage', () => {
         errors: [
           { field: 'password', code: 'Size', message: '비밀번호는 8~72자 사이여야 합니다.' },
           { field: 'password', code: 'Utf8MaxBytes', message: '서버가 정한 다른 문구' },
-          { field: 'name', code: 'NotBlank', message: '이름을 입력해주세요.' },
+          { field: 'ageConfirmed', code: 'AssertTrue', message: '만 14세 이상만 가입할 수 있습니다.' },
         ],
       }),
     );
@@ -107,9 +139,9 @@ describe('SignupPage', () => {
     submit();
 
     await waitFor(() => {
-      expect(document.activeElement).toBe(input('name'));
+      expect(document.activeElement).toBe(input('password'));
     });
-    expect(errorTextOf('name')).toBe('이름을 입력해주세요.');
+    expect(errorTextOf('ageConfirmed')).toBe('만 14세 이상만 가입할 수 있습니다.');
     const passwordErrors = document.getElementById(input('password').getAttribute('aria-describedby') ?? '');
     expect(within(passwordErrors ?? document.body).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       '비밀번호는 8~72자 사이여야 합니다.',

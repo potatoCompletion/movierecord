@@ -55,7 +55,6 @@ class TokenServiceConcurrencyTest {
         User user = userRepository.save(User.builder()
                 .username("race-user")
                 .password("{noop}pw")
-                .name("레이스")
                 .nickname("race-user")
                 .status(UserStatus.ACTIVE)
                 .role("ROLE_USER")

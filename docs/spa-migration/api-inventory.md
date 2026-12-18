@@ -11,14 +11,14 @@
 
 | 태그 | 제안 `/api/**` 엔드포인트 수 | 비고 |
 |---|---|---|
-| auth | 6 (+ 브라우저 리다이렉트 2개는 /api 밖에 둠) | me, csrf, login, signup, refresh, logout (인증 1단계에서 구현, 경로는 `/api/me`, `/api/auth/*`) |
+| auth | 8 (+ 브라우저 리다이렉트 2개는 /api 밖에 둠) | me, csrf, login, signup, refresh, logout (인증 1단계에서 구현, 경로는 `/api/me`, `/api/auth/*`). 2026-12-18 소셜 첫 가입(social-signup)과 회원 탈퇴(`/api/me/withdrawal`) 추가 |
 | home | 6 | 섹션별로 나눔 (spotlights, box-office, now-playing, upcoming, top-ratings, recent-records) |
 | content | 5 | movie, tv, movie booking-links (PR #14), movie·tv ratings(OMDb 평점 분리) |
 | person | 1 | |
 | search | 2 (+ 기존 `/api/tmdb/*` 2개는 deprecated alias로 둠) | 통합 검색, 기록 폼용 제목 검색 |
 | records | 6 | list, get, create, update, delete, options |
 | my-page | 3 | stats, nickname 변경, nickname 중복 확인 |
-| admin | 4 | users list, approve, withdraw, restore |
+| admin | 4 | users list, approve, suspend(이용 정지, 2026-12-18 withdraw 에서 이름 변경), restore |
 | **합계** | **33** | |
 
 ---
@@ -187,16 +187,18 @@ FieldError:
 
 공통 응답 코드: 모든 엔드포인트에 `500 INTERNAL_ERROR`. 인증이 필요한 엔드포인트에는 `401 UNAUTHENTICATED`. ADMIN 엔드포인트에는 `403 FORBIDDEN`. 외부 API(TMDB/KOBIS/OMDb/영화관)에 의존하는 핵심 엔드포인트에는 `503 EXTERNAL_UNAVAILABLE`(`Retry-After` 헤더 권장. CircuitBreaker open 대기가 10s이므로 `Retry-After: 10` 정도).
 
-### 2.1 tag: auth (6)
+### 2.1 tag: auth (8)
 
 | # | 메서드 경로 | 요청 | 응답 | 상태 코드 | 대체 대상 |
 |---|---|---|---|---|---|
 | A1 | GET `/api/auth/me` | — | `CurrentUser` | 200; 401 `UNAUTHENTICATED`(익명. SPA는 이 401을 계기로 refresh를 시도) | layout의 `sec:authorize`, `currentUserId`, `isAdmin` 모델 |
 | A2 | GET `/api/auth/csrf` | — | 204 + `Set-Cookie: XSRF-TOKEN` | 204 | 지연 생성되는 CSRF 토큰을 SPA 부팅 시 확보(3.4) |
-| A3 | POST `/api/auth/login` | `LoginRequest{username: string, password: string(format: password)}` | `CurrentUser` + Set-Cookie(ACCESS/REFRESH) | 200; 400 `VALIDATION_FAILED`; 401 `INVALID_CREDENTIALS`(없는 계정, 비밀번호 불일치, 소셜 전용 계정을 구분하지 않음); 403 `ACCOUNT_PENDING`; 403 `ACCOUNT_WITHDRAWN` | `POST /login` + Login*Handler 리다이렉트 |
-| A4 | POST `/api/auth/signup` | `SignupRequest{name, username, password, passwordConfirm}`(SignupForm 제약 그대로) | 201 `SignupResponse{username, status: "PENDING"}` | 201; 400 `VALIDATION_FAILED`(passwordConfirm `mismatch` 포함); 409 `USERNAME_TAKEN` | `POST /auth/signup` |
+| A3 | POST `/api/auth/login` | `LoginRequest{username: string, password: string(format: password)}` | `CurrentUser` + Set-Cookie(ACCESS/REFRESH) | 200; 400 `VALIDATION_FAILED`; 401 `INVALID_CREDENTIALS`(없는 계정, 비밀번호 불일치, 소셜 전용 계정을 구분하지 않음); 403 `ACCOUNT_PENDING`; 403 `ACCOUNT_SUSPENDED`(2026-12-18 전에는 `ACCOUNT_WITHDRAWN`) | `POST /login` + Login*Handler 리다이렉트 |
+| A4 | POST `/api/auth/signup` | `SignupRequest{username, password, passwordConfirm, ageConfirmed}`(SignupForm 제약 그대로. 2026-12-18 실명 `name` 제거, 만 14세 확인 `ageConfirmed` 추가) | 201 `SignupResponse{username, status: "PENDING"}` | 201; 400 `VALIDATION_FAILED`(passwordConfirm `mismatch`, ageConfirmed `NotNull`·`AssertTrue` 포함); 409 `USERNAME_TAKEN` | `POST /auth/signup` |
 | A5 | POST `/api/auth/refresh` (구현 경로. 작성 당시 제안은 `/api/auth/token/refresh`) | 쿠키 REFRESH_TOKEN | 204 + 새 쿠키 | 204; 401 `REFRESH_INVALID`, `REFRESH_EXPIRED`(재사용 탐지도 401) | `POST /auth/token/refresh` |
 | A6 | POST `/api/auth/logout` | 쿠키 | 204 + 쿠키 삭제 | 204 | `POST /auth/logout` |
+| A7 | POST `/api/auth/social-signup` (2026-12-18) | `SocialSignupRequest{ageConfirmed}` + 쿠키 `SOCIAL_SIGNUP`(소셜 콜백이 설정한 서명 쿠키) | 201 `SocialSignupResponse{status: "PENDING"}` + 쿠키 삭제 | 201; 400 `SOCIAL_SIGNUP_EXPIRED`·`VALIDATION_FAILED`; 403 `CSRF_INVALID`; 409 `SOCIAL_ACCOUNT_EXISTS` | 소셜 첫 로그인의 자동 가입(만 14세 확인 없이 계정을 만들던 것) |
+| A8 | POST `/api/me/withdrawal` (2026-12-18) | `WithdrawalRequest{password?, confirmation?}` | 204 + 인증 쿠키 삭제. 계정·감상 기록·리프레시 토큰 즉시 파기 | 204; 400 `VALIDATION_FAILED`(`password`·`confirmation`); 401; 403 `CSRF_INVALID`; 409 `CANNOT_WITHDRAW_ADMIN` | 없음(새 기능) |
 
 ```yaml
 CurrentUser:
@@ -394,35 +396,34 @@ MyStats:                       # MyPageStatsService 의 집계를 옮긴 것
 
 ### 2.8 tag: admin (4) — 전부 `ROLE_ADMIN`
 
-API 와 화면을 구현했다(2026-12-17). 화면은 `/admin/members`(탈퇴 회원은 `?view=withdrawn`)이고, nginx 는 이 경로의 GET·HEAD 만 SPA 로 보낸다.
+API 와 화면을 구현했다(2026-12-17). 2026-12-18 관리자 "탈퇴"를 "이용 정지"로 바꿨다(상태값 `WITHDRAWN` → `SUSPENDED`, `withdraw` → `suspend`, 응답의 실명 `name` 제거). 화면은 `/admin/members`(이용 정지 회원은 `?view=suspended`)이고, nginx 는 이 경로의 GET·HEAD 만 SPA 로 보낸다.
 
 | # | 메서드 경로 | 요청 | 응답 | 상태 코드 |
 |---|---|---|---|---|
-| D1 | GET `/api/admin/users?status=` | `status`: enum[PENDING, ACTIVE, WITHDRAWN] 배열(선택, `status=PENDING&status=ACTIVE`처럼 되풀이). 없으면 탈퇴하지 않은 회원 전체 | `AdminUser[]` | 200; 400 `INVALID_PARAMETER`(빈 값, 모르는 값); 401; 403 `FORBIDDEN` |
+| D1 | GET `/api/admin/users?status=` | `status`: enum[PENDING, ACTIVE, SUSPENDED] 배열(선택, `status=PENDING&status=ACTIVE`처럼 되풀이). 없으면 이용 정지되지 않은 회원 전체 | `AdminUser[]` | 200; 400 `INVALID_PARAMETER`(빈 값, 모르는 값); 401; 403 `FORBIDDEN` |
 | D2 | POST `/api/admin/users/{id}/approve` | — | `AdminUser`(바뀐 값) | 200; 400; 401; 403 `FORBIDDEN`·`CSRF_INVALID`; 404 `USER_NOT_FOUND`; 409 `INVALID_STATUS_TRANSITION`(`PENDING`이 아님) |
-| D3 | POST `/api/admin/users/{id}/withdraw` | — | `AdminUser`(바뀐 값) | D2 와 같고 409 는 `CANNOT_WITHDRAW_SELF`(본인) 또는 `INVALID_STATUS_TRANSITION`(이미 `WITHDRAWN`) |
-| D4 | POST `/api/admin/users/{id}/restore` | — | `AdminUser`(바뀐 값) | D2 와 같고 409 는 `INVALID_STATUS_TRANSITION`(`WITHDRAWN`이 아님) |
+| D3 | POST `/api/admin/users/{id}/suspend` | — | `AdminUser`(바뀐 값). 데이터는 지우지 않는다 | D2 와 같고 409 는 `CANNOT_SUSPEND_SELF`(본인) 또는 `INVALID_STATUS_TRANSITION`(이미 `SUSPENDED`) |
+| D4 | POST `/api/admin/users/{id}/restore` | — | `AdminUser`(바뀐 값) | D2 와 같고 409 는 `INVALID_STATUS_TRANSITION`(`SUSPENDED`가 아님) |
 
 ```yaml
 AdminUser:                    # User 엔티티 노출 대체 — password, providerId 필드 절대 미포함
   id: int64
   username: string            # 소셜 회원은 제공자 이름 + providerId 로 만든 값. 화면은 보이지 않는다
   nickname: string            # User#getDisplayNickname
-  name: string                # full_name (개인정보 → 관리자 전용 응답에만)
-  status: enum [PENDING, ACTIVE, WITHDRAWN]
+  status: enum [PENDING, ACTIVE, SUSPENDED]   # 실명(name)은 2026-12-18 부터 받지도 싣지도 않는다
   role: enum [USER, ADMIN]    # CurrentUser 와 같은 표기
   provider: enum [GOOGLE, NAVER]?   # null = 아이디·비밀번호 가입
   createdAt: date-time        # 오프셋 포함(+09:00)
   lastLoginAt: date-time?
-  self: boolean               # 요청한 관리자 본인. 본인은 탈퇴시킬 수 없으므로 화면이 버튼을 두지 않는다
+  self: boolean               # 요청한 관리자 본인. 본인은 이용 정지할 수 없으므로 화면이 버튼을 두지 않는다
 ```
 
-- **순서**: 관리자, 승인 대기, 활성, 탈퇴 순이고 같은 묶음 안에서는 최근 가입 순이다. 가입 시각까지 같으면 id 가 큰 쪽이 먼저라 순서가 항상 같다. 탈퇴하지 않은 회원의 순서는 서버 렌더링 화면(`findAllForAdmin`)과 같다. 탈퇴한 관리자는 탈퇴 묶음에 넣는다.
+- **순서**: 관리자, 승인 대기, 활성, 이용 정지 순이고 같은 묶음 안에서는 최근 가입 순이다. 가입 시각까지 같으면 id 가 큰 쪽이 먼저라 순서가 항상 같다. 이용 정지되지 않은 회원의 순서는 서버 렌더링 화면(`findAllForAdmin`)과 같다. 이용 정지된 관리자는 이용 정지 묶음에 넣는다.
 - **권한**: 액세스 토큰의 역할은 `SecurityConfig`가, DB 의 현재 상태와 역할은 서비스가 확인한다. 토큰의 사용자가 없거나 `ACTIVE`가 아니면 401(`GET /api/me`와 같은 기준), 관리자가 아니면 403 이다.
-- **상태 변경**은 지금 상태를 조건에 넣은 UPDATE 한 번이다(`UserRepository.changeStatusIfIn`). 탈퇴는 리프레시 토큰 폐기와 한 트랜잭션이라 하나만 반영되지 않는다. 승인과 탈퇴가 동시에 오면 승인 → 탈퇴 순서로 처리된 경우에만 둘 다 200 이고, 마지막 상태는 항상 탈퇴다.
-- 상태 전이를 동사형 액션 엔드포인트로 둔 이유: withdraw 에는 리프레시 토큰 전체 폐기라는 부수효과가 있다.
+- **상태 변경**은 지금 상태를 조건에 넣은 UPDATE 한 번이다(`UserRepository.changeStatusIfIn`). 이용 정지는 리프레시 토큰 폐기와 한 트랜잭션이라 하나만 반영되지 않는다. 승인과 이용 정지가 동시에 오면 승인 → 이용 정지 순서로 처리된 경우에만 둘 다 200 이고, 마지막 상태는 항상 이용 정지다.
+- 상태 전이를 동사형 액션 엔드포인트로 둔 이유: suspend 에는 리프레시 토큰 전체 폐기라는 부수효과가 있다.
 - 페이지 나누기는 하지 않는다(현재 화면에도 없다).
-- 회원 목록 화면은 `status` 없이 한 번 조회해 승인 대기와 활성으로 나누고, 탈퇴 회원은 `status=WITHDRAWN`으로 조회한다.
+- 회원 목록 화면은 `status` 없이 한 번 조회해 승인 대기와 활성으로 나누고, 이용 정지 회원은 `status=SUSPENDED`로 조회한다.
 - `/admin/users`에서 `/admin/members`로 가는 리다이렉트는 Spring(`AdminController`)이 그대로 한다. SPA 에는 이 주소로 가는 링크가 없다. 정리 단계에서 없앨지 nginx 로 옮길지 정한다.
 
 ---

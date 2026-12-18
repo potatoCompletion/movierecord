@@ -28,13 +28,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** {@code POST /api/admin/users/{id}/approve|withdraw|restore}. 저장 결과는 DB 에서 다시 읽어 확인한다. */
+/** {@code POST /api/admin/users/{id}/approve|suspend|restore}. 저장 결과는 DB 에서 다시 읽어 확인한다. */
 class AdminUserStatusApiTest extends AdminUserApiTestSupport {
 
     // ===== 권한 =====
 
     @ParameterizedTest
-    @ValueSource(strings = {"approve", "withdraw", "restore"})
+    @ValueSource(strings = {"approve", "suspend", "restore"})
     void 비로그인은_401(String action) throws Exception {
         User target = saveMember("au_target", startStatusOf(action));
 
@@ -45,7 +45,7 @@ class AdminUserStatusApiTest extends AdminUserApiTestSupport {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"approve", "withdraw", "restore"})
+    @ValueSource(strings = {"approve", "suspend", "restore"})
     void 일반_사용자는_403(String action) throws Exception {
         User target = saveMember("au_target", startStatusOf(action));
         User member = saveMember("au_member", UserStatus.ACTIVE);
@@ -57,10 +57,10 @@ class AdminUserStatusApiTest extends AdminUserApiTestSupport {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"approve", "withdraw", "restore"})
+    @ValueSource(strings = {"approve", "suspend", "restore"})
     void 탈퇴한_관리자의_남은_토큰은_401(String action) throws Exception {
         User target = saveMember("au_target", startStatusOf(action));
-        jdbcTemplate.update("update users set status = 'WITHDRAWN' where id = ?", admin.getId());
+        jdbcTemplate.update("update users set status = 'SUSPENDED' where id = ?", admin.getId());
 
         mockMvc.perform(withCsrf(as(admin, post(url(target, action)))))
                 .andExpect(status().isUnauthorized())
@@ -69,7 +69,7 @@ class AdminUserStatusApiTest extends AdminUserApiTestSupport {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"approve", "withdraw", "restore"})
+    @ValueSource(strings = {"approve", "suspend", "restore"})
     void CSRF_토큰이_없으면_403(String action) throws Exception {
         User target = saveMember("au_target", startStatusOf(action));
 
@@ -83,7 +83,7 @@ class AdminUserStatusApiTest extends AdminUserApiTestSupport {
     // ===== 대상 =====
 
     @ParameterizedTest
-    @ValueSource(strings = {"approve", "withdraw", "restore"})
+    @ValueSource(strings = {"approve", "suspend", "restore"})
     void 없는_회원은_404(String action) throws Exception {
         mockMvc.perform(withCsrf(as(admin, post(USERS_URL + "/999999999/" + action))))
                 .andExpect(status().isNotFound())
@@ -92,7 +92,7 @@ class AdminUserStatusApiTest extends AdminUserApiTestSupport {
     }
 
     static Stream<Arguments> actionsAndInvalidIds() {
-        return Stream.of("approve", "withdraw", "restore")
+        return Stream.of("approve", "suspend", "restore")
                 .flatMap(action -> Stream.of("abc", "1.5", "0", "-1", "99999999999999999999")
                         .map(id -> Arguments.of(action, id)));
     }
@@ -110,9 +110,9 @@ class AdminUserStatusApiTest extends AdminUserApiTestSupport {
     @ParameterizedTest(name = "{1} → {0} → {2}")
     @CsvSource({
             "approve,  PENDING,   ACTIVE",
-            "withdraw, PENDING,   WITHDRAWN",
-            "withdraw, ACTIVE,    WITHDRAWN",
-            "restore,  WITHDRAWN, ACTIVE"})
+            "suspend,  PENDING,   SUSPENDED",
+            "suspend,  ACTIVE,    SUSPENDED",
+            "restore,  SUSPENDED, ACTIVE"})
     void 허용되는_전이는_200_과_바뀐_회원을_준다(String action, UserStatus from, UserStatus to) throws Exception {
         User target = saveMember("au_target", from);
         User bystander = saveMember("au_bystander", from);
@@ -121,7 +121,7 @@ class AdminUserStatusApiTest extends AdminUserApiTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(openApi().isValid(SPEC))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
-                .andExpect(jsonPath("$.keys()", containsInAnyOrder("id", "username", "nickname", "name", "status",
+                .andExpect(jsonPath("$.keys()", containsInAnyOrder("id", "username", "nickname", "status",
                         "role", "provider", "createdAt", "lastLoginAt", "self")))
                 .andExpect(jsonPath("$.id").value(target.getId()))
                 .andExpect(jsonPath("$.username").value("au_target"))
@@ -138,8 +138,8 @@ class AdminUserStatusApiTest extends AdminUserApiTestSupport {
     @ParameterizedTest(name = "{1} → {0}")
     @CsvSource({
             "approve,  ACTIVE",
-            "approve,  WITHDRAWN",
-            "withdraw, WITHDRAWN",
+            "approve,  SUSPENDED",
+            "suspend,  SUSPENDED",
             "restore,  PENDING",
             "restore,  ACTIVE"})
     void 허용되지_않는_전이는_409_이고_상태와_토큰이_그대로다(String action, UserStatus from) throws Exception {
@@ -154,29 +154,29 @@ class AdminUserStatusApiTest extends AdminUserApiTestSupport {
         assertThat(refreshTokenRepository.findAll()).hasSize(1).noneMatch(RefreshToken::isRevoked);
     }
 
-    // ===== 탈퇴 =====
+    // ===== 이용 정지 =====
 
     @Test
-    void 본인은_탈퇴시킬_수_없고_상태와_토큰이_그대로다() throws Exception {
+    void 본인은_이용_정지할_수_없고_상태와_토큰이_그대로다() throws Exception {
         tokenService.issueTokenPair(admin);
 
-        mockMvc.perform(withCsrf(as(admin, post(url(admin, "withdraw")))))
+        mockMvc.perform(withCsrf(as(admin, post(url(admin, "suspend")))))
                 .andExpect(status().isConflict())
                 .andExpect(openApi().isValid(SPEC))
-                .andExpect(jsonPath("$.code").value("CANNOT_WITHDRAW_SELF"));
+                .andExpect(jsonPath("$.code").value("CANNOT_SUSPEND_SELF"));
         assertThat(storedStatus(admin)).isEqualTo(UserStatus.ACTIVE);
         assertThat(refreshTokenRepository.findAll()).hasSize(1).noneMatch(RefreshToken::isRevoked);
     }
 
     @Test
-    void 탈퇴시키면_그_회원의_모든_로그인이_재발급되지_않고_다른_회원은_그대로다() throws Exception {
+    void 이용_정지하면_그_회원의_모든_로그인이_재발급되지_않고_다른_회원은_그대로다() throws Exception {
         User target = saveMember("au_target", UserStatus.ACTIVE);
         User bystander = saveMember("au_bystander", UserStatus.ACTIVE);
         TokenPair phone = tokenService.issueTokenPair(target);
         TokenPair laptop = tokenService.issueTokenPair(target);
         TokenPair others = tokenService.issueTokenPair(bystander);
 
-        mockMvc.perform(withCsrf(as(admin, post(url(target, "withdraw"))))).andExpect(status().isOk());
+        mockMvc.perform(withCsrf(as(admin, post(url(target, "suspend"))))).andExpect(status().isOk());
 
         assertThat(refreshTokenRepository.findAll().stream().filter(t -> t.getUserId().equals(target.getId())))
                 .hasSize(2).allMatch(RefreshToken::isRevoked);
@@ -188,12 +188,12 @@ class AdminUserStatusApiTest extends AdminUserApiTestSupport {
         mockMvc.perform(withCsrf(refresh(others))).andExpect(status().isNoContent());
     }
 
-    /** 복구는 상태만 되돌린다. 탈퇴할 때 폐기한 토큰이 되살아나면 안 된다. */
+    /** 복구는 상태만 되돌린다. 이용 정지할 때 폐기한 토큰이 되살아나면 안 된다. */
     @Test
-    void 복구해도_탈퇴_때_폐기한_토큰은_되살아나지_않는다() throws Exception {
+    void 복구해도_이용_정지_때_폐기한_토큰은_되살아나지_않는다() throws Exception {
         User target = saveMember("au_target", UserStatus.ACTIVE);
         TokenPair tokens = tokenService.issueTokenPair(target);
-        mockMvc.perform(withCsrf(as(admin, post(url(target, "withdraw"))))).andExpect(status().isOk());
+        mockMvc.perform(withCsrf(as(admin, post(url(target, "suspend"))))).andExpect(status().isOk());
 
         mockMvc.perform(withCsrf(as(admin, post(url(target, "restore"))))).andExpect(status().isOk());
 
@@ -201,12 +201,29 @@ class AdminUserStatusApiTest extends AdminUserApiTestSupport {
         mockMvc.perform(withCsrf(refresh(tokens))).andExpect(status().isUnauthorized());
     }
 
+    /** 이용 정지와 복구는 데이터를 지우지 않는다. 계정 행과 감상 기록(감정 태그 포함)이 그대로다. 스스로 하는 탈퇴(파기)와 다르다. */
+    @Test
+    void 이용_정지와_복구는_계정과_감상_기록을_지우지_않는다() throws Exception {
+        User target = saveMember("au_target", UserStatus.ACTIVE);
+        long recordId = saveRecord(target);
+
+        mockMvc.perform(withCsrf(as(admin, post(url(target, "suspend"))))).andExpect(status().isOk());
+        assertThat(userRepository.findById(target.getId())).isPresent();
+        assertThat(recordCount(target)).isEqualTo(1);
+        assertThat(emotionCount(recordId)).isEqualTo(1);
+
+        mockMvc.perform(withCsrf(as(admin, post(url(target, "restore"))))).andExpect(status().isOk());
+        assertThat(storedStatus(target)).isEqualTo(UserStatus.ACTIVE);
+        assertThat(recordCount(target)).isEqualTo(1);
+        assertThat(emotionCount(recordId)).isEqualTo(1);
+    }
+
     @Test
     void 토큰_폐기가_실패하면_상태도_바뀌지_않고_500() throws Exception {
         User target = saveMember("au_target", UserStatus.ACTIVE);
         willThrow(new IllegalStateException("폐기 실패")).given(tokenService).revokeAllForUser(target.getId());
 
-        mockMvc.perform(withCsrf(as(admin, post(url(target, "withdraw")))))
+        mockMvc.perform(withCsrf(as(admin, post(url(target, "suspend")))))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
         assertThat(storedStatus(target)).isEqualTo(UserStatus.ACTIVE);
@@ -215,8 +232,8 @@ class AdminUserStatusApiTest extends AdminUserApiTestSupport {
     private static UserStatus startStatusOf(String action) {
         return switch (action) {
             case "approve" -> UserStatus.PENDING;
-            case "withdraw" -> UserStatus.ACTIVE;
-            case "restore" -> UserStatus.WITHDRAWN;
+            case "suspend" -> UserStatus.ACTIVE;
+            case "restore" -> UserStatus.SUSPENDED;
             default -> throw new IllegalArgumentException(action);
         };
     }

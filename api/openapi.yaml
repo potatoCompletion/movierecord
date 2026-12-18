@@ -37,7 +37,7 @@ tags:
   - name: my-page
     description: 마이페이지(감상 통계, 닉네임 변경·확인). 대상은 항상 로그인한 사용자다
   - name: admin
-    description: 관리자 회원 관리(목록, 승인, 탈퇴, 복구). 모두 관리자만 호출할 수 있다
+    description: 관리자 회원 관리(목록, 승인, 이용 정지, 복구). 모두 관리자만 호출할 수 있다
 paths:
   /auth/csrf:
     get:
@@ -65,7 +65,7 @@ paths:
         성공하면 `ACCESS_TOKEN`과 `REFRESH_TOKEN` 쿠키를 설정하고 현재 사용자를 반환한다.
         요청에 이전 `REFRESH_TOKEN` 쿠키가 있으면 새 토큰을 발급하기 전에 폐기한다.
 
-        계정 상태(승인 대기, 탈퇴)는 비밀번호가 맞을 때만 알려 준다. 없는 아이디, 틀린 비밀번호, 소셜 로그인 전용 계정은
+        계정 상태(승인 대기, 이용 정지)는 비밀번호가 맞을 때만 알려 준다. 없는 아이디, 틀린 비밀번호, 소셜 로그인 전용 계정은
         모두 같은 401 `INVALID_CREDENTIALS`이다.
       security:
         - csrfHeader: []
@@ -98,7 +98,7 @@ paths:
         '403':
           description: |
             비밀번호는 맞지만 로그인할 수 없는 계정, 또는 CSRF 실패.
-            `code`=`ACCOUNT_PENDING`(관리자 승인 대기), `ACCOUNT_WITHDRAWN`(탈퇴), `CSRF_INVALID`
+            `code`=`ACCOUNT_PENDING`(관리자 승인 대기), `ACCOUNT_SUSPENDED`(이용 정지), `CSRF_INVALID`
           content:
             application/problem+json:
               schema:
@@ -146,6 +146,58 @@ paths:
           $ref: '#/components/responses/UnsupportedMediaType'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/social-signup:
+    post:
+      tags: [auth]
+      operationId: socialSignup
+      summary: 소셜 첫 가입(만 14세 확인)
+      description: |
+        처음 소셜 로그인한 사용자의 계정을 만든다. 소셜 로그인 콜백은 처음 온 사용자의 계정을 만들지 않고, 제공자 식별자를 서명 쿠키
+        `SOCIAL_SIGNUP`(HttpOnly, 10분, Path=/api/auth/social-signup)에 담아 회원가입 화면(`/auth/signup?social`)으로 보낸다.
+        화면이 만 14세 이상 확인을 받아 이 API 를 부르면, 서버는 쿠키를 검증해 승인 대기(`PENDING`) 계정을 만들고 쿠키를 지운다.
+        이름·이메일은 받거나 저장하지 않는다. 자동 로그인하지 않는다(관리자 승인 뒤 소셜 로그인).
+      security:
+        - csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/SocialSignupCookie'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SocialSignupRequest'
+      responses:
+        '201':
+          description: 가입 완료(승인 대기). `SOCIAL_SIGNUP` 쿠키를 지운다
+          headers:
+            Set-Cookie:
+              description: '`SOCIAL_SIGNUP`을 `Max-Age=0`으로 지운다'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SocialSignupResponse'
+        '400':
+          description: |
+            `code`=`SOCIAL_SIGNUP_EXPIRED`(쿠키가 없거나 만료되었거나 서명이 틀림. 쿠키를 지운다. 소셜 로그인부터 다시 한다)
+            또는 `VALIDATION_FAILED`(만 14세 확인 없음, 필드 `ageConfirmed`. 쿠키는 그대로 두므로 확인한 뒤 다시 보낼 수 있다)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          $ref: '#/components/responses/CsrfInvalid'
+        '409':
+          description: 이미 가입한 소셜 계정 (`code`=`SOCIAL_ACCOUNT_EXISTS`). 쿠키를 지운다
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/InternalError'
   /auth/refresh:
@@ -230,6 +282,59 @@ paths:
                 $ref: '#/components/schemas/CurrentUser'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /me/withdrawal:
+    post:
+      tags: [auth]
+      operationId: withdraw
+      summary: 회원 탈퇴(즉시 파기)
+      description: |
+        로그인한 본인 계정을 지운다. 대상은 액세스 토큰의 사용자뿐이며 다른 회원을 지정할 수 없다. 되돌릴 수 없다.
+
+        한 트랜잭션으로 그 회원의 감상 기록(감정 태그 포함), 리프레시 토큰(접속 IP·User-Agent 포함), 계정 행을 지운다. 감상 기록은
+        익명으로 남기지 않는다. 무라벨 평점·TOP 평점은 요청마다 기록에서 계산하므로 바로 빠진다. 중간에 실패하면 아무것도 지우지 않고
+        500 이다. 성공하면 인증 쿠키를 모두 지운다(로그아웃). 같은 아이디로 다시 가입할 수 있다.
+
+        본인 확인: 아이디·비밀번호 회원은 `password`(지금 비밀번호), 소셜 회원은 `confirmation`(정확히 `회원 탈퇴`). 확인에 실패하면
+        400 이고 아무것도 지우지 않는다. 관리자 계정은 스스로 탈퇴할 수 없다(409).
+      security:
+        - accessTokenCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawalRequest'
+      responses:
+        '204':
+          description: 탈퇴 완료. 인증 쿠키를 지운다
+          headers:
+            Set-Cookie:
+              description: '`ACCESS_TOKEN`, `REFRESH_TOKEN`(Path=/api/auth, Path=/auth)을 `Max-Age=0`으로 지운다'
+              schema:
+                type: string
+        '400':
+          description: |
+            본인 확인 실패 (`code`=`VALIDATION_FAILED`). 아이디·비밀번호 회원은 필드 `password`(`NotBlank` 또는 `mismatch`),
+            소셜 회원은 필드 `confirmation`(`mismatch`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/CsrfInvalid'
+        '409':
+          description: 관리자 계정 (`code`=`CANNOT_WITHDRAW_ADMIN`). 관리자 권한을 먼저 넘겨야 한다
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/InternalError'
   /me/stats:
@@ -925,8 +1030,8 @@ paths:
       operationId: listAdminUsers
       summary: 회원 목록
       description: |
-        조건에 맞는 회원을 모두 반환한다(페이지 없음). 순서는 관리자, 승인 대기, 활성, 탈퇴 순이고 같은 묶음 안에서는 가입이 늦은
-        순이다(가입 시각까지 같으면 `id`가 큰 순). 탈퇴한 관리자는 탈퇴 묶음에 넣는다.
+        조건에 맞는 회원을 모두 반환한다(페이지 없음). 순서는 관리자, 승인 대기, 활성, 이용 정지 순이고 같은 묶음 안에서는 가입이 늦은
+        순이다(가입 시각까지 같으면 `id`가 큰 순). 이용 정지된 관리자는 이용 정지 묶음에 넣는다.
 
         개인정보가 들어 있으므로 응답은 캐시하지 않는다(`no-store`).
       security:
@@ -936,7 +1041,7 @@ paths:
           in: query
           required: false
           description: |
-            가져올 회원 상태. 여러 개면 `status=PENDING&status=ACTIVE`처럼 되풀이한다. 파라미터가 없으면 탈퇴하지 않은 회원
+            가져올 회원 상태. 여러 개면 `status=PENDING&status=ACTIVE`처럼 되풀이한다. 파라미터가 없으면 이용 정지되지 않은 회원
             (`PENDING`, `ACTIVE`) 전체. 빈 값과 모르는 값은 400
           style: form
           explode: true
@@ -972,7 +1077,7 @@ paths:
       operationId: approveUser
       summary: 가입 승인
       description: |
-        승인 대기(`PENDING`) 회원을 `ACTIVE`로 바꾼다. 탈퇴한 회원을 되살리는 것은 복구(`restore`)다.
+        승인 대기(`PENDING`) 회원을 `ACTIVE`로 바꾼다. 이용 정지된 회원을 되살리는 것은 복구(`restore`)다.
       security:
         - accessTokenCookie: []
           csrfHeader: []
@@ -1001,14 +1106,16 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '500':
           $ref: '#/components/responses/InternalError'
-  /admin/users/{userId}/withdraw:
+  /admin/users/{userId}/suspend:
     post:
       tags: [admin]
-      operationId: withdrawUser
-      summary: 강제 탈퇴
+      operationId: suspendUser
+      summary: 이용 정지
       description: |
-        승인 대기나 활성 회원을 `WITHDRAWN`으로 바꾸고, 그 회원의 리프레시 토큰을 모두 폐기한다(둘 다 반영되거나 둘 다 반영되지
-        않는다). 이미 발급된 액세스 토큰은 만료(최대 15분)까지 남는다. 기록 등 회원의 데이터는 지우지 않는다.
+        승인 대기나 활성 회원을 `SUSPENDED`로 바꾸고, 그 회원의 리프레시 토큰을 모두 폐기한다(둘 다 반영되거나 둘 다 반영되지
+        않는다). 이미 발급된 액세스 토큰은 만료(최대 15분)까지 남지만, API 는 요청마다 DB 의 상태를 다시 보므로 401 이다.
+        기록 등 회원의 데이터는 지우지 않고, 복구(`restore`)로 되살릴 수 있다. 회원이 스스로 하는 탈퇴(`POST /api/me/withdrawal`)와
+        다르다.
       security:
         - accessTokenCookie: []
           csrfHeader: []
@@ -1030,7 +1137,7 @@ paths:
         '404':
           $ref: '#/components/responses/UserNotFound'
         '409':
-          description: 본인 계정(`code`=`CANNOT_WITHDRAW_SELF`) 또는 이미 탈퇴한 회원(`code`=`INVALID_STATUS_TRANSITION`)
+          description: 본인 계정(`code`=`CANNOT_SUSPEND_SELF`) 또는 이미 이용 정지된 회원(`code`=`INVALID_STATUS_TRANSITION`)
           content:
             application/problem+json:
               schema:
@@ -1041,9 +1148,9 @@ paths:
     post:
       tags: [admin]
       operationId: restoreUser
-      summary: 탈퇴 회원 복구
+      summary: 이용 정지 회원 복구
       description: |
-        탈퇴(`WITHDRAWN`) 회원을 `ACTIVE`로 바꾼다. 폐기된 토큰은 되살리지 않으므로 그 회원은 다시 로그인해야 한다.
+        이용 정지(`SUSPENDED`) 회원을 `ACTIVE`로 바꾼다. 폐기된 토큰은 되살리지 않으므로 그 회원은 다시 로그인해야 한다.
       security:
         - accessTokenCookie: []
           csrfHeader: []
@@ -1065,7 +1172,7 @@ paths:
         '404':
           $ref: '#/components/responses/UserNotFound'
         '409':
-          description: 탈퇴 상태가 아님 (`code`=`INVALID_STATUS_TRANSITION`)
+          description: 이용 정지 상태가 아님 (`code`=`INVALID_STATUS_TRANSITION`)
           content:
             application/problem+json:
               schema:
@@ -1134,6 +1241,13 @@ components:
       schema:
         type: string
         maxLength: 100
+    SocialSignupCookie:
+      name: SOCIAL_SIGNUP
+      in: cookie
+      required: false
+      description: 소셜 첫 가입을 기다리는 제공자 식별자(HttpOnly 서명 쿠키, 10분). 소셜 로그인 콜백이 설정하고 브라우저가 자동으로 보낸다
+      schema:
+        type: string
     RefreshTokenCookie:
       name: REFRESH_TOKEN
       in: cookie
@@ -2004,17 +2118,14 @@ components:
       description: |
         검증 규칙은 서버의 `SignupForm` 한곳에만 있고, 이 API는 그 규칙과 메시지를 그대로 쓴다.
         그래서 아래 규칙은 스키마 제약(minLength 등)이 아니라 설명으로만 적는다. 위반하면 400 `VALIDATION_FAILED`이고,
-        `errors[].code`는 제약 이름(`NotBlank`, `Size`, `Pattern`, `Utf8MaxBytes`) 또는 `mismatch`,
+        `errors[].code`는 제약 이름(`NotBlank`, `Size`, `Pattern`, `Utf8MaxBytes`, `NotNull`, `AssertTrue`) 또는 `mismatch`,
         `errors[].message`는 요청 언어와 관계없이 한국어 고정 문구다. 공백만 있는 값은 빈 값으로 본다.
         SPA 회원가입 화면의 즉시 검사는 이 규칙을 옮긴 것이고, 최종 판단은 이 API 의 응답이다.
-      required: [name, username, password, passwordConfirm]
+      required: [username, password, passwordConfirm, ageConfirmed]
       properties:
-        name:
-          type: string
-          description: 필수, 50자 이내
         username:
           type: string
-          description: 필수, 3~20자. `google_`, `naver_`로 시작할 수 없다(소셜 로그인 계정 아이디와 겹치지 않게)
+          description: 필수, 3~20자. `google_`, `naver_`로 시작할 수 없다(대소문자 무관, 소셜 로그인 계정 아이디와 겹치지 않게)
         password:
           type: string
           format: password
@@ -2023,6 +2134,39 @@ components:
           type: string
           format: password
           description: 필수, `password`와 같아야 한다(다르면 `code`=`mismatch`)
+        ageConfirmed:
+          type: boolean
+          description: |
+            필수, `true`여야 한다(만 14세 이상 확인). 빠지면 `code`=`NotNull`, `false`면 `code`=`AssertTrue`다. 서버는 검증만 하고
+            저장하지 않는다
+    SocialSignupRequest:
+      type: object
+      description: 검증 규칙은 `SignupRequest`의 `ageConfirmed`와 같다(서버의 `SocialSignupForm`)
+      required: [ageConfirmed]
+      properties:
+        ageConfirmed:
+          type: boolean
+          description: 필수, `true`여야 한다(만 14세 이상 확인). 서버는 검증만 하고 저장하지 않는다
+    SocialSignupResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [PENDING]
+          description: 가입 직후 상태. 관리자가 승인하면 소셜 로그인할 수 있다
+    WithdrawalRequest:
+      type: object
+      description: |
+        본인 확인 값. 아이디·비밀번호 회원은 `password`, 소셜 회원은 `confirmation`을 보낸다(다른 쪽 값은 보지 않는다).
+        확인 문구는 정확히 `회원 탈퇴`다(앞뒤 공백 포함 그대로 비교)
+      properties:
+        password:
+          type: string
+          format: password
+        confirmation:
+          type: string
+          example: 회원 탈퇴
     SignupResponse:
       type: object
       required: [username, status]
@@ -2055,14 +2199,16 @@ components:
           example: GOOGLE
     AdminUserStatus:
       type: string
-      description: 회원 상태. `PENDING` 승인 대기, `ACTIVE` 활성, `WITHDRAWN` 탈퇴. 표시 이름은 화면이 정한다
-      enum: [PENDING, ACTIVE, WITHDRAWN]
+      description: |
+        회원 상태. `PENDING` 승인 대기, `ACTIVE` 활성, `SUSPENDED` 관리자의 이용 정지(데이터 유지, 복구 가능). 스스로 탈퇴한 회원은
+        상태가 아니라 계정이 지워지므로 목록에 없다. 표시 이름은 화면이 정한다
+      enum: [PENDING, ACTIVE, SUSPENDED]
     AdminUser:
       type: object
       description: |
         관리자에게만 주는 회원 정보. 비밀번호와 `providerId` 필드는 싣지 않는다. 다만 소셜 회원의 `username`은 제공자 이름과
         소셜 계정 번호로 만든 값이라 그 번호가 들어 있다. 화면은 소셜 회원의 `username`을 보이지 않는다
-      required: [id, username, nickname, name, status, role, provider, createdAt, lastLoginAt, self]
+      required: [id, username, nickname, status, role, provider, createdAt, lastLoginAt, self]
       properties:
         id:
           type: integer
@@ -2073,9 +2219,6 @@ components:
         nickname:
           type: string
           description: 저장된 닉네임. 없으면 `username`과 같다(소셜 회원이면 화면에 보이지 않는다)
-        name:
-          type: string
-          description: 이름(개인정보)
         status:
           $ref: '#/components/schemas/AdminUserStatus'
         role:
@@ -2099,7 +2242,7 @@ components:
           example: '2026-12-09T21:30:00+09:00'
         self:
           type: boolean
-          description: 요청한 관리자 본인인지. 본인은 탈퇴시킬 수 없다
+          description: 요청한 관리자 본인인지. 본인은 이용 정지할 수 없다
     NicknameUpdateRequest:
       type: object
       description: |

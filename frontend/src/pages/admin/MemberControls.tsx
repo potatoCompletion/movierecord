@@ -44,11 +44,11 @@ interface MemberMenuProps {
   /** 처리한 뒤 다음 회원의 이 버튼으로 포커스를 이어 간다. */
   keepsPlace: boolean;
   /** trigger: 확인 창을 닫으면 포커스를 돌려줄 관리 버튼 */
-  onWithdraw: (trigger: HTMLElement) => void;
+  onSuspend: (trigger: HTMLElement) => void;
 }
 
-/** 행의 "관리" 메뉴. 탈퇴를 줄마다 보이지 않고 이 안에 둔다. */
-export function MemberMenu({ member, keepsPlace, onWithdraw }: MemberMenuProps) {
+/** 행의 "관리" 메뉴. 이용 정지를 줄마다 보이지 않고 이 안에 둔다. */
+export function MemberMenu({ member, keepsPlace, onSuspend }: MemberMenuProps) {
   const { open, rootRef, triggerRef, panelId, onBlur, toggle, close } = useDisclosure<HTMLDivElement>();
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -81,10 +81,10 @@ export function MemberMenu({ member, keepsPlace, onWithdraw }: MemberMenuProps) 
           aria-haspopup="dialog"
           onClick={() => {
             close();
-            if (triggerRef.current) onWithdraw(triggerRef.current);
+            if (triggerRef.current) onSuspend(triggerRef.current);
           }}
         >
-          탈퇴
+          이용 정지
         </button>
       </div>
     </div>

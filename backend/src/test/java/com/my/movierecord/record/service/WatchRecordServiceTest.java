@@ -187,7 +187,7 @@ class WatchRecordServiceTest {
     }
 
     private static User user(Long id, String role) {
-        User user = User.builder().username("u" + id).password("password").name("사용자").role(role).build();
+        User user = User.builder().username("u" + id).password("password").role(role).build();
         org.springframework.test.util.ReflectionTestUtils.setField(user, "id", id);
         return user;
     }

@@ -11,7 +11,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 
 /**
- * 만료된 리프레시 토큰 행을 매일 새벽(기본 04:00, Asia/Seoul)에 지운다.
+ * 만료된 리프레시 토큰 행과 사용자 행이 없는 토큰 행(탈퇴와 동시에 진행된 재발급이 남긴 것)을 매일 새벽(기본 04:00, Asia/Seoul)에 지운다.
  *
  * <p>운영은 앱 인스턴스가 하나라 분산 잠금을 두지 않는다. 두 인스턴스가 동시에 돌아도 같은 조건의 삭제라 결과가 같다(각자 지운 행 수만
  * 나뉜다). 로그에는 지운 행 수만 남기고 토큰 값·사용자 정보는 남기지 않는다.
@@ -32,6 +32,13 @@ public class RefreshTokenCleanupScheduler {
             log.info("[RefreshTokenCleanup] 만료된 리프레시 토큰 {}행 삭제", deleted);
         } catch (Exception e) {
             log.error("[RefreshTokenCleanup] 만료된 리프레시 토큰 삭제 실패: {}", e.getMessage(), e);
+        }
+        // 만료 정리가 실패해도 고아 정리는 따로 시도한다.
+        try {
+            int orphaned = cleanupService.purgeOrphaned();
+            log.info("[RefreshTokenCleanup] 사용자가 없는 리프레시 토큰 {}행 삭제", orphaned);
+        } catch (Exception e) {
+            log.error("[RefreshTokenCleanup] 사용자가 없는 리프레시 토큰 삭제 실패: {}", e.getMessage(), e);
         }
     }
 }

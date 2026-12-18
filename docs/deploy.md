@@ -111,6 +111,10 @@ CD 워크플로가 master에 들어가는 순간부터 머지마다 배포가 �
 
 `.env` 파일에 환경 변수를 작성한 뒤 실행합니다. Nginx가 80 포트를 받아 443으로 리다이렉트하고 앱 서버로 프록시합니다. `DEMO_PASSWORD`를 `.env`에 넣으면 기동 시 체험용 `demo` 계정(ROLE_USER, ACTIVE)이 생성되고, 없으면 건너뜁니다.
 
+선택 값 `GOOGLE_OAUTH_SCOPE`는 Google 로그인에 요청하는 범위입니다. 없으면 `openid`만 요청합니다(회원 식별자 `sub`만 받습니다). Google 문서는 `openid`와 함께 `profile`·`email` 중 하나를 요구한다고 적고 있어, `openid`만으로 로그인이 안 되면 `.env`에 `GOOGLE_OAUTH_SCOPE=openid,email`을 넣고 앱을 다시 띄웁니다. 그때도 서버는 이메일을 읽거나 저장하지 않습니다([인증 설계](auth.md)).
+
+**V4 마이그레이션(실명 파기, 이용 정지 상태값)**: `V4__drop_real_name_and_rename_suspended.sql`은 `users.full_name`을 모두 NULL 로 지우고(되돌릴 수 없음, 백업으로만 복구) 상태값 `WITHDRAWN`을 `SUSPENDED`로 바꿉니다. 이 버전을 배포한 뒤 그 이전 커밋으로 롤백할 때는 이전 앱이 `SUSPENDED`를 읽지 못하므로, 롤백 전에 DB 에서 `UPDATE users SET status = 'WITHDRAWN' WHERE status = 'SUSPENDED';`를 먼저 실행합니다. 지운 실명은 롤백해도 돌아오지 않습니다(이전 앱도 뜨지만 관리자 목록의 이름 칸이 빕니다).
+
 CD를 거치지 않고 서버에서 직접 배포할 때도 CD와 같은 스크립트를 씁니다. GHCR에 올라간 이미지를 받으므로 서버에서 빌드하지 않습니다. 서버 저장소는 마지막 배포 커밋으로 checkout되어 있어서, 롤백한 상태라면 디스크의 `scripts/deploy.sh`가 옛 버전(예: 웹 이미지를 모르는 버전)일 수 있습니다. CD처럼 master의 최신 스크립트를 실행합니다.
 
 ```bash

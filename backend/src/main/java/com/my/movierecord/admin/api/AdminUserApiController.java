@@ -40,8 +40,8 @@ public class AdminUserApiController implements AdminApi {
     }
 
     @Override
-    public ResponseEntity<AdminUser> withdrawUser(Long userId) {
-        return ResponseEntity.ok(adminUserApiService.withdraw(userId, ActiveUsers.currentUsername()));
+    public ResponseEntity<AdminUser> suspendUser(Long userId) {
+        return ResponseEntity.ok(adminUserApiService.suspend(userId, ActiveUsers.currentUsername()));
     }
 
     @Override

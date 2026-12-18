@@ -18,6 +18,8 @@ public class CustomUserPrincipal implements UserDetails, OAuth2User {
     private final String nameAttributeKey;
     private final boolean enabled;
     private final boolean accountNonLocked;
+    /** 액세스 토큰에 실린 회원 id. 액세스 토큰으로 만든 주체만 갖고, 그 밖에는 null. */
+    private final Long userId;
 
     public CustomUserPrincipal(String username, String displayNickname, String role,
                                Map<String, Object> attributes, String nameAttributeKey) {
@@ -29,6 +31,7 @@ public class CustomUserPrincipal implements UserDetails, OAuth2User {
         this.nameAttributeKey = nameAttributeKey;
         this.enabled = true;
         this.accountNonLocked = true;
+        this.userId = null;
     }
 
     public CustomUserPrincipal(String username, String password, String displayNickname, String role) {
@@ -49,9 +52,36 @@ public class CustomUserPrincipal implements UserDetails, OAuth2User {
         this.nameAttributeKey = "";
         this.enabled = enabled;
         this.accountNonLocked = accountNonLocked;
+        this.userId = null;
     }
 
+    private CustomUserPrincipal(String username, Long userId, String displayNickname, String role) {
+        this.username = username;
+        this.password = null;
+        this.displayNickname = displayNickname;
+        this.authorities = List.of(new SimpleGrantedAuthority(role));
+        this.attributes = Map.of();
+        this.nameAttributeKey = "";
+        this.enabled = true;
+        this.accountNonLocked = true;
+        this.userId = userId;
+    }
+
+    /**
+     * 액세스 토큰으로 만든 주체({@code JwtAuthenticationFilter}). 회원 id 를 함께 들어, 탈퇴한 회원의 남은 토큰이 같은 아이디로 새로
+     * 가입한 다른 회원으로 통하지 않게 한다({@code ActiveUsers}).
+     */
+    public static CustomUserPrincipal fromAccessToken(String username, Long userId, String displayNickname, String role) {
+        return new CustomUserPrincipal(username, userId, displayNickname, role);
+    }
+
+    /** 액세스 토큰의 회원 id. 액세스 토큰으로 만든 주체가 아니거나 토큰에 없으면 null. */
+    public Long getUserId() { return userId; }
+
     public String getDisplayNickname() { return displayNickname; }
+
+    /** 소셜 로그인 속성에서 식별자를 가리키는 키. 아이디·비밀번호 로그인이면 빈 문자열. */
+    String nameAttributeKey() { return nameAttributeKey; }
 
     @Override
     public Map<String, Object> getAttributes() { return attributes; }

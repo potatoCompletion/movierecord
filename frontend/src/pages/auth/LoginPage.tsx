@@ -28,7 +28,7 @@ export const LOGIN_MESSAGES = {
   invalidCredentials: '아이디 또는 비밀번호가 올바르지 않습니다.',
   oauthFailed: '소셜 로그인을 마치지 못했습니다. 다시 시도해주세요.',
   pending: '승인 대기 상태입니다. 관리자가 가입을 승인할 때까지 기다려주세요.',
-  withdrawn: '탈퇴 처리된 계정입니다. 이용이 불가합니다.',
+  suspended: '이용이 정지된 계정입니다. 문의가 필요하면 관리자에게 연락해주세요.',
   signupSuccess: '회원가입 신청이 완료되었습니다. 관리자 승인 후 로그인하실 수 있습니다.',
   rateLimited: '로그인 시도가 너무 많습니다. 잠시 후 다시 시도해주세요.',
   failed: '로그인하지 못했습니다. 잠시 후 다시 시도해주세요.',
@@ -42,13 +42,14 @@ type LoginField = keyof LoginRequest;
 type LoginFieldErrors = Partial<Record<LoginField, string[]>>;
 
 /**
- * 다른 화면이 보낸 안내 쿼리. OAuth2 실패 리다이렉트(app.auth.oauth2-redirect.*)가 ?disabled, ?withdrawn, ?oauthError 를 쓴다.
+ * 다른 화면이 보낸 안내 쿼리. OAuth2 실패 리다이렉트(app.auth.oauth2-redirect.*)가 ?disabled, ?suspended, ?oauthError 를 쓴다.
+ * ?withdrawn 은 관리자 처리를 "탈퇴"라 부르던 때의 값(이용 정지와 같은 상태)이라 같은 문구를 쓴다.
  * ?error 는 서버 렌더링 로그인 화면 시절의 값(예전 북마크 등)이라 그때 문구를 그대로 쓴다.
  * 쿼리 값은 화면에 그대로 보여 주지 않고 정해진 문구만 고른다.
  */
 function noticeFromQuery(params: URLSearchParams): Notice | null {
   if (params.has('disabled')) return { tone: 'error', text: LOGIN_MESSAGES.pending };
-  if (params.has('withdrawn')) return { tone: 'error', text: LOGIN_MESSAGES.withdrawn };
+  if (params.has('suspended') || params.has('withdrawn')) return { tone: 'error', text: LOGIN_MESSAGES.suspended };
   if (params.has('oauthError')) return { tone: 'error', text: LOGIN_MESSAGES.oauthFailed };
   if (params.has('error')) return { tone: 'error', text: LOGIN_MESSAGES.invalidCredentials };
   if (params.get('signup') === 'success') return { tone: 'success', text: LOGIN_MESSAGES.signupSuccess };
@@ -78,8 +79,8 @@ function messageForError(error: unknown): string {
       return LOGIN_MESSAGES.invalidCredentials;
     case 'ACCOUNT_PENDING':
       return LOGIN_MESSAGES.pending;
-    case 'ACCOUNT_WITHDRAWN':
-      return LOGIN_MESSAGES.withdrawn;
+    case 'ACCOUNT_SUSPENDED':
+      return LOGIN_MESSAGES.suspended;
     case 'RATE_LIMITED':
       return LOGIN_MESSAGES.rateLimited;
     default:
