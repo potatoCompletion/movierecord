@@ -296,8 +296,13 @@ Hahmlet 를 고른 이유: 한글·라틴이 한 디자이너 손에서 짝지�
 3. 페이지가 바뀌면 빛이 바뀐다 — ambient 색이 `--dur-scene` 동안 전환된다. 영사기에 다른 필름을 거는 순간.
 
 **페이지 전환**
-- 목록/레일 → 상세: 클릭한 포스터가 상세 히어로 포스터 자리로 morph(View Transitions shared element). 나머지는 160ms crossfade + 본문만 `--motion-distance` 상승. 헤더·탭바는 전환에서 제외(고정 크롬이 흔들리지 않게).
-- 구현: React Router 의 `viewTransition` prop 또는 React `<ViewTransition>` 컴포넌트. Context7 로 조회한 최신 React Router 문서는 `useViewTransitionState` 를 deprecated 로 표시하고 React `<ViewTransition>` 사용을 권한다. 채택할 React/React Router 버전에서의 안정성 **확인 필요**. View Transitions 미지원 브라우저는 애니메이션 없이 즉시 전환(점진적 향상).
+- 홈 레일(박스오피스 TOP 10, 현재 상영작, 곧 개봉해요) → 영화·TV 상세: 누른 포스터만 상세 히어로 포스터 자리로 커지며 이동한다(`--dur-scene`, `--ease-out`). 나머지 화면과 헤더·탭바는 움직이지 않고 바로 바뀐다. 검색·인물 화면(`PosterCard`)의 전환은 아직 없다.
+- 구현: React `<ViewTransition>`(react·react-dom 19.3.1, react-router 8.5.3 에서 확인. 라우터 문서 `docs/how-to/view-transitions.md` 가 권하는 방식). 라우터의 `viewTransition` prop·`useViewTransitionState` 는 deprecated 라 쓰지 않는다. 라우터가 이동을 `startTransition` 으로 감싸므로 `useTransitions={false}` 를 쓰면 안 된다.
+  - 이름: `<ViewTransition name>` 은 앱 전체에서 하나여야 한다. 이름에 목록과 홈을 그린 회차를 넣어(`lib/posterTransition.ts`) 같은 영화가 두 목록에 있어도 겹치지 않고, 상세에서 SPA 링크로 홈에 돌아올 때 거꾸로 이어지지 않는다. 나타남·사라짐·바뀜은 움직이지 않고(`default="none"`) 짝일 때만 움직인다(`share`, 전역 CSS `styles/viewTransitions.css`).
+  - 도착 쪽: 링크 `state` 로 포스터 URL 을 넘기고(상세에서 `safeImageUrl` 로 다시 검사), 상세 데이터가 오기 전 스켈레톤 포스터 자리에 그 포스터를 바로 그린다. 홈(w500)과 상세(w342)가 같은 파일이면 홈 포스터를 계속 써 바뀔 때 다시 받거나 깜빡이지 않는다.
+  - 넓은 화면(600px 이상)의 상세 히어로는 포스터를 제목 영역 아래에 맞춰 위치가 데이터에 따라 달라진다. 그래서 상세 데이터가 늦으면 포스터가 스켈레톤 자리에서 제자리로 한 번 더 부드럽게 내려앉는다(데이터 도착을 Transition 으로 그림. 사용자 결정 2026-12-18). 데이터가 캐시에 있으면 한 번만 이동한다. 좁은 화면은 스켈레톤 여백을 히어로와 맞춰 위치 차이가 없어 두 번째 움직임이 보이지 않는다.
+  - 지금과 같은 경우: 상세 주소로 바로 들어옴(`state` 없음), 포스터 없는 작품, 움직임 줄이기(JS `usePrefersReducedMotion()` 으로 이름·`state` 를 붙이지 않고 CSS 로도 막는다 — 위 reduced-motion 의 crossfade 대체 대신 전환 자체를 하지 않는다), View Transitions 미지원 브라우저(애니메이션 없이 즉시 이동). 브라우저 뒤로·앞으로 가기(popstate)는 React 가 동기 갱신으로 처리해 애니메이션되지 않는다(받아들인 동작).
+  - 운영 CSP(`style-src 'self'`): React 는 이름을 요소의 `style` 객체(CSSOM)로 붙이고 `<style>` 을 넣지 않는다. 운영 nginx 의 CSP 헤더를 붙인 빌드 결과를 Chromium 으로 열어 위반이 없음을 확인했다. Safari·Firefox 는 **확인 필요**.
 
 **캐러셀**
 - Swiper 대신 네이티브 `scroll-snap-type: x mandatory` + 작은 훅. 터치는 네이티브 관성, 키보드는 각 포스터 링크에 Tab.

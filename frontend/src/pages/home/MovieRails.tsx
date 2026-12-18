@@ -1,10 +1,17 @@
-import type { ReactNode } from 'react';
+import { ViewTransition, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useGetHomeBoxOffice, useGetHomeNowPlaying, useGetHomeUpcoming } from '../../api/generated/home/home';
 import type { HomeBoxOfficeItem, HomeNowPlayingMovie, HomeUpcomingMovie } from '../../api/generated/model';
 import { detailHref } from '../../lib/contentLinks';
 import { ddayLabel, formatCount, formatDotMonthDay, formatMonthDay } from '../../lib/format';
 import { safeImageUrl } from '../../lib/imageUrl';
+import {
+  POSTER_TRANSITION_CLASS,
+  posterTransitionName,
+  posterTransitionState,
+  usePosterTransitionScope,
+} from '../../lib/posterTransition';
+import { usePrefersReducedMotion } from '../../lib/usePrefersReducedMotion';
 import { HomeSection, RailSkeleton, SectionNote } from './HomeSection';
 import { SectionRetry } from './SectionRetry';
 import { Rail } from './Rail';
@@ -20,6 +27,7 @@ function displayTitleOf(title: string | null | undefined, originalTitle: string 
 /** 박스오피스 TOP 10(KOBIS 전일). 순위가 이 섹션의 내용이라 순위 숫자를 가장 크게 둔다(design-direction 1-2). */
 export function BoxOfficeSection() {
   const query = useGetHomeBoxOffice();
+  const scope = usePosterTransitionScope();
   const baseDate = query.data?.baseDate;
   return (
     <HomeSection
@@ -38,7 +46,7 @@ export function BoxOfficeSection() {
         <Rail label="박스오피스 순위">
           {query.data.items.map((item) => (
             <li key={item.rank}>
-              <BoxOfficeCard item={item} />
+              <BoxOfficeCard item={item} transitionName={posterTransitionName('box-office', scope, item.rank)} />
             </li>
           ))}
         </Rail>
@@ -47,7 +55,7 @@ export function BoxOfficeSection() {
   );
 }
 
-function BoxOfficeCard({ item }: { item: HomeBoxOfficeItem }) {
+function BoxOfficeCard({ item, transitionName }: { item: HomeBoxOfficeItem; transitionName: string }) {
   // TMDB 에서 같은 영화를 찾은 경우에만 상세로 링크한다(서버 렌더링 홈과 같음).
   const href = item.tmdbId != null && item.mediaType ? detailHref(item.mediaType, item.tmdbId) : null;
   return (
@@ -55,6 +63,7 @@ function BoxOfficeCard({ item }: { item: HomeBoxOfficeItem }) {
       href={href}
       title={item.title}
       posterUrl={item.posterUrl}
+      transitionName={transitionName}
       variant="ranked"
       overlay={
         <span className={styles.rank} aria-hidden="true">
@@ -70,6 +79,7 @@ function BoxOfficeCard({ item }: { item: HomeBoxOfficeItem }) {
 /** 현재 상영작. 개봉 전 작품은 서버가 이미 뺐다. */
 export function NowPlayingSection() {
   const query = useGetHomeNowPlaying();
+  const scope = usePosterTransitionScope();
   return (
     <HomeSection id="home-now-playing" title="현재 상영작" subtitle="지금 극장에서 만날 수 있어요" busy={query.isPending}>
       {query.isPending ? (
@@ -82,7 +92,7 @@ export function NowPlayingSection() {
         <Rail label="현재 상영작 목록">
           {query.data.map((movie) => (
             <li key={movie.id}>
-              <NowPlayingCard movie={movie} />
+              <NowPlayingCard movie={movie} transitionName={posterTransitionName('now-playing', scope, movie.id)} />
             </li>
           ))}
         </Rail>
@@ -91,13 +101,14 @@ export function NowPlayingSection() {
   );
 }
 
-function NowPlayingCard({ movie }: { movie: HomeNowPlayingMovie }) {
+function NowPlayingCard({ movie, transitionName }: { movie: HomeNowPlayingMovie; transitionName: string }) {
   return (
     <PosterTile
       href={detailHref('movie', movie.id)}
       title={displayTitleOf(movie.title, movie.originalTitle)}
       subtitle={movie.title?.trim() ? movie.originalTitle : null}
       posterUrl={movie.posterUrl}
+      transitionName={transitionName}
       overlay={<span className={styles.posterBadge}>상영중</span>}
       badgeLabel="상영중"
     />
@@ -107,6 +118,7 @@ function NowPlayingCard({ movie }: { movie: HomeNowPlayingMovie }) {
 /** 곧 개봉해요. D-day 는 서버가 요청 시점(Asia/Seoul)으로 계산했다. */
 export function UpcomingSection() {
   const query = useGetHomeUpcoming();
+  const scope = usePosterTransitionScope();
   return (
     <HomeSection id="home-upcoming" title="곧 개봉해요" subtitle="또 어떤 영화들이 우리를 기다릴까요?" busy={query.isPending}>
       {query.isPending ? (
@@ -119,7 +131,7 @@ export function UpcomingSection() {
         <Rail label="개봉 예정작 목록">
           {query.data.map((movie) => (
             <li key={movie.id}>
-              <UpcomingCard movie={movie} />
+              <UpcomingCard movie={movie} transitionName={posterTransitionName('upcoming', scope, movie.id)} />
             </li>
           ))}
         </Rail>
@@ -128,7 +140,7 @@ export function UpcomingSection() {
   );
 }
 
-function UpcomingCard({ movie }: { movie: HomeUpcomingMovie }) {
+function UpcomingCard({ movie, transitionName }: { movie: HomeUpcomingMovie; transitionName: string }) {
   const date = formatDotMonthDay(movie.releaseDate);
   return (
     <PosterTile
@@ -136,6 +148,7 @@ function UpcomingCard({ movie }: { movie: HomeUpcomingMovie }) {
       title={displayTitleOf(movie.title, movie.originalTitle)}
       subtitle={movie.title?.trim() ? movie.originalTitle : null}
       posterUrl={movie.posterUrl}
+      transitionName={transitionName}
       overlay={
         <span className={styles.posterBadge} data-tone={movie.reRelease ? 'rerelease' : 'dday'}>
           {ddayLabel(movie.ddays, movie.reRelease)}
@@ -153,6 +166,11 @@ interface PosterTileProps {
   title: string | null | undefined;
   subtitle?: string | null;
   posterUrl: string | null | undefined;
+  /**
+   * 상세 화면의 포스터 자리로 이어지는 전환의 이름(목록마다 다르다). 링크와 포스터가 있고 움직임 줄이기가 꺼져 있을 때만 쓴다.
+   * 누르면 이 이름과 포스터 URL 을 링크 state 로 넘기고, 상세는 같은 이름의 `<ViewTransition>` 으로 포스터를 그린다.
+   */
+  transitionName?: string;
   /** 포스터 위에 얹는 것(순위 숫자, 상영중·D-day 배지). 링크 이름에는 badgeLabel 로 넣는다. */
   overlay?: ReactNode;
   /** 링크 이름 앞에 붙는 말(예: "1위") */
@@ -168,9 +186,11 @@ interface PosterTileProps {
  * 상세 화면은 SPA 라 라우터 Link 로 이동한다.
  */
 function PosterTile(props: PosterTileProps) {
-  const { href, title, subtitle, posterUrl, overlay, labelPrefix, badgeLabel, meta, variant = 'plain' } = props;
+  const { href, title, subtitle, posterUrl, transitionName, overlay, labelPrefix, badgeLabel, meta, variant = 'plain' } = props;
   const displayTitle = title?.trim() || UNTITLED;
   const src = safeImageUrl(posterUrl);
+  const reducedMotion = usePrefersReducedMotion();
+  const transition = href && src && transitionName && !reducedMotion ? { name: transitionName, posterUrl: src } : null;
   // 카드 안 글이 여러 조각이라 읽는 순서·구분을 정해 링크 이름으로 준다(예: "1위 마지막 상영, 누적 3,456,789명").
   const label = [labelPrefix ? `${labelPrefix} ${displayTitle}` : displayTitle, subtitle, badgeLabel, meta]
     .filter(Boolean)
@@ -179,8 +199,7 @@ function PosterTile(props: PosterTileProps) {
     <>
       <span className={styles.tilePoster}>
         {src ? (
-          // 같은 링크 안에 제목이 있으므로 포스터는 장식 이미지로 둔다.
-          <img className={styles.tileImage} src={src} alt="" loading="lazy" decoding="async" width={342} height={513} />
+          <TilePoster src={src} transitionName={transition?.name ?? null} />
         ) : (
           <span className={styles.tileFallback} aria-hidden="true">
             {displayTitle}
@@ -198,12 +217,33 @@ function PosterTile(props: PosterTileProps) {
     </>
   );
   return href ? (
-    <Link className={styles.tile} data-variant={variant} to={href} aria-label={label}>
+    <Link
+      className={styles.tile}
+      data-variant={variant}
+      to={href}
+      state={transition ? posterTransitionState(transition.name, transition.posterUrl) : undefined}
+      aria-label={label}
+    >
       {body}
     </Link>
   ) : (
     <div className={styles.tile} data-variant={variant}>
       {body}
     </div>
+  );
+}
+
+/**
+ * 홈 포스터 이미지. 전환 이름이 있으면 `<ViewTransition>` 으로 감싸, 상세의 같은 이름 포스터와 짝일 때만 움직이게 한다
+ * (나타남·사라짐·바뀜은 움직이지 않는다: default="none").
+ */
+function TilePoster({ src, transitionName }: { src: string; transitionName: string | null }) {
+  // 같은 링크 안에 제목이 있으므로 포스터는 장식 이미지로 둔다.
+  const image = <img className={styles.tileImage} src={src} alt="" loading="lazy" decoding="async" width={342} height={513} />;
+  if (transitionName === null) return image;
+  return (
+    <ViewTransition name={transitionName} default="none" share={POSTER_TRANSITION_CLASS}>
+      {image}
+    </ViewTransition>
   );
 }

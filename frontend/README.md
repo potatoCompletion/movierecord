@@ -66,6 +66,7 @@ src/
 - 서체(Pretendard, Hahmlet)는 npm 패키지로 셀프 호스팅합니다. 외부 CDN을 쓰지 않습니다.
 - 이미지는 API가 준 TMDB CDN URL을 그대로 씁니다. 예외는 포스터 경로만 있는 감상평 작성 화면(쿼리, 임시 저장)이고, `src/lib/imageUrl.ts`의 `posterUrlFromPath`가 고정된 TMDB 주소와 허용된 파일 이름으로만 만듭니다. `dangerouslySetInnerHTML`을 쓰지 않습니다.
 - 화면 사이는 라우터 `Link`(버튼 모양은 `ButtonRouterLink`)로 이동합니다. Spring 으로 가는 주소(`/oauth2/*` 등)만 일반 `<a>` 링크를 씁니다.
+- 홈 레일의 포스터를 누르면 그 포스터가 상세 화면의 포스터 자리로 이어집니다. React `<ViewTransition>`으로 만들었고 이름·링크 state·검사는 `src/lib/posterTransition.ts`, 길이·가속은 `src/styles/viewTransitions.css`에 있습니다. 라우터의 deprecated `viewTransition` prop과 `useTransitions={false}`는 쓰지 않습니다. 자세한 규칙은 [design-direction.md 2-8 "페이지 전환"](../docs/spa-migration/design-direction.md#2-8-모션)을 봅니다.
 - 확인 창은 `ConfirmDialog`(포커스, Esc, 요청 중 닫기 방지), 탭 모양 링크는 `TabLinks`, 펼침 메뉴는 `lib/useDisclosure.ts`를 함께 씁니다.
 - 소셜 회원의 `username`에는 소셜 계정 번호가 들어 있어 관리자 화면에 보이지 않습니다. 회원의 아이디와 닉네임은 `pages/admin/memberModel.ts`의 함수로만 꺼냅니다.
 - 감상평 임시 저장은 `src/lib/draftStorage.ts`가 맡습니다. 값의 모양(`RecordFormValues`)을 바꾸면 `DRAFT_VERSION`을 올리고, 키 이름(`DRAFT_KEY_PREFIX`, `DRAFTS_CLEARED_AT_KEY`)은 이미 배포된 브라우저에 남아 있으므로 바꾸지 않습니다(바꾸면 예전 임시 저장을 읽지도 지우지도 못합니다. `draftStorage.test.ts`가 이름을 고정합니다).
