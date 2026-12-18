@@ -1,3 +1,4 @@
+// Frozen (2026-12): the CSS directory this reads was deleted with the server-rendered UI, so this no longer runs. See NOTES.md.
 // Off-script design-sync generator for Murabel (Thymeleaf SSR, no React package).
 // The standard converter needs a React dist/ entry; this repo has none, so this
 // script assembles the upload layout directly from the real CSS and the static

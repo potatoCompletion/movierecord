@@ -1,5 +1,7 @@
 # design-sync notes — movierecord (Murabel)
 
+> **Frozen snapshot (2026-12).** Everything here describes the removed server-rendered UI (Thymeleaf templates and `backend/src/main/resources/static/css`). Those files were deleted when the SPA migration finished, so `build-static.mjs` no longer runs and the previews no longer match any screen. Kept for reference only. The current UI is the React SPA in `frontend/` (tokens: `frontend/src/styles/tokens.css`, design direction: `docs/spa-migration/design-direction.md`).
+
 - **Off-script shape (`"shape": "static"`).** This repo is Spring Boot SSR + Thymeleaf with no `package.json`, no React, and no Storybook, so the standard converter (`package-build.mjs`) cannot run. `.design-sync/build-static.mjs` builds `ds-bundle/` directly. Re-sync = `node .design-sync/build-static.mjs`, then `package-validate.mjs ./ds-bundle`.
 - **User decision (2026-10-02): no React reimplementation.** Upload the real CSS/tokens and static HTML previews only. Previews are the original Thymeleaf markup with `th:*`/`sec:*` removed and sample data filled in. DOM structure and class names stay identical to the source, and every preview file starts with a comment naming its source template lines.
 - Scope: Button, FormField, EmotionChip, StarRating, MovieCard, EmptyState. **None of these is a `th:fragment`** in the app; they're repeated inline markup. The comments point at template line ranges, which drift when templates change.

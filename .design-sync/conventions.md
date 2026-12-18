@@ -1,5 +1,7 @@
 # Murabel design system — conventions
 
+> **Frozen snapshot (2026-12):** this describes the removed server-rendered UI, not the current React SPA. See `.design-sync/NOTES.md`.
+
 Murabel is a server-rendered app (Spring Boot + Thymeleaf). **There are no React/JS components** — `window.Murabel` is empty. Build every screen from **plain HTML elements carrying Murabel's CSS classes**, styled by `styles.css` (tokens + the app's real global CSS). Read each `components/<group>/<Name>/<Name>.prompt.md` for the exact markup; copy structure and class names verbatim.
 
 ## Setup

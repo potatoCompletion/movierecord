@@ -1,5 +1,8 @@
 # DESIGN.md — Murabel UI 디자인 현황과 시스템 제안
 
+> **역사 기록입니다.** 이 문서는 서버 렌더링(Thymeleaf) 시절의 화면을 2026-10-02 에 분석한 기록이고, 여기 나오는 템플릿·`static/css`·`static/js` 는 SPA 전환을 마치며(2026-12) 모두 지웠습니다. 아래 "기술 제약"도 그때의 제약이며 지금은 적용되지 않습니다.
+> 지금 화면은 React SPA(`frontend/`)입니다. 디자인 토큰은 [frontend/src/styles/tokens.css](frontend/src/styles/tokens.css), 디자인 방향과 컴포넌트 기준은 [docs/spa-migration/design-direction.md](docs/spa-migration/design-direction.md)에 있습니다.
+
 `backend/src/main/resources/templates` 와 `backend/src/main/resources/static` 을 2026-10-02 기준으로 정적 분석한 문서다.
 수치(빈도)는 `static/css/*.css` 의 선언을 집계한 값이며, 토큰 정의 파일 `colors_and_type.css` 자체는 빈도에서 제외했다.
 
